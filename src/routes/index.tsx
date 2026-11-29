@@ -222,7 +222,7 @@ function Home() {
   const cleanPhone = phone.replace(/\s/g, "");
   const captainLocked = rememberedCaptainPhone();
   const known = isIraqiPhone(cleanPhone) && cleanPhone !== captainPhone.replace(/\s/g, "") && cleanPhone !== captainLocked;
-  if (!ready) return <Shell />;
+  if (!ready) return <Shell>{null}</Shell>;
   if (!known) {
     return <Welcome onEnter={(query) => { setQ(query); openGate(); }} />;
   }
@@ -283,7 +283,7 @@ function Home() {
               return (
                 <div key={trade.id} className="relative h-[6.25rem] min-[380px]:h-[7.5rem]">
                   <Star className="absolute end-1 top-1 z-10 size-3.5 fill-[#f0c014] text-[#f0c014]" />
-                  <TradeLink trade={trade} pulse={pulse[trade.id]} equal className="h-full overflow-hidden rounded-2xl bg-paper px-1 py-1 ring-1 ring-line" />
+                  <TradeLink trade={trade} equal className="h-full overflow-hidden rounded-2xl bg-paper px-1 py-1 ring-1 ring-line" />
                 </div>
               );
             })}

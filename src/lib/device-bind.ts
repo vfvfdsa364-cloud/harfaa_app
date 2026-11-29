@@ -66,9 +66,6 @@ export async function deviceReady(phone: string) {
   const key = deviceKey();
   const row = await deviceLinkStatus({ data: { phone: phone.replace(/\s/g, ""), deviceKey: key } });
   if (row.state === "locked") return "محاولات كثيرة. حاول لاحقاً.";
-  if (row.state === "none" || row.state === "rejected") {
-    void askDeviceLink({ data: { phone: phone.replace(/\s/g, ""), deviceKey: key } }).catch(() => undefined);
-  }
   return "";
 }
 

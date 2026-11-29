@@ -145,7 +145,7 @@ export async function requestDeviceLink(phoneRaw: string, deviceKey: string) {
   const sql = await db();
   if (await locked(sql, phone)) throw new Error("محاولات كثيرة. حاول لاحقاً.");
   const current = await deviceLinkState(phone, key);
-  if (current.state === "ok" || current.state === "pending") return current;
+  if (current.state === "ok") return current;
   const now = Date.now();
   const gate = consumeRate(hits, `bind:${phone}`, 5, WINDOW_MS, now);
   if (!gate.ok) {
