@@ -1,5 +1,5 @@
 {
-  "regions": ["dxb1"],
+  "regions": ["iad1"],
   "installCommand": "npm install --omit=dev --no-audit --no-fund",
   "redirects": [
     {
