@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /owner
+Disallow: /review
+Disallow: /pay/
+
+Sitemap: https://harfaa.com/sitemap.xml

@@ -1,0 +1,70 @@
+import { Link } from "@tanstack/react-router";
+import { ExitMark } from "@/components/exit-mark";
+import { WazeGo } from "@/captain/waze-go";
+import { cityById, cityPoint, tradeById } from "@/data/catalog";
+import { wazeNav } from "@/lib/geo";
+import { customerVisits, meetLabel, shopVisit } from "@/lib/visit";
+import { cn } from "@/lib/cn";
+import { timeAgo } from "@/lib/format";
+import { CloudRain } from "lucide-react";
+import { WHEN_OPTIONS, droppedName, useApp, type CaptainJob } from "@/lib/store";
+import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
+
+export function CaptainJobCard({ job }: { job: CaptainJob }) {
+  const city = cityById(job.cityId);
+  const trade = tradeById(job.tradeId);
+  const hideCard = useApp((s) => s.hideCard);
+  const hidden = useApp((s) => s.hidden);
+  const when = WHEN_OPTIONS.find((item) => item.id === job.when)?.label ?? "";
+  const going = job.status === "accepted" && (job.stage ?? "confirm") === "go";
+  const place = job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : cityPoint(job.cityId);
+  if (hidden.includes(job.id) || droppedName(job.customerName)) return null;
+
+  return (
+    <article className="overflow-hidden rounded-2xl bg-paper ring-1 ring-line">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+        <span className={cn("rounded-full px-2.5 py-1 text-xs font-bold", orderStatusTone(job))}>{orderStatusLabel(job)}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-stone">{timeAgo(job.createdAt)}</span>
+          <ExitMark label="إغلاق البطاقة" onClick={() => hideCard(job.id)} className="size-8" />
+        </div>
+      </div>
+      <div className="px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-base font-bold">{trade?.name ?? "حرفة"}</h3>
+          {job.urgent && <span className="text-xs font-bold text-[#c2410c]">مستعجل</span>}
+          {job.hardship && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#f0c014] px-2 py-1 text-[11px] font-bold text-[#1c1712]">
+              <CloudRain className="size-3.5" />
+              +٢٥٪
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-sm font-medium">{job.customerName}</p>
+        <p className="mt-1 text-sm text-stone">
+          {job.area}
+          {city ? `، ${city.name}` : ""}
+          {when ? ` · ${when}` : ""}
+        </p>
+        <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>
+        {customerVisits(job.tradeId) && <p className="mt-2 text-sm font-bold text-[#123a66]">{meetLabel(job.meet)}</p>}
+      </div>
+      <div className="flex items-center justify-end gap-2 border-t border-line px-3 py-2.5">
+        {job.status === "new" ? (
+          <p className="text-xs font-bold text-stone">القبول من الرادار فقط</p>
+        ) : (
+          <>
+            {going && !shopVisit(job.tradeId, job.meet) && <WazeGo compact href={wazeNav(place)} />}
+            <Link
+              to="/captain/j/$id"
+              params={{ id: job.id }}
+              className="inline-flex h-10 items-center rounded-full bg-sand px-4 text-sm font-semibold"
+            >
+              التفاصيل
+            </Link>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}

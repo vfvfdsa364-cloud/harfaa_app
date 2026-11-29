@@ -1,0 +1,104 @@
+import { tradeById } from "@/data/catalog";
+
+export const ORDER_STATUS = {
+  IDLE: "IDLE",
+  SEARCHING: "SEARCHING",
+  CAPTAIN_FOUND: "CAPTAIN_FOUND",
+  CAPTAIN_ON_WAY: "CAPTAIN_ON_WAY",
+  ARRIVED: "ARRIVED",
+  IN_PROGRESS: "IN_PROGRESS",
+  COMPLETED: "COMPLETED",
+  CANCELLED: "CANCELLED",
+} as const;
+
+export type OrderStatus = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
+
+const PASSENGER = "سائقو حافلات وسيارات";
+const DELIVERY = new Set(["delivery", "amanah", "gas", "kerosene", "car-airport"]);
+
+const RIDE: Record<OrderStatus, string> = {
+  IDLE: "اختر السيارة",
+  SEARCHING: "جارٍ البحث عن السائق",
+  CAPTAIN_FOUND: "تم العثور على السائق",
+  CAPTAIN_ON_WAY: "السائق في الطريق إليك",
+  ARRIVED: "وصل السائق",
+  IN_PROGRESS: "جار توصيل الزبون",
+  COMPLETED: "انتهت الرحلة",
+  CANCELLED: "أُلغيت الرحلة",
+};
+
+const DELIVER: Record<OrderStatus, string> = {
+  IDLE: "اختر خدمة التوصيل",
+  SEARCHING: "جارٍ البحث عن موصّل",
+  CAPTAIN_FOUND: "تم العثور على الموصّل",
+  CAPTAIN_ON_WAY: "الموصّل في الطريق",
+  ARRIVED: "وصل الموصّل",
+  IN_PROGRESS: "جارٍ التوصيل",
+  COMPLETED: "تم التسليم",
+  CANCELLED: "أُلغي التوصيل",
+};
+
+const CRAFT: Record<OrderStatus, string> = {
+  IDLE: "اختر الحرفة التي تحتاجها",
+  SEARCHING: "جارٍ إرسال الطلب إلى الحرفي",
+  CAPTAIN_FOUND: "تم الاتفاق مع الحرفي",
+  CAPTAIN_ON_WAY: "الحرفي في الطريق إليك",
+  ARRIVED: "وصل الحرفي",
+  IN_PROGRESS: "العمل جارٍ",
+  COMPLETED: "تم العمل",
+  CANCELLED: "تم إلغاء الطلب",
+};
+
+const TONE: Record<OrderStatus, string> = {
+  IDLE: "bg-sand text-stone",
+  SEARCHING: "bg-[#f0c014] text-[#1c1712]",
+  CAPTAIN_FOUND: "bg-[#123a66] text-white",
+  CAPTAIN_ON_WAY: "bg-[#123a66] text-white",
+  ARRIVED: "bg-[#146c36] text-white",
+  IN_PROGRESS: "bg-[#146c36] text-white",
+  COMPLETED: "bg-[#146c36]/15 text-[#146c36]",
+  CANCELLED: "bg-[#9f1d1d] text-white",
+};
+
+type StatusRow = { status?: string; stage?: string; tradeId?: string };
+
+export function passengerTrade(tradeId?: string) {
+  return tradeById(tradeId ?? "")?.group === PASSENGER;
+}
+
+/** حالات الطلب التي يفهمها باقي التطبيق. البحث والمطابقة لا تُخزَّن هنا. */
+export function normalizeLiveStatus(status?: string | null): "new" | "accepted" | "declined" | "done" | "cancelled" {
+  if (status === "declined") return "declined";
+  if (status === "cancelled") return "cancelled";
+  if (status === "done") return "done";
+  if (status === "accepted" || status === "matched" || status === "working" || status === "arrived") return "accepted";
+  return "new";
+}
+
+export function orderStatusOf(row: StatusRow): OrderStatus {
+  const status = row.status ?? "";
+  const stage = row.stage ?? "";
+  if (status === "cancelled" || status === "declined") return ORDER_STATUS.CANCELLED;
+  if (status === "done") return ORDER_STATUS.COMPLETED;
+  if (status === "working" || stage === "work" || stage === "pay") return ORDER_STATUS.IN_PROGRESS;
+  if (status === "arrived" || stage === "arrived") return ORDER_STATUS.ARRIVED;
+  if (stage === "go") return ORDER_STATUS.CAPTAIN_ON_WAY;
+  if (status === "accepted" || status === "matched" || stage === "offer" || stage === "ask" || stage === "fee") return ORDER_STATUS.CAPTAIN_FOUND;
+  if (status === "sent" || status === "new" || status === "searching" || status === "offered" || status === "") return ORDER_STATUS.SEARCHING;
+  return ORDER_STATUS.IDLE;
+}
+
+export function deliveryTrade(tradeId?: string) {
+  return DELIVERY.has(tradeId ?? "");
+}
+
+export function orderStatusLabel(row?: StatusRow | null) {
+  const words = row && deliveryTrade(row.tradeId) ? DELIVER : row && passengerTrade(row.tradeId) ? RIDE : CRAFT;
+  if (!row) return words.IDLE;
+  return words[orderStatusOf(row)];
+}
+
+export function orderStatusTone(row?: StatusRow | null) {
+  if (!row) return TONE.IDLE;
+  return TONE[orderStatusOf(row)];
+}

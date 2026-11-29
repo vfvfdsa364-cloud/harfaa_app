@@ -1,0 +1,85 @@
+import { savePushSub, vapidPublic } from "@/lib/push-server";
+
+function keyBytes(value: string) {
+  const pad = "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(value.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+export async function enableLivePush(
+  who: { phone: string; tradeId?: string; cityId?: string },
+  quiet = false,
+) {
+  if (typeof window === "undefined" || !("Notification" in window)) return "هذا المتصفح ما يدعم تنبيه الشاشة المقفلة.";
+  const iphone = /iPhone|iPad/.test(navigator.userAgent);
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || ("standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+  if (iphone && !standalone) {
+    return "على آيفون: من مشاركة اختر إضافة إلى الشاشة الرئيسية، ثم افتح التطبيق من الأيقونة حتى يصل التنبيه والشاشة مقفلة.";
+  }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "هذا الهاتف ما يدعم إيقاظ الشاشة المقفلة.";
+  const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+  if (permission !== "granted") return "ما انسمح بالإشعارات. فعّلها من إعدادات الهاتف للتطبيق.";
+  try {
+    const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await vapidPublic();
+    const current = await reg.pushManager.getSubscription();
+    const sub =
+      current ??
+      (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes(publicKey),
+      }));
+    const json = sub.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) return "لم يكتمل الاشتراك. أعد المحاولة.";
+    await savePushSub({
+      data: {
+        endpoint: json.endpoint,
+        p256dh: json.keys.p256dh,
+        auth: json.keys.auth,
+        phone: who.phone,
+        tradeId: who.tradeId ?? "",
+        cityId: who.cityId ?? "",
+        ping: true,
+      },
+    });
+    if (!quiet) {
+      await reg.showNotification("التنبيه شغّال", {
+        body: "يصل الطلب حتى لو الشاشة مقفلة. الإشعار يبقى حتى تفتحه.",
+        icon: "/icon-192.png",
+        tag: "harfaa-wake",
+        renotify: true,
+        requireInteraction: true,
+        vibrate: [120, 60, 120],
+      } as NotificationOptions);
+    }
+    return "on";
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    return `إيقاظ الشاشة المقفلة انرفض من الهاتف. ${detail}`.trim();
+  }
+}
+
+export async function enableCaptainPush(captain: { phone: string; tradeId: string; cityId: string }, quiet = false) {
+  return enableLivePush(captain, quiet);
+}
+
+export async function showJobNotice(title: string, body: string, tag: string) {
+  if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (!("serviceWorker" in navigator)) return;
+  const safe = /^harfaa-[a-z0-9-]{1,48}$/i.test(tag) ? tag : "harfaa-job";
+  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }));
+  await reg.showNotification(title.slice(0, 80), {
+    body: body.replace(/[<>]/g, "").slice(0, 180),
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag: safe,
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    data: { url: "/captain/jobs" },
+    vibrate: [200, 80, 200, 80, 280],
+  } as NotificationOptions);
+}

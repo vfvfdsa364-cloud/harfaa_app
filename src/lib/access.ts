@@ -1,0 +1,135 @@
+import { createServerFn } from "@tanstack/react-start";
+
+function cleanPhone(value: unknown) {
+  const phone = String(value ?? "").replace(/\s/g, "");
+  if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الهاتف غير صالح.");
+  return phone;
+}
+
+function validKey(value: unknown) {
+  const key = String(value ?? "");
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(key)) throw new Error("تعذر تثبيت هذا الجهاز.");
+  return key;
+}
+
+export const requestAccessCode = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string; name?: string; deviceKey?: string; code?: string; email?: string; address?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const deviceKey = String(row.deviceKey ?? "");
+    const raw = String(row.code ?? "").replace(/\s/g, "");
+    const code = /^\d{6}$/.test(raw) ? raw : "";
+    const email = String(row.email ?? "").trim().toLowerCase().slice(0, 80);
+    const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("البريد غير صحيح، أو اتركه فارغاً.");
+    return { phone: cleanPhone(row.phone), purpose, name, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "", code, email, address } as const;
+  })
+  .handler(async ({ data }) => {
+    const { sendAccessCode } = await import("@/lib/access.server");
+    return sendAccessCode(data);
+  });
+
+export const deskStatus = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string; deviceKey?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose, deviceKey: validKey(row.deviceKey) } as const;
+  })
+  .handler(async ({ data }) => {
+    const { readDeskStatus } = await import("@/lib/access.server");
+    return readDeskStatus(data);
+  });
+
+export const ownerDeskCodes = createServerFn({ method: "POST" })
+  .inputValidator(() => ({}))
+  .handler(async () => {
+    const { listDeskCodes } = await import("@/lib/access.server");
+    return listDeskCodes();
+  });
+
+export const ownerApproveDesk = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { approveDeskCode } = await import("@/lib/access.server");
+    return approveDeskCode(data);
+  });
+
+export const ownerRejectDesk = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { rejectDeskCode } = await import("@/lib/access.server");
+    return rejectDeskCode(data);
+  });
+
+export const ownerDropDesk = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { dropDeskCode } = await import("@/lib/access.server");
+    return dropDeskCode(data);
+  });
+
+export const releaseDevice = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; deviceKey?: string };
+    return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
+  })
+  .handler(async ({ data }) => {
+    const { releaseThisDevice } = await import("@/lib/access.server");
+    return releaseThisDevice(data);
+  });
+
+export const resumeAccess = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; deviceKey?: string };
+    return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
+  })
+  .handler(async ({ data }) => {
+    const { resumeDeviceSession } = await import("@/lib/access.server");
+    return resumeDeviceSession(data);
+  });
+
+export const lockAccount = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; deviceKey?: string };
+    return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
+  })
+  .handler(async ({ data }) => {
+    const { lockAccountToDevice } = await import("@/lib/access.server");
+    return lockAccountToDevice(data);
+  });
+
+export const ownerLockAccount = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string };
+    return { phone: cleanPhone(row.phone) };
+  })
+  .handler(async ({ data }) => {
+    const { ownerLockAccount } = await import("@/lib/access.server");
+    return ownerLockAccount(data);
+  });
+
+export const confirmAccess = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; code?: string; deviceKey?: string; purpose?: string };
+    const code = String(row.code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) throw new Error("تعذرت الموافقة. أعد إرسال الطلب.");
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), code, deviceKey: validKey(row.deviceKey), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { confirmAccessCode } = await import("@/lib/access.server");
+    return confirmAccessCode(data);
+  });

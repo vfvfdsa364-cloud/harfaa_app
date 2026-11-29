@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">حرفة</string>
+    <string name="offline">لا يوجد اتصال. تحقق من الإنترنت ثم أعد الفتح.</string>
+    <string name="perm_title">قبل استخدام الموقع</string>
+    <string name="perm_body">حرفة تستخدم موقعك فقط أثناء الطلب والطريق ليصل أقرب حرفي. لا نبيعه ولا نستخدمه للإعلان. الإشعار يوقظ التطبيق عند وصول طلب والشاشة مقفلة. يمكنك الرفض، ويبقى التطبيق يعمل.</string>
+    <string name="perm_allow">متابعة</string>
+    <string name="perm_later">لاحقاً</string>
+</resources>

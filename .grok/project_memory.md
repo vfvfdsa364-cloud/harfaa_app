@@ -1,0 +1,8 @@
+- Android wrapper for Harfaa lives at /workspace/android (package com.harfaa.app). WebView loads https://www.harfaa.com with location and notification permissions. Play Store listing text and data-safety notes are in android/PLAY_STORE.md. Play Integrity helper is in MainActivity.requestIntegrity, not yet called. assetlinks.json template is at public/.well-known/assetlinks.json. [2026-11-11]
+- Play Integrity cannot run in the pure PWA; it needs the Android shell plus a server nonce/verify step. [2026-11-11]
+- Destination in the request dialog is a single "وجهة الكابتن" card: home pin is the primary choice, current location is a quiet secondary. First save is "ثبت بيتك هنا" while standing at the door. [2026-11-11]
+- Secondary request is a new customer nav icon "طلب فرعي" at /sub. Full finger-pan map, green pin drop, saved as subPin and homePin. Requests then use that pin as the destination. [2026-11-11]
+- Sub-request map uses OSM France tiles (building footprints, some institution icons like banks, streets, river) via /tiles proxy. Esri Topo as fallback. Flat 2D, 3x3 tiles, green center pin, zoom 12–17. [2026-11-14]
+- App icon: gold wrench and hammer, small proportional seal on the crossing. Three Iraqi-flag frames (red, white, black) around capital S. No other letters. Cache version seal9. [2026-11-14]
+- Visible Latin brand is Harfaa, not Hirfa. Old localStorage keys and the voucher hash prefix stay so existing phones and vouchers do not break. [2026-11-14]
+- iPhone open path: viewport-fit cover, safe areas, apple-touch icons 120/152/167/180, iOS class lifts the dock above the keyboard. Add to Home Screen from Safari. [2026-11-15]

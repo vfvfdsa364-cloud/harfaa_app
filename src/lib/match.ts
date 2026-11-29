@@ -1,0 +1,41 @@
+import { kmBetween, type Point } from "@/lib/geo";
+
+export const RADAR_KM = 50;
+export const NEAR_KM = 50;
+export const MATCH_KM = 50;
+export const QUICK_KM = 30;
+export const MATCH_OFFER_MS = 30_000;
+export const MATCH_OPEN_MS = 15 * 60 * 1000;
+export const CAPTAIN_SLOTS = 4;
+export const MATCH_SWAP_KM = 1;
+export const MATCH_BLOCK_MS = 60 * 60 * 1000;
+export const MATCH_FRESH_MS = 3 * 60 * 1000;
+
+export const SEARCH_STALE_MS = MATCH_OFFER_MS + MATCH_OPEN_MS;
+
+export function radarHolds(origin: Point, place: Point, km: number, _nationwide = false) {
+  const limit = Math.max(NEAR_KM, Math.min(km || NEAR_KM, RADAR_KM));
+  return kmBetween(origin, place) <= limit;
+}
+
+export function searchStale(status: string | undefined, createdAt: number, now = Date.now()) {
+  return (!status || status === "sent" || status === "new") && now - createdAt > SEARCH_STALE_MS;
+}
+
+export function pointsNear(origin: Point | null, points: Array<Point | null | undefined>, km: number, nationwide: boolean) {
+  const places = points.filter((point): point is Point => Boolean(point && Number.isFinite(point.lat) && Number.isFinite(point.lng)));
+  if (!origin || places.length === 0) return true;
+  return places.some((place) => radarHolds(origin, place, km, nationwide));
+}
+
+export function matchScore(km: number, rating: number, pending: number) {
+  const stars = Math.max(0, Math.min(5, Number(rating) || 0));
+  const load = Math.max(0, Math.round(Number(pending) || 0));
+  return km + load * 0.35 - stars * 0.08;
+}
+
+export function nextRejection(count: number, now: number) {
+  const next = Math.max(0, count) + 1;
+  if (next >= 3) return { count: 0, blockedUntil: now + MATCH_BLOCK_MS };
+  return { count: next, blockedUntil: null as number | null };
+}

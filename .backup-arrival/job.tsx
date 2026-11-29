@@ -1,0 +1,433 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Ban, Flag, MapPinned, Phone } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Shell } from "@/components/shell";
+import { cityById, cityPoint, tradeById } from "@/data/catalog";
+import { speakLine } from "@/lib/chime";
+import { telHref } from "@/lib/phone";
+import { billUnit, iqd, meterDue } from "@/lib/format";
+import { distanceLabel, kmBetween, validPoint, wazeNav } from "@/lib/geo";
+import { dealLabel } from "@/lib/deal";
+import { passengerTrade } from "@/lib/order-status";
+import { HomeReturn, WorkBoard } from "@/components/work-board";
+import { WorkMeter } from "@/components/work-meter";
+import { DealChat } from "@/components/deal-chat";
+import { newMessageId } from "@/lib/chat-message";
+import { deviceKey } from "@/lib/device-key";
+import { pushJobMessage } from "@/lib/job-chat";
+import { Dispute } from "@/components/dispute";
+import { isBookingTrade, shopVisit } from "@/lib/visit";
+import { WHEN_OPTIONS, useApp } from "@/lib/store";
+
+export function CaptainJobDetail({ id }: { id: string }) {
+  const job = useApp((s) => s.captainJobs.find((item) => item.id === id));
+  const captain = useApp((s) => s.captain);
+  const here = useApp((s) => s.here);
+  const confirmYes = useApp((s) => s.confirmYes);
+  const askClose = useApp((s) => s.askClose);
+  const completeJob = useApp((s) => s.completeJob);
+  const pauseWork = useApp((s) => s.pauseWork);
+  const payWorkFee = useApp((s) => s.payWorkFee);
+  const signalArrival = useApp((s) => s.signalArrival);
+  const rateCustomer = useApp((s) => s.rateCustomer);
+  const [stars, setStars] = useState(0);
+  const [bad, setBad] = useState(false);
+  const navigate = useNavigate();
+  const breakDeal = useApp((s) => s.breakDeal);
+  const setMeet = useApp((s) => s.setMeet);
+  const [sealed, setSealed] = useState(false);
+  const heard = useState("");
+  const cueHeard = heard[0];
+  const setCueHeard = heard[1];
+
+  useEffect(() => {
+    const cue = job?.cue ?? "";
+    if (!cue.startsWith("ز:") || cue === cueHeard) return;
+    setCueHeard(cue);
+    speakLine(cue.slice(2));
+  }, [job?.cue, cueHeard, setCueHeard]);
+
+  useEffect(() => {
+    if (!job || job.status !== "accepted" || job.stage !== "work") return;
+    const timer = window.setInterval(() => useApp.getState().repostJob(job.id), 3000);
+    return () => window.clearInterval(timer);
+  }, [job?.id, job?.status, job?.stage]);
+
+  if (!job) {
+    return (
+      <Shell>
+        <p className="text-stone">هذا الطلب غير موجود.</p>
+        <Link to="/captain/jobs" className="mt-3 inline-flex font-semibold text-copper">
+          كل الطلبات
+        </Link>
+      </Shell>
+    );
+  }
+
+  const city = cityById(job.cityId);
+  const trade = tradeById(job.tradeId || captain?.tradeId || "");
+  const when = WHEN_OPTIONS.find((item) => item.id === job.when)?.label ?? "";
+  const house = job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null;
+  const suggested = job.quote ?? trade?.base ?? captain?.price ?? 0;
+  const stage = job.stage ?? (job.status === "accepted" ? "confirm" : "confirm");
+  const quote = job.quote ?? suggested;
+  const shop = shopVisit(job.tradeId, job.meet);
+  const passenger = passengerTrade(job.tradeId || captain?.tradeId || "");
+  const boarded = passenger && job.status === "accepted" && stage === "work" && Boolean(job.workAt);
+
+  return (
+    <Shell>
+      <Link to="/captain/jobs" className="text-sm font-semibold text-copper">
+        كل الطلبات
+      </Link>
+
+      {job.status === "new" && (
+        <section className="mt-4 rounded-3xl bg-paper p-5 ring-1 ring-line">
+          <p className="text-sm font-bold text-copper">طلب جديد</p>
+          <h1 className="mt-1 text-2xl font-bold">{trade?.name ?? "حرفة جديدة"}</h1>
+          <p className="mt-2 text-sm leading-6">القبول من عرض الرادار فقط. هذه البطاقة لا توافق على الطلب.</p>
+        </section>
+      )}
+
+      {job.status === "cancelled" && (
+        <section className="mt-4 rounded-3xl bg-[#9f1d1d] p-4 text-white">
+          <p className="text-lg font-bold">لم يتم الاتفاق</p>
+          <p className="mt-1 text-sm text-white/85">انتهى كل شيء بين الطرفين. ما انخصم أي مبلغ، وانقطع المسار والاتصال.</p>
+          {job.requestId && (
+            <Dispute id={job.requestId} role="captain" status={job.status} by={job.disputeBy} reason={job.disputeReason} state={job.disputeState} />
+          )}
+        </section>
+      )}
+
+      {job.status !== "new" && job.status !== "declined" && job.status !== "cancelled" && job.status !== "done" && !boarded && (
+        <section className="mt-4 box-border grid min-w-0 max-w-full gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line">
+          {stage !== "ask" && (
+          <div>
+            <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
+            <p className="mt-1 text-sm text-stone">
+              {trade?.name}
+              {job.area ? ` · ${job.area}` : ""}
+              {city ? `، ${city.name}` : ""}
+              {when ? ` · ${when}` : ""}
+            </p>
+            {quote > 0 && <p className="mt-2 text-sm font-bold">المبلغ {iqd(quote)}</p>}
+            <p className="mt-1 text-sm font-bold text-[#123a66]">{dealLabel(job)}</p>
+            {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
+          </div>
+          )}
+          {isBookingTrade(job.tradeId) && job.requestId && stage === "confirm" && (
+            <div className="grid gap-2">
+              <button type="button" onClick={() => setMeet(job.requestId!, "shop")} className={job.meet === "shop" ? "h-12 rounded-2xl bg-[#123a66] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
+                الزبون يأتي إليّ
+              </button>
+              <button type="button" onClick={() => setMeet(job.requestId!, "captain")} className={job.meet === "captain" ? "h-12 rounded-2xl bg-[#146c36] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
+                أذهب إلى بيت الزبون
+              </button>
+            </div>
+          )}
+          {stage !== "ask" && telHref(job.phone) && (
+            <a href={telHref(job.phone)} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-paper font-bold text-[#146c36] ring-1 ring-[#146c36]">
+              <Phone className="size-5" />
+              اتصال بالزبون
+            </a>
+          )}
+          {(stage === "confirm" || stage === "offer") && (
+            <p className="text-sm font-bold">{stage === "offer" ? "بانتظار رد الزبون على السعر." : "السعر لم يُغلق بعد. وافق من الرادار أو انتظر رد الزبون."}</p>
+          )}
+          {stage === "ask" && (
+            <Agreement
+              name={job.customerName || "الزبون"}
+              phone={job.phone}
+              trade={trade?.name ?? "حرفة"}
+              note={job.note}
+              quote={quote}
+              area={job.area}
+              from={here}
+              place={(job.pinned ? validPoint(job.lat, job.lng) : null) ?? validPoint(job.deviceLat, job.deviceLng) ?? validPoint(job.lat, job.lng)}
+              onGo={() => confirmYes(job.id)}
+              onCancel={() => breakDeal(job.id)}
+            />
+          )}
+          {stage === "go" && !shop && (
+            <div className="grid gap-2">
+              <p className="text-center text-sm font-bold text-[#146c36]">{passenger ? "إلى موقع الزبون، ثم لقد وصلت. العداد لا يبدأ إلا بعد ركب الزبون" : "إلى موقع الزبون، ثم لقد وصلت."}</p>
+              <a href={(() => { const spot = (job.pinned ? validPoint(job.lat, job.lng) : null) ?? validPoint(job.deviceLat, job.deviceLng) ?? validPoint(job.lat, job.lng); return spot ? wazeNav(spot) : "#"; })()} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
+                إلى موقع الزبون عبر ويز
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  signalArrival(job.id);
+                  if (!job.requestId) return;
+                  void pushJobMessage({
+                    data: { id: newMessageId(), jobId: job.requestId, sender: "captain", kind: "text", body: "لقد وصلت", deviceKey: deviceKey() },
+                  }).catch(() => undefined);
+                }}
+                className="h-12 rounded-xl bg-white font-bold text-[#146c36] ring-1 ring-[#146c36]"
+              >
+                لقد وصلت
+              </button>
+            </div>
+          )}
+          {stage === "arrived" && !shop && passenger && (
+            <div className="grid gap-2">
+              <p className="text-center text-sm font-bold text-[#146c36]">اضغط ركب الزبون ليبدأ العداد وويز عند الطرفين</p>
+              <button
+                type="button"
+                onClick={() => {
+                  payWorkFee(job.id);
+                  const dest = house ?? cityPoint(job.cityId);
+                  window.open(wazeNav(dest), "_blank", "noopener,noreferrer");
+                }}
+                className="h-12 rounded-xl bg-[#146c36] font-bold text-white"
+              >
+                ركب الزبون
+              </button>
+            </div>
+          )}
+          {(stage === "go" || stage === "arrived") && shop && (
+            <p className="text-sm font-bold text-[#146c36]">الزبون يأتي إليك. لا تذهب إليه.</p>
+          )}
+          {passenger && shop && (stage === "go" || stage === "arrived" || stage === "fee" || stage === "pay") && (
+            <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#0e4a25] font-bold text-white">
+              وصل الزبون وابدأ العداد
+            </button>
+          )}
+          {stage !== "ask" && (
+          <button type="button" onClick={() => breakDeal(job.id)} className="mt-3 h-11 w-full text-sm font-bold text-[#9f1d1d]">
+            إلغاء الاتفاق
+          </button>
+          )}
+          {job.requestId && <DealChat jobId={job.requestId} role="captain" />}
+        </section>
+      )}
+
+      {boarded && job.workAt && (
+        <section className="mt-4 grid gap-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
+          <div>
+            <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
+            <p className="mt-1 text-sm text-stone">{trade?.name}{job.area ? ` · ${job.area}` : ""}</p>
+          </div>
+          <WorkMeter
+            banner="جار توصيل الزبون"
+            startedAt={job.workAt}
+            quote={job.quote ?? 0}
+            unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)}
+            pausedMs={job.pausedMs ?? 0}
+            pausedAt={job.pausedAt ?? 0}
+            cityId={job.cityId}
+          />
+          <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#146c36] font-bold text-white">
+            <MapPinned className="size-5" />
+            الوجهة
+          </a>
+          {job.requestId && <DealChat jobId={job.requestId} role="captain" compose />}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => breakDeal(job.id)} className="grid h-16 place-items-center rounded-2xl bg-[#9f1d1d] text-white">
+              <Ban className="size-5" />
+              <span className="text-xs font-bold">إلغاء الرحلة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSealed(true);
+                completeJob(job.id);
+              }}
+              className={sealed ? "grid h-16 place-items-center rounded-2xl bg-[#146c36] text-white" : "grid h-16 place-items-center rounded-2xl bg-[#f0c014] text-[#1c1712]"}
+            >
+              <Flag className="size-5" />
+              <span className="text-xs font-bold">{sealed ? "تم الإنهاء" : "إنهاء الرحلة"}</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {job.status === "accepted" && stage === "work" && job.workAt && !passenger && (
+        <div className="mt-3 grid gap-2">
+          <p className="rounded-xl bg-[#146c36] px-3 py-3 text-center text-sm font-bold text-white">جار توصيل الزبون</p>
+          <WorkBoard
+            startedAt={job.workAt}
+            quote={job.quote ?? 0}
+            unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)}
+            cityId={job.cityId}
+            pausedMs={job.pausedMs ?? 0}
+            pausedAt={job.pausedAt ?? 0}
+            waiting={Boolean(job.closing)}
+            control
+            onPause={() => pauseWork(job.id)}
+            onFinish={() => askClose(job.id)}
+            meter={false}
+          />
+          <a href={wazeNav(here ?? house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#33ccff] font-bold text-[#10233d]">
+            موقعك الآن على ويز
+          </a>
+          <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
+            الوجهة على ويز
+          </a>
+        </div>
+      )}
+
+      {job.status === "done" && (
+        <div className="mt-4 rounded-3xl bg-[#146c36] p-4 text-white">
+          <p className="font-semibold">تم العمل بنجاح.</p>
+          {passenger && job.workAt && job.quote != null ? (
+            <FareSlip quote={job.quote} unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)} startedAt={job.workAt} endedAt={job.syncedAt ?? Date.now()} pausedMs={job.pausedMs ?? 0} cityId={job.cityId} earned={job.earned} />
+          ) : job.quote != null && job.quote > 0 ? (
+            <p className="mt-2 text-lg font-bold">
+              استحقاقك {iqd(job.earned ?? (job.workAt ? meterDue(job.quote, billUnit(trade?.unit ?? "", job.byTime), job.workAt, job.syncedAt ?? Date.now(), job.pausedMs ?? 0, 0).money : job.quote))}
+            </p>
+          ) : null}
+          {job.rating ? (
+            <p className="mt-2 text-lg font-bold">تقييم هذه الرحلة: {"★".repeat(job.rating)}</p>
+          ) : (
+            <p className="mt-2 text-sm text-white/80">بانتظار تقييم الزبون لهذه الرحلة.</p>
+          )}
+          {(captain?.ratingCount ?? 0) > 0 && (
+            <p className="mt-1 text-sm font-bold">معدلك: {(captain?.rating ?? 0).toFixed(1)} من {captain?.ratingCount} رحلة</p>
+          )}
+          {job.guestRating ? (
+            <p className="mt-2 text-sm font-bold">تقييمك للزبون: {"★".repeat(job.guestRating)} والمكافأة نزلت للطرفين</p>
+          ) : (
+            <div className="mt-3">
+              <p className="text-sm font-bold">قيّم الزبون بعد الرحلة. مرة واحدة</p>
+              <div className="mt-2 flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" onClick={() => setStars(n)} className={n <= stars ? "text-2xl text-[#f0c014]" : "text-2xl text-white/40"}>
+                    ★
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={stars < 1}
+                onClick={() => {
+                  rateCustomer(job.id, stars);
+                  if (stars <= 2) {
+                    setBad(true);
+                    return;
+                  }
+                  void navigate({ to: "/captain" });
+                }}
+                className="mt-2 h-11 rounded-xl bg-white px-4 text-sm font-bold text-[#146c36] disabled:opacity-40"
+              >
+                إرسال التقييم
+              </button>
+            </div>
+          )}
+          {job.guestRating != null && job.guestRating > 2 ? <HomeReturn to="/captain" label="العودة للوحة الكابتن" /> : null}
+          {job.requestId && (bad || (job.guestRating != null && job.guestRating <= 2) || job.disputeState) ? (
+            <Dispute id={job.requestId} role="captain" status={job.status} by={job.disputeBy} reason={job.disputeReason} state={job.disputeState} />
+          ) : null}
+        </div>
+      )}
+      {job.status === "declined" && <p className="mt-4 rounded-3xl bg-[#9f1d1d] p-4 font-semibold text-white">تم رفض الطلب.</p>}
+    </Shell>
+  );
+}
+
+function Agreement({
+  name,
+  phone,
+  trade,
+  note,
+  quote,
+  area,
+  from,
+  place,
+  onGo,
+  onCancel,
+}: {
+  name: string;
+  phone: string;
+  trade: string;
+  note: string;
+  quote: number;
+  area: string;
+  from: { lat: number; lng: number } | null;
+  place: { lat: number; lng: number } | null;
+  onGo: () => void;
+  onCancel: () => void;
+}) {
+  const km = from && place ? kmBetween(from, place) : null;
+  const lines = note.split("\n").map((line) => line.trim()).filter(Boolean);
+  const call = telHref(phone);
+  const waze = place ? wazeNav(place) : "";
+  return (
+    <div className="box-border grid min-w-0 max-w-full gap-3 overflow-x-hidden">
+      <p className="w-fit rounded-full bg-[#146c36] px-3 py-1 text-xs font-bold text-white">تم الاتفاق على تنفيذ الخدمة</p>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <p className="min-w-0 truncate font-bold">{name}</p>
+        <p className="shrink-0 whitespace-nowrap text-sm font-bold" dir="ltr">{phone}</p>
+      </div>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-bold">{trade}</p>
+        <p className="shrink-0 whitespace-nowrap text-base font-bold">{iqd(quote)}</p>
+      </div>
+      <ul className="grid min-w-0 gap-1 text-sm leading-5">
+        {lines.map((line) => (
+          <li key={line} className="break-words">• {line}</li>
+        ))}
+        {area ? <li className="break-words">• مكان العمل: {area}</li> : null}
+      </ul>
+      <p className="text-sm font-bold">{km == null ? "المسافة تظهر عند توفر الموقع" : `المسافة ${distanceLabel(km)}`}</p>
+      {waze ? (
+        <a
+          href={waze}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => onGo()}
+          className="flex h-12 w-full items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white"
+        >
+          التوجه إلى الزبون (ويز)
+        </a>
+      ) : (
+        <button type="button" disabled className="h-12 w-full rounded-xl bg-[#146c36] text-sm font-bold text-white opacity-40">
+          التوجه إلى الزبون (ويز)
+        </button>
+      )}
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        {call ? (
+          <a href={call} className="flex h-10 min-w-0 items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
+            اتصال بالزبون
+          </a>
+        ) : (
+          <button type="button" disabled className="h-10 min-w-0 rounded-xl text-sm font-bold text-stone ring-1 ring-line">
+            اتصال بالزبون
+          </button>
+        )}
+        <button type="button" onClick={onCancel} className="h-10 min-w-0 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
+          إلغاء الاتفاق
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FareSlip({
+  quote,
+  unit,
+  startedAt,
+  endedAt,
+  pausedMs,
+  cityId,
+  earned,
+}: {
+  quote: number;
+  unit: string;
+  startedAt: number;
+  endedAt: number;
+  pausedMs: number;
+  cityId: string;
+  earned?: number | null;
+}) {
+  const due = meterDue(quote, unit, startedAt, endedAt, pausedMs, 0, cityId);
+  return (
+    <div className="mt-3 grid gap-1 text-sm">
+      <p className="text-lg font-bold">ملخص الكروة</p>
+      <p>الوقت: {due.clock}</p>
+      <p>الأجرة: {iqd(due.rate)} لكل {due.per}</p>
+      {due.factor > 1 ? <p>زحام بغداد: {due.rush ? "ذروة" : "خفيف"} · ×{due.factor}</p> : null}
+      <p className="text-lg font-bold">الكروة كاملة: {iqd(earned ?? due.money)}</p>
+    </div>
+  );
+}

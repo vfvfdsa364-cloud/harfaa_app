@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/sub",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "حرفة",
+      "hasCanvas": false,
+      "bodyTextLen": 382,
+      "bodyTextHash": "b399ccfbed96dc935b73b4b04cddc5940713428e3157811124e5439b6868d1f2",
+      "bodyTextPrefix": "حرفة نسخة الزبون · 1.4.0 الرئيسية طلب فرعي طلباتي المحفوظ بغداد ",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/sub-dev.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "حرفة",
+      "hasCanvas": false,
+      "bodyTextLen": 382,
+      "bodyTextHash": "925144c4ab6691ff80989c910e84258057fbcf13cf233d9df4e0ef9229475912",
+      "bodyTextPrefix": "حرفة نسخة الزبون · 1.4.0 بغداد التطبيق تحت التجربة. حدود المسؤول",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/sub-dev-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/sub-dev.json"
+}

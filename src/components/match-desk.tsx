@@ -1,0 +1,609 @@
+import { useEffect, useRef, useState } from "react";
+import { JobRadar } from "@/captain/radar";
+import { captainWatch, customerRespond, customerWatch, heartbeat, holdSearch, releaseSearch, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
+import type { CaptainMatchView, CustomerMatchView } from "@/lib/match-types";
+import { captainDeviceKey, deviceKey } from "@/lib/device-key";
+import { deviceLinkStatus } from "@/lib/device-bind";
+import { distanceLabel } from "@/lib/geo";
+import { playMatchSound } from "@/lib/match-sound";
+import { watchMatch } from "@/lib/match-live";
+import { saveOrderNotice } from "@/lib/notices";
+import { reportFault } from "@/lib/faults";
+import { requestsClosed } from "@/lib/credit";
+import { RADAR_KM, searchStale } from "@/lib/match";
+import { orderStatusLabel } from "@/lib/order-status";
+import { useApp } from "@/lib/store";
+import { iqd, yearsLabel } from "@/lib/format";
+
+function left(expiresAt: number, now: number) {
+  return Math.max(0, Math.ceil((expiresAt - now) / 1000));
+}
+
+function leftLabel(expiresAt: number, now: number) {
+  const seconds = left(expiresAt, now);
+  if (seconds >= 60) return `${Math.ceil(seconds / 60)} د`;
+  return `${seconds} ث`;
+}
+
+function useMatchPulse(pull: () => void, orderId?: string) {
+  const pullRef = useRef(pull);
+  pullRef.current = pull;
+  useEffect(() => {
+    let poll = window.setInterval(() => pullRef.current(), 2000);
+    const stop = watchMatch({
+      orderId,
+      onPing: () => pullRef.current(),
+      onOpen: () => pullRef.current(),
+      onDown: () => pullRef.current(),
+    });
+    pullRef.current();
+    return () => {
+      stop();
+      window.clearInterval(poll);
+    };
+  }, [orderId]);
+}
+
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function customerPhone() {
+  return useApp.getState().phone.replace(/\s/g, "");
+}
+
+function blame(reason: unknown, path: string) {
+  const raw = reason instanceof Error && reason.message ? reason.message : "تعذر إكمال البحث.";
+  const offline = raw === "Failed to fetch" || raw === "Load failed" || raw === "NetworkError when attempting to fetch resource.";
+  const message = offline ? "تعذر الاتصال بالخادم. أعد المحاولة." : raw;
+  if (!offline) void reportFault({ data: { message, path } });
+  return message;
+}
+
+function MatchError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="mb-4 rounded-2xl bg-[#9f1d1d] px-4 py-3 text-white">
+      <p className="text-sm font-bold">{text}</p>
+      <button type="button" onClick={onRetry} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">
+        أعد المحاولة
+      </button>
+    </div>
+  );
+}
+
+export function RadarSwitches() {
+  const [radar, setRadarOn] = useState(false);
+  const [smart, setSmart] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const last = useRef<[boolean, boolean] | null>(null);
+
+  function load() {
+    void captainWatch({ data: { deviceKey: deviceKey() } })
+      .then((row) => {
+        setRadarOn(row.radarEnabled);
+        setSmart(row.smartAlertsEnabled);
+        setError("");
+      })
+      .catch((reason) => setError(blame(reason, "/settings")));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  function save(nextRadar: boolean, nextSmart: boolean) {
+    last.current = [nextRadar, nextSmart];
+    setRadarOn(nextRadar);
+    setSmart(nextSmart);
+    setError("");
+    void setRadar({ data: { radarEnabled: nextRadar, smartAlertsEnabled: nextSmart, deviceKey: deviceKey() } })
+      .then(() => setNote(nextRadar && nextSmart ? "الرادار والإشعارات يعملان. يصلك أقرب طلب." : "لن يصلك طلب حتى يعمل المفتاحان معاً."))
+      .catch((reason) => {
+        setNote("");
+        setError(blame(reason, "/settings"));
+      });
+  }
+
+  return (
+    <div className="grid gap-2">
+      <button type="button" onClick={() => save(!radar, smart)} className={radar ? "h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white" : "h-12 rounded-xl bg-sand text-sm font-bold ring-1 ring-line"}>
+        الرادار: {radar ? "يعمل" : "متوقف"}
+      </button>
+      <button type="button" onClick={() => save(radar, !smart)} className={smart ? "h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white" : "h-12 rounded-xl bg-sand text-sm font-bold ring-1 ring-line"}>
+        الإشعارات الذكية: {smart ? "تعمل" : "متوقفة"}
+      </button>
+      {error && <MatchError text={error} onRetry={() => (last.current ? save(last.current[0], last.current[1]) : load())} />}
+      {note && <p className="text-xs font-bold text-stone">{note}</p>}
+    </div>
+  );
+}
+
+function PriceChoice({
+  busy,
+  quote,
+  onRun,
+}: {
+  busy: boolean;
+  quote: number | null;
+  onRun: (action: "agree" | "counter" | "decline", amount?: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  return (
+    <div className="mt-4 grid gap-2">
+      <button type="button" disabled={busy || !quote} onClick={() => onRun("agree")} className="h-12 rounded-xl bg-[#146c36] font-bold text-white">
+        أوافق على سعر الزبون
+      </button>
+      <button type="button" disabled={busy} onClick={() => setOpen((value) => !value)} className="h-12 rounded-xl bg-[#123a66] font-bold text-white">
+        أقترح سعراً بديلاً
+      </button>
+      {open && (
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <input
+            inputMode="numeric"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 8))}
+            placeholder="المبلغ بالدينار"
+            className="h-12 rounded-xl bg-sand px-3"
+          />
+          <button
+            type="button"
+            disabled={busy || Number(amount) < 1000}
+            onClick={() => onRun("counter", Number(amount))}
+            className="h-12 rounded-xl bg-copper px-4 font-bold text-on-copper"
+          >
+            إرسال
+          </button>
+        </div>
+      )}
+      <button type="button" disabled={busy} onClick={() => onRun("decline")} className="h-12 rounded-xl bg-[#9f1d1d] font-bold text-white">
+        أعتذر عن تنفيذ الطلب
+      </button>
+    </div>
+  );
+}
+
+export function CaptainMatch() {
+  const here = useApp((s) => s.here);
+  const captainPhone = useApp((s) => s.captain?.phone ?? "");
+  const keyRef = useRef("");
+  const [view, setView] = useState<CaptainMatchView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const now = useNow();
+
+  function pull() {
+    const key = keyRef.current || deviceKey();
+    void captainWatch({ data: { deviceKey: key } })
+      .then((row) => {
+        setView(row);
+        setError("");
+      })
+      .catch((reason) => setError(blame(reason, "/captain")));
+  }
+
+  useEffect(() => {
+    if (!captainPhone) return;
+    let stop = false;
+    void captainDeviceKey(captainPhone).then((key) => {
+      if (stop) return;
+      keyRef.current = key;
+      pull();
+    });
+    return () => {
+      stop = true;
+    };
+  }, [captainPhone]);
+
+  useMatchPulse(pull);
+
+  useEffect(() => {
+    if (!view?.radarEnabled || here?.lat == null || here?.lng == null) return;
+    const send = () => {
+      const key = keyRef.current || deviceKey();
+      void heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } }).catch((reason) => setError(blame(reason, "/captain")));
+    };
+    send();
+    const timer = window.setInterval(send, 4000);
+    return () => window.clearInterval(timer);
+  }, [view?.radarEnabled, here?.lat, here?.lng]);
+
+  useEffect(() => {
+    if (view?.phase === "offer") playMatchSound("found");
+  }, [view?.phase, view?.offers?.[0]?.id]);
+
+  if (error && !view) return <MatchError text={error} onRetry={pull} />;
+  if (!view || view.phase === "off") {
+    return (
+      <>
+        {error && <MatchError text={error} onRetry={pull} />}
+        <p className="mt-3 rounded-2xl bg-sand px-4 py-3 text-sm font-bold">شغّل الرادار والإشعارات الذكية من الإعدادات ليصلك أقرب طلب.</p>
+      </>
+    );
+  }
+  if (view.phase === "blocked") {
+    const remain = left(view.blockedUntil, now);
+    const minutes = Math.floor(remain / 60);
+    const seconds = remain % 60;
+    return (
+      <>
+        {error && <MatchError text={error} onRetry={pull} />}
+        <p className="mt-3 rounded-2xl bg-[#9f1d1d] px-4 py-3 text-sm font-bold text-white">
+          تم إيقاف استلام الطلبات مؤقتاً. المتبقي {minutes}:{String(seconds).padStart(2, "0")}
+        </p>
+      </>
+    );
+  }
+  const offers = (view.offers ?? []).filter((row) => !row.revealed);
+  if (view.phase === "searching" || offers.length === 0) {
+    if (view.offer?.revealed) {
+      const offer = view.offer;
+      return (
+        <div>
+          {error && <MatchError text={error} onRetry={pull} />}
+          <article className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
+            <p className="text-sm font-bold text-[#146c36]">بانتظار الزبون</p>
+            <h2 className="mt-1 text-xl font-bold">{offer.fullName}</h2>
+            <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
+            <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
+            <p className="mt-2 text-sm text-stone">{offer.area} · {distanceLabel(offer.km)}</p>
+            <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
+          </article>
+        </div>
+      );
+    }
+    return (
+      <div className="mt-3">
+        {error && <MatchError text={error} onRetry={pull} />}
+        <JobRadar found={false} caption="جارِ البحث عن أقرب طلب حرفة على موقعك" />
+      </div>
+    );
+  }
+  return (
+    <div>
+      {error && <MatchError text={error} onRetry={pull} />}
+      <p className="mt-3 text-sm font-bold">{offers.length === 1 ? "طلب واحد في حرفتك" : `${offers.length} طلبات في حرفتك`}</p>
+      {offers.map((offer) => {
+        const seconds = offer.expiresAt ? leftLabel(offer.expiresAt, now) : "";
+        return (
+          <article key={offer.id} className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
+            <p className="text-sm font-bold text-[#146c36]">{offer.mode === "open" ? "طلب مفتوح" : "عرض لحظي"} · {seconds}</p>
+            <h2 className="mt-1 text-xl font-bold">{offer.firstName}</h2>
+            <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
+            <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
+            <p className="mt-2 text-sm text-stone">{offer.area}{offer.km > 0 ? ` · ${distanceLabel(offer.km)}` : ""}</p>
+            <p className="mt-2 text-sm font-bold">{offer.quote ? `سعر الزبون ${iqd(offer.quote)}` : "الزبون لم يحدد سعراً"}</p>
+            {offer.id && (
+              <PriceChoice
+                busy={busy}
+                quote={offer.quote}
+                onRun={(action, amount) => {
+                  setBusy(true);
+                  void settlePrice({ data: { orderId: offer.orderId, offerId: offer.id, action, amount: amount ?? 0, deviceKey: deviceKey() } })
+                    .then((row) => {
+                      if (row && typeof row === "object" && "offers" in row) setView(row);
+                    })
+                    .catch((reason) => setError(blame(reason, "/captain")))
+                    .finally(() => setBusy(false));
+                }}
+              />
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function FoundCard({
+  orderId,
+  view,
+  busy,
+  onDone,
+}: {
+  orderId: string;
+  view: CustomerMatchView;
+  busy: boolean;
+  onDone: (row: CustomerMatchView) => void;
+}) {
+  const captain = view.captain;
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const last = useRef<boolean | null>(null);
+  if (view.phase !== "found" || !captain) return null;
+  function send(accept: boolean) {
+    last.current = accept;
+    setWorking(true);
+    setError("");
+    void customerRespond({ data: { orderId, accept, deviceKey: deviceKey() } })
+      .then((row) => {
+        onDone(row);
+        if (accept && row.phase === "talk" && row.captain) {
+          useApp.setState((state) => ({
+            requests: state.requests.map((item) =>
+              item.id === orderId
+                ? { ...item, status: "accepted", stage: "offer", quote: row.quote, makerName: row.captain?.name ?? item.makerName, makerPhone: row.captain?.phone ?? item.makerPhone }
+                : item,
+            ),
+          }));
+        }
+      })
+      .catch((reason) => setError(blame(reason, "/requests")))
+      .finally(() => setWorking(false));
+  }
+  const locked = busy || working;
+  return (
+    <article className="mb-4 rounded-3xl bg-[#146c36] p-4 text-start text-white">
+      <p className="text-base font-bold">تم العثور على الكابتن المناسب</p>
+      <h3 className="mt-2 text-xl font-bold">{captain.name}</h3>
+      <p className="mt-1 text-sm">{captain.tradeName} · {captain.years > 0 ? yearsLabel(captain.years) : `${captain.jobs} عمل`} · {captain.rating.toFixed(1)} ★ · {captain.reviews} تقييم</p>
+      <p className="mt-1 text-sm">{captain.jobs} عمل · {distanceLabel(captain.km)}</p>
+      {error && <p className="mt-2 text-sm font-bold">{error}</p>}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button type="button" disabled={locked} onClick={() => send(false)} className="h-12 rounded-xl bg-[#9f1d1d] font-bold">
+          رفض
+        </button>
+        <button type="button" disabled={locked} onClick={() => send(true)} className="h-12 rounded-xl bg-white font-bold text-[#146c36]">
+          قبول
+        </button>
+      </div>
+      {error && (
+        <button type="button" disabled={locked || last.current == null} onClick={() => last.current != null && send(last.current)} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">
+          أعد المحاولة
+        </button>
+      )}
+    </article>
+  );
+}
+
+export function OpenFound({ orderId, onFound }: { orderId: string; onFound?: (found: boolean) => void }) {
+  const [view, setView] = useState<CustomerMatchView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function pull() {
+    void customerWatch({ data: { orderId, deviceKey: deviceKey(), phone: customerPhone() } })
+      .then((row) => {
+        setView(row);
+        setError("");
+        onFound?.(row.phase === "found");
+      })
+      .catch((reason) => {
+        setError((prev) => prev || blame(reason, "/requests"));
+      });
+  }
+  useMatchPulse(pull, orderId);
+  useEffect(() => {
+    if (view?.phase === "found") playMatchSound("found");
+  }, [view?.phase, view?.captain?.name]);
+  if (error && view?.phase !== "found") return <MatchError text={error} onRetry={pull} />;
+  if (!view || view.phase !== "found") return null;
+  return <FoundCard orderId={orderId} view={view} busy={busy} onDone={(row) => { setBusy(false); setView(row); onFound?.(row.phase === "found"); }} />;
+}
+
+export function CustomerMatch({ orderId, createdAt, status }: { orderId: string; createdAt?: number; status?: string }) {
+  const [view, setView] = useState<CustomerMatchView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const started = useRef(false);
+  const now = useNow();
+
+  function pull() {
+    void customerWatch({ data: { orderId, deviceKey: deviceKey(), phone: customerPhone() } })
+      .then((row) => {
+        setError("");
+        if (row.phase === "idle" && !started.current && !searchRunning(orderId)) {
+          started.current = true;
+          holdSearch(orderId);
+          return startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
+            .then(setView)
+            .finally(() => releaseSearch(orderId));
+        }
+        setView(row);
+      })
+      .catch((reason) => setError(blame(reason, "/requests")));
+  }
+
+  function retry() {
+    started.current = true;
+    setError("");
+    holdSearch(orderId);
+    void startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
+      .then(setView)
+      .catch((reason) => setError(blame(reason, "/requests")))
+      .finally(() => releaseSearch(orderId));
+  }
+
+  useMatchPulse(pull, orderId);
+
+  useEffect(() => {
+    if (view?.phase === "miss") playMatchSound("notfound");
+  }, [view?.phase, view?.expiresAt]);
+
+  useEffect(() => {
+    if (view?.phase === "found") playMatchSound("found");
+  }, [view?.phase, view?.captain?.name]);
+
+  if (error) return <MatchError text={error} onRetry={retry} />;
+  const stale = createdAt != null && searchStale(status ?? "sent", createdAt);
+  if (stale && (!view || (view.phase !== "found" && view.phase !== "talk"))) return <EndedSearch orderId={orderId} />;
+  if (!view || view.phase === "idle" || view.phase === "searching" || view.phase === "offered") {
+    const seconds = view?.expiresAt ? left(view.expiresAt, now) : null;
+    return (
+      <div className="mb-4">
+        <p className="flex h-11 items-center justify-center rounded-full bg-[#123a66] px-4 text-sm font-bold text-white">{view?.mode === "open" ? "الطلب مفتوح أمام الكباتن" : "جارِ البحث عن أقرب كابتن حرفة على موقعك"}</p>
+        {seconds != null && view && <p className="mt-2 text-center text-sm font-bold">{leftLabel(view.expiresAt, now)}</p>}
+      </div>
+    );
+  }
+  if (view.phase === "miss") {
+    return (
+      <div className="mb-4 rounded-2xl bg-[#9f1d1d] px-4 py-3 text-white">
+        <p className="text-sm font-bold">لم يتم العثور على الكابتن المناسب</p>
+        <button type="button" onClick={retry} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">أعد المحاولة</button>
+      </div>
+    );
+  }
+  if (view.phase === "found" && view.captain) {
+    return (
+      <FoundCard
+        orderId={orderId}
+        view={view}
+        busy={busy}
+        onDone={(row) => {
+          setBusy(false);
+          setView(row);
+        }}
+      />
+    );
+  }
+  if (view.phase === "talk") return null;
+  return null;
+}
+
+export function EndedSearch({ orderId }: { orderId: string }) {
+  const [error, setError] = useState("");
+  function retry() {
+    setError("");
+    useApp.setState((state) => ({
+      requests: state.requests.map((item) => (item.id === orderId ? { ...item, status: "sent", createdAt: Date.now() } : item)),
+      liveError: "",
+    }));
+    holdSearch(orderId);
+    void startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
+      .catch((reason) => setError(blame(reason, "/requests")))
+      .finally(() => releaseSearch(orderId));
+  }
+  return (
+    <div className="rounded-2xl bg-[#9f1d1d] px-4 py-3 text-white">
+      <p className="text-sm font-bold">انتهى البحث</p>
+      {error && <p className="mt-1 text-sm">{error}</p>}
+      <button type="button" onClick={retry} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">
+        أعد المحاولة
+      </button>
+    </div>
+  );
+}
+
+export function HuntBar({
+  orderId,
+  status,
+  createdAt,
+  tradeId,
+  pulse,
+}: {
+  orderId: string;
+  status?: string;
+  createdAt: number;
+  tradeId?: string;
+  pulse?: { n: number; ready: number };
+}) {
+  const stale = searchStale(status, createdAt);
+  const [found, setFound] = useState(false);
+  const on = (pulse?.ready ?? 0) > 0;
+  const registered = (pulse?.n ?? 0) > 0;
+  return (
+    <div className="mt-3">
+      <OpenFound orderId={orderId} onFound={setFound} />
+      {registered && (
+        <p className={`mb-2 flex items-center gap-2 rounded-2xl px-3 py-2 text-sm font-bold text-white ${on ? "bg-[#146c36]" : "bg-[#c62828]"}`}>
+          <span className={`size-2.5 rounded-full bg-white ${on ? "animate-pulse" : ""}`} />
+          {on ? `متوفر الآن ${pulse?.ready}` : `مسجّل وغير متوفر ${pulse?.n}`}
+        </p>
+      )}
+      {!found &&
+        (stale ? (
+          <EndedSearch orderId={orderId} />
+        ) : (
+          <JobRadar found={false} km={RADAR_KM} caption={orderStatusLabel({ status: "sent", tradeId })} />
+        ))}
+    </div>
+  );
+}
+
+export function CaptainReadiness() {
+  const captain = useApp((s) => s.captain);
+  const trialOpen = useApp((s) => s.trialOpen);
+  const [radar, setRadarOn] = useState(false);
+  const [smart, setSmart] = useState(false);
+  const [device, setDevice] = useState("يفحص");
+  const [ready, setReady] = useState(false);
+  const [toast, setToast] = useState("");
+  const posted = useRef(false);
+
+  function load() {
+    if (!captain) return;
+    void captainDeviceKey(captain.phone).then((key) => {
+      void deviceLinkStatus({ data: { phone: captain.phone, deviceKey: key } })
+        .then((row) => {
+          if (row.state === "ok") setDevice("مربوط بعد موافقة فريق حرفة");
+          else setDevice("غير مربوط. أعد تسجيل الكابتن حتى تصل الاستمارة.");
+        })
+        .catch((reason) => setDevice(blame(reason, "/captain")));
+      void captainWatch({ data: { deviceKey: key } })
+      .then((row) => {
+        setRadarOn(row.radarEnabled);
+        setSmart(row.smartAlertsEnabled);
+        setReady(true);
+      })
+      .catch((reason) => {
+        setReady(true);
+        blame(reason, "/captain");
+      });
+    });
+  }
+
+  useEffect(() => {
+    load();
+  }, [captain?.phone]);
+
+  useEffect(() => {
+    if (!captain || !ready || device === "يفحص" || posted.current) return;
+    const phone = captain.phone;
+    const available = captain.available;
+    const wait = window.setTimeout(() => {
+      if (posted.current) return;
+      posted.current = true;
+      const point = useApp.getState().here;
+      const wallet = requestsClosed(useApp.getState().captain?.wallet ?? 0, trialOpen !== false) ? "الرصيد يقفل الطلبات" : "الرصيد يسمح بالاستلام";
+      const body = [
+        `الجهاز: ${device}`,
+        `الموقع: ${point ? "GPS يعمل" : "GPS متوقف"}`,
+        `الرادار: ${radar ? "يعمل" : "متوقف"}`,
+        `الإشعارات الذكية: ${smart ? "تعمل" : "متوقفة"}`,
+        `التوفر: ${available ? "ظاهر" : "متوقف عن الاستقبال"}`,
+        `الرصيد: ${wallet}`,
+      ].join(" · ");
+      try {
+        if (sessionStorage.getItem("harfaa-order-why-toast") !== "1") {
+          sessionStorage.setItem("harfaa-order-why-toast", "1");
+          setToast(body);
+          window.setTimeout(() => setToast(""), 5000);
+        }
+        if (sessionStorage.getItem("harfaa-order-why") !== body) {
+          void saveOrderNotice({ data: { phone, deviceKey: deviceKey(), title: "لماذا لا يصل الطلب", body } })
+            .then(() => sessionStorage.setItem("harfaa-order-why", body))
+            .catch((reason) => blame(reason, "/captain"));
+        }
+      } catch {
+        setToast(body);
+        window.setTimeout(() => setToast(""), 5000);
+      }
+    }, 1200);
+    return () => window.clearTimeout(wait);
+  }, [captain?.phone, captain?.available, ready, device, radar, smart, trialOpen]);
+
+  if (!toast) return null;
+  return (
+    <div role="status" className="mt-3 rounded-2xl bg-[#123a66] px-4 py-3 text-white">
+      <p className="text-[11px] text-white/70">رسائل الإدارة</p>
+      <p className="mt-0.5 font-bold">لماذا لا يصل الطلب</p>
+      <p className="mt-1 text-sm leading-6">{toast}</p>
+    </div>
+  );
+}

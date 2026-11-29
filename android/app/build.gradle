@@ -1,0 +1,57 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.harfaa.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.harfaa.app"
+        minSdk = 24
+        targetSdk = 36
+        def published = System.getenv("GITHUB_RUN_NUMBER")
+        versionCode = published ? 100 + published.toInteger() : 2
+        versionName = "1.1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = System.getenv("HARFAA_KEYSTORE")
+            if (!store.isNullOrBlank()) {
+                storeFile = file(store)
+                storePassword = System.getenv("HARFAA_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("HARFAA_KEY_ALIAS") ?: "harfaa"
+                keyPassword = System.getenv("HARFAA_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            val store = System.getenv("HARFAA_KEYSTORE")
+            if (!store.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("com.google.android.play:integrity:1.4.0")
+}
