@@ -428,25 +428,40 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
 }
 
+function deskOpen(approved: unknown, rejected: unknown) {
+  return !(Number(approved) > 0) && !(Number(rejected) > 0);
+}
+
+export async function openDeskRows(sql: Awaited<ReturnType<typeof db>>) {
+  await deskReady(sql);
+  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+    select phone, purpose, name, code, created_at, approved_at, rejected_at
+    from desk_codes
+    order by created_at desc
+    limit 80
+  `;
+  const detail = await sql<{ phone: string; purpose: string; email: string; address: string }>`
+    select phone, purpose, email, address from desk_codes
+  `.catch(() => []);
+  const extra = new Map(detail.map((row) => [`${row.purpose}:${row.phone}`, row]));
+  return rows.filter((row) => deskOpen(row.approved_at, row.rejected_at)).map((row) => {
+    const more = extra.get(`${row.purpose}:${row.phone}`);
+    return {
+      phone: row.phone,
+      purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
+      name: row.name || "",
+      code: row.code || "",
+      email: more?.email || "",
+      address: more?.address || "",
+      createdAt: Number(row.created_at) || Date.now(),
+    };
+  });
+}
+
 export async function listDeskCodes() {
   const { requireOwner } = await import("@/lib/owner-guard.server");
   const sql = await requireOwner("desk");
-  await deskReady(sql);
-  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; email: string; address: string; created_at: number }>`
-    select phone, purpose, name, code, email, address, created_at from desk_codes
-    where (approved_at is null or approved_at = 0) and (rejected_at is null or rejected_at = 0)
-    order by created_at desc
-    limit 40
-  `;
-  return rows.map((row) => ({
-    phone: row.phone,
-    purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
-    name: row.name,
-    code: row.code,
-    email: row.email || "",
-    address: row.address || "",
-    createdAt: Number(row.created_at),
-  }));
+  return openDeskRows(sql);
 }
 
 async function sealRegistration(
@@ -574,8 +589,6 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     `.catch(() => []);
     const desk = open[0];
     const sms = codeRow[0];
-    const started = Number(desk?.created_at ?? 0);
-    const pendingAge = started ? now - started : RESEND_MS;
     let deviceHash = "";
     if (data.deviceKey) {
       try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
@@ -587,20 +600,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       return { ok: true as const, state: "approved" as const, retryAt: now, expiresAt: Number(sms.expires_at) };
     }
     const code = /^\d{6}$/.test(String(desk?.code ?? "")) && sms && !sms.used_at ? String(desk?.code) : /^\d{6}$/.test(data.code ?? "") ? String(data.code) : randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const remind = Boolean(desk && !desk.approved_at && !desk.rejected_at && pendingAge >= RESEND_MS && pendingAge < CODE_MS);
-    if (desk && !desk.approved_at && !desk.rejected_at && pendingAge < RESEND_MS) {
-      await sql`
-        update desk_codes set
-          name = ${given.slice(0, 80)},
-          address = ${String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 120)},
-          email = ${String(data.email ?? "").trim().toLowerCase().slice(0, 80)},
-          device_hash = case when ${deviceHash} <> '' then ${deviceHash} else device_hash end,
-          approved_at = null,
-          rejected_at = null
-        where phone = ${data.phone} and purpose = ${data.purpose}
-      `;
-      return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
-    }
+    const remind = Boolean(desk && deskOpen(desk.approved_at, desk.rejected_at));
     await sql`
       insert into sms_codes (phone, purpose, code_hash, expires_at, used_at, attempts, locked_until, sent_at)
       values (${data.phone}, ${data.purpose}, ${hashValue(code)}, ${now + CODE_MS}, null, 0, 0, ${now})
@@ -613,25 +613,17 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
         sent_at = excluded.sent_at
     `.catch(() => undefined);
     await saveDesk(sql, data, remind ? String(desk?.code ?? code) : code, now);
-    const stored = await sql<{ phone: string }>`
-      select phone from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} and (approved_at is null or approved_at = 0) and (rejected_at is null or rejected_at = 0) limit 1
-    `;
-    if (!stored[0]) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
-    {
-      const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
-      const { alertPhones } = await import("@/lib/push-server");
-      const who = given || "بدون اسم";
-      const captain = data.purpose === "captain";
-      await alertPhones([ADMIN_PHONE], {
+    const visible = (await openDeskRows(sql)).some((row) => row.phone === data.phone && row.purpose === data.purpose);
+    if (!visible) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
+    const who = given || "بدون اسم";
+    const captain = data.purpose === "captain";
+    void import("@/lib/push-server")
+      .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
         title: remind ? "تذكير موافقة" : "طلب تسجيل جديد",
-        body: remind
-          ? `${who} أعاد الإرسال. الجولة ساعة جديدة، والرمز نفسه.`
-          : captain
-            ? `${who} أرسل استمارة انضمام. افتح اللوحة ووافق أو ارفض.`
-            : `${who} أرسل استمارة زبون. افتح اللوحة ووافق أو ارفض.`,
+        body: captain ? `${who} أرسل استمارة انضمام. افتح اللوحة ووافق أو ارفض.` : `${who} أرسل استمارة زبون. افتح اللوحة ووافق أو ارفض.`,
         url: "/owner",
-      }).catch(() => undefined);
-    }
+      })))
+      .catch(() => undefined);
     return { ok: true as const, state: remind ? "remind" as const : "round" as const, retryAt: now + RESEND_MS, expiresAt: now + CODE_MS };
 }
 
