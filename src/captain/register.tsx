@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CITIES, TRADES, cityById, tradeById } from "@/data/catalog";
 import { yearsLabel } from "@/lib/format";
 import { TermsNote } from "@/components/register-dialog";
-import { confirmAccess, deskStatus, requestAccessCode, resumeAccess } from "@/lib/access";
+import { confirmAccess, deskByDevice, deskStatus, requestAccessCode, resumeAccess } from "@/lib/access";
 import { deviceKey, rememberCaptainKey } from "@/lib/device-key";
 import { toIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
@@ -36,23 +36,23 @@ export function CaptainRegister() {
   const city = cityById(cityId);
   const finishing = useRef(false);
 
-  function openCaptain(clean: string, name: string) {
+  function openCaptain(clean: string, name: string, tradeOverride?: string) {
     const experience = Number(years);
     const yearsOld = Number(age);
     setCaptain({
       name,
       phone: clean,
-      tradeId,
+      tradeId: tradeOverride || tradeId,
       cityId,
       area: address.trim(),
       price: captain?.price ?? 25000,
-      years: Math.min(40, Math.round(experience)),
+      years: Number.isFinite(experience) ? Math.min(40, Math.round(experience)) : 0,
       bio: captain?.bio ?? "",
       available: captain?.available ?? true,
       offer: captain?.offer ?? 0,
       rating: captain?.rating ?? 0,
       ratingCount: captain?.ratingCount ?? 0,
-      age: Math.round(yearsOld),
+      age: Number.isFinite(yearsOld) ? Math.round(yearsOld) : 0,
       fitness,
       photo,
       revision: (captain?.revision ?? 0) + 1,
@@ -63,14 +63,14 @@ export function CaptainRegister() {
     setWelcome(true);
   }
 
-  async function complete(clean: string, token: string, name: string) {
+  async function complete(clean: string, token: string, name: string, tradeOverride?: string) {
     if (finishing.current) return;
     finishing.current = true;
     try {
       const key = deviceKey("captain");
       await confirmAccess({ data: { phone: clean, code: token, deviceKey: key, purpose: "captain" } });
       rememberCaptainKey(key);
-      openCaptain(clean, name);
+      openCaptain(clean, name, tradeOverride);
     } catch (reason) {
       finishing.current = false;
       const message = reason instanceof Error ? reason.message : "تعذر إتمام التسجيل.";
@@ -83,6 +83,33 @@ export function CaptainRegister() {
       setSaved(false);
     }
   }
+
+  useEffect(() => {
+    if (captain) return;
+    let stop = false;
+    const tradeOf = (text: string) => TRADES.find((item) => text.startsWith(item.name))?.id;
+    void deskByDevice({ data: { deviceKey: deviceKey("captain"), purpose: "captain" } })
+      .then((row) => {
+        if (stop || row.state === "none") return;
+        if (row.phone) setPhone(row.phone);
+        if (row.name) setFullName(row.name);
+        if (row.state === "rejected") {
+          setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+          return;
+        }
+        if (row.state === "pending") {
+          setWaiting(true);
+          return;
+        }
+        if (row.state === "approved" && row.code && row.phone) {
+          void complete(row.phone, row.code, row.name || "كابتن", tradeOf(row.address || ""));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      stop = true;
+    };
+  }, [captain]);
 
   useEffect(() => {
     if (!welcome) return;
@@ -106,8 +133,7 @@ export function CaptainRegister() {
             return;
           }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
-          const name = fullName.trim();
-          if (name.length < 2) return;
+          const name = fullName.trim() || "كابتن";
           void complete(clean, row.code, name);
         })
         .catch(() => undefined);

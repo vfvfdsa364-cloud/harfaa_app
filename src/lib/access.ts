@@ -31,6 +31,17 @@ export const requestAccessCode = createServerFn({ method: "POST" })
     return sendAccessCode(data);
   });
 
+export const deskByDevice = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { purpose?: string; deviceKey?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { purpose, deviceKey: validKey(row.deviceKey) } as const;
+  })
+  .handler(async ({ data }) => {
+    const { readDeskByDevice } = await import("@/lib/access.server");
+    return readDeskByDevice(data);
+  });
+
 export const deskStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string; deviceKey?: string };

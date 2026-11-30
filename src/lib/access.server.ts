@@ -431,6 +431,27 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
 }
 
+export async function readDeskByDevice(data: { deviceKey: string; purpose: "customer" | "captain" }) {
+  const sql = await db();
+  await deskReady(sql);
+  const deviceHash = hashValue(validKey(data.deviceKey));
+  const rows = await sql<{ phone: string; name: string; code: string; address: string; approved_at: number | null; rejected_at: number | null }>`
+    select phone, name, code, address, approved_at, rejected_at
+    from desk_codes
+    where purpose = ${data.purpose} and device_hash = ${deviceHash}
+    order by created_at desc
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) return { state: "none" as const };
+  const phone = row.phone;
+  const name = row.name || "";
+  const address = row.address || "";
+  if (Number(row.rejected_at) > 0) return { state: "rejected" as const, phone, name, address };
+  if (!(Number(row.approved_at) > 0)) return { state: "pending" as const, phone, name, address };
+  return { state: "approved" as const, phone, name, address, code: row.code || "000000" };
+}
+
 function deskOpen(approved: unknown, rejected: unknown) {
   return !(Number(approved) > 0) && !(Number(rejected) > 0);
 }
