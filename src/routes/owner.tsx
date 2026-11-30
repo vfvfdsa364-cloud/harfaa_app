@@ -69,7 +69,9 @@ export const Route = createFileRoute("/owner")({
   head: () => ({ meta: [{ title: "لوحة حرفة" }, { name: "robots", content: "noindex, nofollow" }] }),
 });
 
-const PULSE_MS = 2000;
+const REFRESH_MS = 15000;
+const CLOCK_MS = 10000;
+const PROBE_MS = 20000;
 const STATUS = { new: "جديد", accepted: "مقبول", done: "مكتمل", cancelled: "ملغى", declined: "مرفوض" };
 const NAV = [
   ["home", "الملخص", ChartColumn],
@@ -383,11 +385,11 @@ function OwnerPage() {
   useEffect(() => {
     if (!seen) return;
     load(true);
-    const id = window.setInterval(() => void load(true), PULSE_MS);
+    const id = window.setInterval(() => void load(true), REFRESH_MS);
     return () => window.clearInterval(id);
   }, [seen]);
   useEffect(() => {
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
+    const clock = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
     const on = () => setOnline(true);
     const off = () => setOnline(false);
     setOnline(navigator.onLine);
@@ -415,7 +417,7 @@ function OwnerPage() {
       }
     }
     probe();
-    const net = window.setInterval(() => void probe(), PULSE_MS);
+    const net = window.setInterval(() => void probe(), PROBE_MS);
     return () => {
       stop = true;
       window.clearInterval(clock);
