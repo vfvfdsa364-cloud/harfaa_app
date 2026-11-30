@@ -456,35 +456,13 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
 
 export async function pendingJoins(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
-  await sql`
-    insert into join_queue (phone, purpose, name, address, email, code, created_at, decided_at)
-    select phone, purpose, coalesce(name, ''), coalesce(address, ''), coalesce(email, ''), coalesce(code, ''), created_at, null
+  return sql<{ phone: string; name: string; address: string; purpose: string; email: string; code: string; created_at: number }>`
+    select phone, name, address, purpose, email, code, created_at
     from desk_codes
     where coalesce(approved_at, 0) = 0 and coalesce(rejected_at, 0) = 0
-    on conflict (phone, purpose) do update set
-      name = excluded.name,
-      address = excluded.address,
-      email = excluded.email,
-      code = excluded.code,
-      created_at = excluded.created_at,
-      decided_at = null
-  `.catch(() => undefined);
-  const queued = await sql<{ phone: string; name: string; address: string; purpose: string; email: string; code: string; created_at: number }>`
-    select phone, name, address, purpose, email, code, created_at
-    from join_queue
-    where decided_at is null
     order by created_at desc
     limit 80
-  `.catch(() => []);
-  if (queued.length) return queued;
-  const desk = await sql<{ phone: string; name: string; address: string; purpose: string; created_at: number }>`
-    select phone, coalesce(name, '') as name, coalesce(address, '') as address, purpose, created_at
-    from desk_codes
-    where coalesce(approved_at, 0) = 0
-    order by created_at desc
-    limit 80
-  `.catch(() => []);
-  return desk.map((row) => ({ ...row, email: "", code: "", created_at: Number(row.created_at) || Date.now() }));
+  `;
 }
 
 export async function listDeskCodes() {
