@@ -128,6 +128,7 @@ export function RegisterDialog() {
     const place = `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area}`;
     setError("");
     setSending(true);
+    setWaiting(true);
     void requestAccessCode({
       data: { phone: clean, purpose: "customer", name: name.trim(), email: email.trim().toLowerCase(), address: place, deviceKey: deviceKey("customer") },
     }).then((row) => {
@@ -137,7 +138,6 @@ export function RegisterDialog() {
         return;
       }
       setAgainAt(Number(row.retryAt) || Date.now() + 15 * 60 * 1000);
-      setWaiting(true);
     }).catch((reason) => {
       setWaiting(false);
       setAgainAt(0);

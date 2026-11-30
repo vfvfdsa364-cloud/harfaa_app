@@ -623,11 +623,8 @@ export async function listForOwner() {
   try {
     await sql`
       delete from zaincash_payments
-      where coalesce(updated_at, created_at) < ${cutoff}
-        and (
-          status in ('SUCCESS', 'FAILED', 'CANCELLED', 'PENDING', 'REVIEW', 'CREATED')
-          or coalesce(transaction_id, '') = ''
-        )
+      where status in ('SUCCESS', 'FAILED', 'CANCELLED')
+        and coalesce(updated_at, created_at) < ${cutoff}
     `;
     const rows = await sql<{
       id: string;
@@ -640,7 +637,6 @@ export async function listForOwner() {
     }>`
       select id, order_id, amount, status, user_id, transaction_id, created_at
       from zaincash_payments
-      where coalesce(transaction_id, '') <> ''
       order by created_at desc
       limit 40
     `;

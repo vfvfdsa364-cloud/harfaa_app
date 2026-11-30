@@ -28,7 +28,7 @@ export function applyFactoryWipe(customerWipe: number, captainWipe: number) {
       homePin: null,
       homeLabel: "",
       gateOpen: false,
-      role: role === "captain" ? "captain" : null,
+      role: role === "captain" ? "captain" : "customer",
     });
   }
   if (captain > seenCaptain) {

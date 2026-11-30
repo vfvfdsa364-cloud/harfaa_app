@@ -177,6 +177,7 @@ export function CaptainRegister() {
       setError("");
       setSaved(false);
       setSending(true);
+      setWaiting(true);
       try {
         const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
         if (row.state === "approved" && "code" in row && row.code) {
@@ -199,7 +200,6 @@ export function CaptainRegister() {
           }
         }
         setAgainAt(Number(sent.retryAt) || Date.now() + 15 * 60 * 1000);
-        setWaiting(true);
       } catch (reason) {
         setWaiting(false);
         setAgainAt(0);

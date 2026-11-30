@@ -77,11 +77,8 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from live_jobs`);
       await gone(sql`delete from asiapay_payments`);
       await gone(sql`delete from desk_codes where purpose = 'customer'`);
-      await gone(sql`delete from join_queue where purpose = 'customer'`);
-      await gone(sql`delete from signed_devices where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from support_mail where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await sql`delete from members where coalesce(role, 'customer') <> 'captain'`;
-      await sql`insert into app_control (id, customer_wipe) values (1, ${now}) on conflict (id) do update set customer_wipe = ${now}`;
+      await gone(sql`delete from members where coalesce(role, 'customer') <> 'captain'`);
+      await sql`update app_control set customer_wipe = ${now} where id = 1`;
       await stampRenew(sql, phones, false);
     }
     if (data.scope === "captain") {
@@ -102,11 +99,8 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from captain_rejections`);
       await gone(sql`delete from captain_wallet`);
       await gone(sql`delete from desk_codes where purpose = 'captain'`);
-      await gone(sql`delete from join_queue where purpose = 'captain'`);
-      await gone(sql`delete from signed_devices where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from support_mail where phone in (select phone from members where role = 'captain')`);
-      await sql`delete from members where role = 'captain'`;
-      await sql`insert into app_control (id, captain_wipe) values (1, ${now}) on conflict (id) do update set captain_wipe = ${now}`;
+      await gone(sql`delete from members where role = 'captain'`);
+      await sql`update app_control set captain_wipe = ${now} where id = 1`;
       await stampRenew(sql, phones, false);
     }
     if (data.scope === "panel") {
@@ -118,6 +112,7 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from owner_login_guard`);
       await gone(sql`delete from sms_codes`);
       await gone(sql`delete from owner_jobs`);
+      await gone(sql`delete from desk_codes`);
     }
     return { ok: true as const, scope: data.scope, at: now };
   });
@@ -145,10 +140,20 @@ export const ownerLogout = createServerFn({ method: "POST" }).handler(async () =
 async function purgeOwnerPanel(sql: Awaited<ReturnType<typeof openOwner>>, now: number) {
   const id = "panel-purge-30h-20261123";
   await sql`create table if not exists owner_jobs (id text primary key, done_at bigint not null)`.catch(() => undefined);
-  await sql`
+  const claimed = await sql<{ id: string }>`
     insert into owner_jobs (id, done_at) values (${id}, ${now})
     on conflict (id) do nothing
-  `.catch(() => undefined);
+    returning id
+  `.catch(() => []);
+  if (!claimed[0]) return;
+  const cutoff = now - 30 * 60 * 60 * 1000;
+  await sql`delete from desk_codes where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
+  await sql`delete from sms_codes where sent_at > ${cutoff} and sent_at <= ${now}`.catch(() => undefined);
+  await sql`delete from captain_revisions where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
+  await sql`delete from captain_files where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
+  await sql`delete from vehicle_papers where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
+  await sql`delete from admin_notices where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
+  await sql`delete from app_faults where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
 }
 
 export const ownerBrief = createServerFn({ method: "POST" })
@@ -287,9 +292,14 @@ export const ownerBrief = createServerFn({ method: "POST" })
       fitness: string;
       has_photo: boolean;
     }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 200`.catch(() => []);
-    const { openDeskRows } = await import("@/lib/access.server");
-    const waiting = await openDeskRows(sql);
-    if (waiting.length) faults.push(`${waiting.length} طلب تسجيل بانتظار موافقتك`);
+    const { deskReady } = await import("@/lib/access.server");
+    await deskReady(sql).catch(() => undefined);
+    const waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
+      select phone, name, address, purpose from desk_codes
+      where approved_at is null and rejected_at is null
+      order by created_at desc
+      limit 80
+    `.catch(() => []);
     const people = [...members];
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));
     for (const row of waiting) {
@@ -366,7 +376,6 @@ export const ownerBrief = createServerFn({ method: "POST" })
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },
       faults,
-      pending: waiting.length,
       stages: stages.map((row) => ({ stage: row.stage, n: Number(row.n) })),
       jobs: recent.map((row) => {
         let feeRef = "";

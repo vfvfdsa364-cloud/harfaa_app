@@ -3,7 +3,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { approveCaptainFile, banUser, dropCaptainFile, factoryReset, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, ownerSource, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
-import { ownerSupport, replySupport } from "@/lib/support-mail";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -74,15 +73,15 @@ export const Route = createFileRoute("/owner")({
 const PULSE_MS = 2000;
 const STATUS = { new: "جديد", accepted: "مقبول", done: "مكتمل", cancelled: "ملغى", declined: "مرفوض" };
 const NAV = [
-  ["home", "نظرة عامة", ChartColumn],
-  ["captains", "التفعيل", Wrench],
+  ["home", "الملخص", ChartColumn],
   ["jobs", "الطلبات", Server],
-  ["pay", "المالية", CreditCard],
-  ["customers", "العملاء", UserRound],
+  ["captains", "الحرفيون", Wrench],
+  ["customers", "الزبائن", UserRound],
   ["mail", "الرسائل", Mail],
+  ["pay", "الدفع", CreditCard],
   ["bans", "الحظر", Shield],
   ["trash", "السلة", Database],
-  ["settings", "الصلاحيات", Lock],
+  ["settings", "الإعدادات", Lock],
 ];
 
 function OwnerPage() {
@@ -118,10 +117,6 @@ function OwnerPage() {
   const [mailBody, setMailBody] = useState("");
   const [mailRows, setMailRows] = useState([]);
   const [mailBusy, setMailBusy] = useState(false);
-  const [supportRows, setSupportRows] = useState([]);
-  const [replyPhone, setReplyPhone] = useState("");
-  const [replyBody, setReplyBody] = useState("");
-  const [replyBusy, setReplyBusy] = useState(false);
   const [night, setNight] = useState(false);
   const [cardValue, setCardValue] = useState(5000);
   const [cardCount, setCardCount] = useState(5);
@@ -401,7 +396,6 @@ function OwnerPage() {
   useEffect(() => {
     if (tab !== "mail" || !brief) return;
     void ownerMail({ data: {} }).then(setMailRows).catch(() => setMailRows([]));
-    void ownerSupport({ data: {} }).then(setSupportRows).catch(() => setSupportRows([]));
   }, [tab, brief]);
   useEffect(() => {
     if (!seen) return;
@@ -456,8 +450,7 @@ function OwnerPage() {
   ].filter((item) => !item.includes("Failed to fetch")))];
   const pendingPay = topUps.filter((row) => row.status === "PENDING" && !marks[row.id]).length + cardOrders.filter((row) => row.status === "PENDING").length;
   const roster = brief?.roster;
-  const pendingApprovals = Number(brief?.pending ?? 0) || (brief?.members ?? []).filter((row) => row.fitness === "بانتظار الموافقة").length;
-  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: pendingApprovals, customers: roster?.customers ?? 0 };
+  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: roster?.captains ?? 0, customers: roster?.customers ?? 0 };
   const badgeTone = (id) => {
     if (id === "captains" && (roster?.ready ?? 0) > 0) return "bg-[#146c36] animate-pulse";
     if (id === "captains" && (roster?.captains ?? 0) > 0) return "bg-[#c62828]";
@@ -594,6 +587,7 @@ function OwnerPage() {
             </ol>
           </section>
           <RaidList rows={raids} />
+          <DeskCodes />
           <RoleDesk
             members={brief.members ?? []}
             onDone={(text, bad) => {
@@ -642,6 +636,7 @@ function OwnerPage() {
       )}
       {tab === "captains" && (
         <>
+          <DeskCodes />
           <RevisionQueue />
           <FileQueue
             files={files}
@@ -674,6 +669,7 @@ function OwnerPage() {
       )}
       {tab === "customers" && (
         <div className="grid gap-3">
+          <DeskCodes />
         <Table
           title="الزبائن"
           rows={customers}
@@ -748,41 +744,7 @@ function OwnerPage() {
       )}
       {tab === "mail" && (
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-          <h2 className="text-sm font-bold">رسائل المستخدمين</h2>
-          <p className="mt-1 text-xs leading-6 text-stone">الوارد من الزبون أو الكابتن يظهر هنا. الرد يصل إليه تحت اتصل بنا وفي رسائل الإدارة. لا تُعرض رسالة حساب لغيره.</p>
-          <div className="mt-3 grid gap-2">
-            {supportRows.length === 0 ? <Empty>لا رسائل واردة بعد.</Empty> : supportRows.map((row) => (
-              <article key={row.id} className={row.direction === "in" ? "rounded-2xl bg-[#10233d] px-3 py-2 text-white" : "rounded-2xl bg-[#146c36] px-3 py-2 text-white"}>
-                <p className="text-sm font-bold">{row.direction === "in" ? "واردة" : "صادرة"} · {row.role === "captain" ? "كابتن" : "زبون"}</p>
-                <p className="mt-1 text-xs leading-5">{row.body}</p>
-                <p className="mt-1 text-[11px] text-white/70" dir="ltr">{row.phone} · {when(row.at)}</p>
-                {row.direction === "in" && (
-                  <button type="button" onClick={() => setReplyPhone(row.phone)} className="mt-2 h-9 rounded-xl bg-white px-3 text-xs font-bold text-[#10233d]">رد على هذا الرقم</button>
-                )}
-              </article>
-            ))}
-          </div>
-          <input value={replyPhone} onChange={(e) => setReplyPhone(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="رقم الرد 07xxxxxxxxx" dir="ltr" className="mt-3 h-11 w-full rounded-xl bg-white px-3 text-sm ring-1 ring-line" />
-          <textarea value={replyBody} onChange={(e) => setReplyBody(e.target.value)} placeholder="رد فريق حرفة" className="mt-2 min-h-20 w-full rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-line" />
-          <button
-            type="button"
-            disabled={replyBusy}
-            onClick={() => {
-              setReplyBusy(true);
-              void replySupport({ data: { phone: replyPhone, body: replyBody } })
-                .then(() => {
-                  flash("وصل الرد إلى المستخدم");
-                  setReplyBody("");
-                  return ownerSupport({ data: {} }).then(setSupportRows);
-                })
-                .catch((reason) => flash(reason instanceof Error ? reason.message : "ما انرسل الرد", true))
-                .finally(() => setReplyBusy(false));
-            }}
-            className="mt-2 h-11 w-full rounded-2xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-60"
-          >
-            {replyBusy ? "جاري الإرسال…" : "أرسل الرد"}
-          </button>
-          <h2 className="mt-6 text-sm font-bold">رسائل حرفة</h2>
+          <h2 className="text-sm font-bold">رسائل حرفة</h2>
           <p className="mt-1 text-xs leading-6 text-stone">تصل إشعاراً للمستخدم، ثم تُحفظ في رسائل الإدارة داخل الإعدادات.</p>
           <label className="mt-3 block text-xs font-bold">
             المستلم
@@ -930,7 +892,7 @@ function OwnerPage() {
             <div className="mt-3 grid gap-2">
               <button type="button" onClick={() => setAsk({ title: "مسح الزبائن", body: "تُحذف حسابات الزبائن وطلباتهم ورسائلهم. الكباتن وكلمة سر اللوحة تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "customer" } }).then(() => { flash("مُسحت بيانات الزبائن ونُظّف التطبيق"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-[#123a66] text-sm font-bold text-white">مسح الزبائن</button>
               <button type="button" onClick={() => setAsk({ title: "مسح الكباتن", body: "تُحذف حسابات الكباتن وملفاتهم ومستمسكات المركبات. الزبائن وكلمة سر اللوحة تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "captain" } }).then(() => { flash("مُسحت بيانات الكباتن ونُظّف التطبيق"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-[#123a66] text-sm font-bold text-white">مسح الكباتن</button>
-              <button type="button" onClick={() => setAsk({ title: "مسح اللوحة", body: "تُفرغ سلة اللوحة والإشعارات والحظر وسجل الأعطال. استمارات التسجيل والحسابات تبقى حتى توافق أو تمسح الزبائن والكباتن.", run: () => { setAsk(null); void factoryReset({ data: { scope: "panel" } }).then(() => { flash("مُسحت بيانات اللوحة"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-copper text-sm font-bold text-on-copper">مسح اللوحة</button>
+              <button type="button" onClick={() => setAsk({ title: "مسح اللوحة", body: "تُفرغ سلة اللوحة والإشعارات والحظر وسجل الأعطال. الحسابات وكلمة السر تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "panel" } }).then(() => { flash("مُسحت بيانات اللوحة"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-copper text-sm font-bold text-on-copper">مسح اللوحة</button>
             </div>
           </section>
           <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
@@ -974,8 +936,8 @@ function OwnerPage() {
       <div className="mx-auto grid min-h-dvh w-full max-w-6xl lg:grid-cols-[15rem_1fr]">
         <aside className="no-print hidden border-e border-white/10 bg-[#10233d] p-4 lg:block">
           <p className="text-[11px] font-bold tracking-[0.18em] text-gold">حرفة</p>
-          <h1 className="mt-1 text-xl font-bold">فريق حرفة</h1>
-          <p className="mt-1 text-xs text-white/60">الموافقة قبل الظهور للزبون</p>
+          <h1 className="mt-1 text-xl font-bold">لوحة التحكم</h1>
+          <p className="mt-1 text-xs text-white/60">فريق الإدارة</p>
           <Nav tab={tab} badges={badges} tone={badgeTone} onPick={(id) => setTab(id)} />
         </aside>
         <div className="min-w-0 px-3 py-4 pb-40 lg:pb-6">
@@ -995,7 +957,6 @@ function OwnerPage() {
                   {brief.appOpen === false ? "تشغيل التطبيق" : "إطفاء التطبيق"}
                 </button>
               )}
-              <button type="button" onClick={() => setNight((value) => !value)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white">{night ? "فاتح" : "داكن"}</button>
               {brief && <button type="button" onClick={() => { setSourcePass(""); setPowerPass(""); setPowerAsk(false); setCodeText(""); setCodeFiles(null); void ownerLogout(); setBrief(null); setSeen(""); setFiles(null); setPin(""); }} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-ink">قفل</button>}
             </div>
           </header>
@@ -1022,31 +983,10 @@ function OwnerPage() {
           )}
           {faults.length > 0 && (
             <div role="alert" className="mb-3 grid gap-2 rounded-3xl bg-copper px-4 py-3 text-white">
-              <p className="text-sm font-bold">إنذار من التطبيق</p>
+              <p className="text-sm font-bold">⚠️ إنذار من التطبيق</p>
               {faults.map((item) => <p key={item} className="text-sm font-bold leading-6">{item}</p>)}
             </div>
           )}
-          {brief && (
-            <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-              <button type="button" onClick={() => setTab("captains")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
-                <span className="block text-[11px] text-white/70">بانتظار الموافقة</span>
-                <span className="mt-1 block text-xl font-bold">{num(pendingApprovals)}</span>
-              </button>
-              <button type="button" onClick={() => setTab("captains")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
-                <span className="block text-[11px] text-white/70">المزودون النشطون</span>
-                <span className="mt-1 block text-xl font-bold">{num(brief.crowd?.active ?? 0)}</span>
-              </button>
-              <button type="button" onClick={() => setTab("jobs")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
-                <span className="block text-[11px] text-white/70">طلبات اليوم</span>
-                <span className="mt-1 block text-xl font-bold">{num(brief.stats?.today ?? 0)}</span>
-              </button>
-              <button type="button" onClick={() => setTab("pay")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
-                <span className="block text-[11px] text-white/70">عمولة محصّلة</span>
-                <span className="mt-1 block text-lg font-bold">{iqd(brief.books?.collected ?? 0)}</span>
-              </button>
-            </div>
-          )}
-          {brief && <div className="mb-3"><DeskCodes /></div>}
           {!brief && !busy && (
             <form className="mx-auto mt-8 grid max-w-md gap-3 rounded-[1.75rem] bg-paper p-5 text-ink ring-1 ring-white/20" onSubmit={(e) => { e.preventDefault(); void load(); }}>
               <p className="text-xs font-bold text-[#7a5c0a]">دخول الإدارة</p>
@@ -1099,7 +1039,7 @@ function Nav({ tab, badges, tone, onPick }) {
           {badges[id] > 0 && <span className={`rounded-full px-2 text-[11px] text-white ${tone(id)}`}>{badges[id]}</span>}
         </button>
       ))}
-      <button type="button" onClick={() => onPick("activity")} className={`mt-2 h-11 rounded-2xl px-3 text-start text-sm font-bold ${tab === "activity" ? "bg-gold text-on-gold" : "text-white/70"}`}>سجل النشاطات</button>
+      <button type="button" onClick={() => onPick("activity")} className={`mt-2 h-11 rounded-2xl px-3 text-start text-sm font-bold ${tab === "activity" ? "bg-gold text-on-gold" : "text-white/70"}`}>سجل النشاط</button>
     </div>
   );
 }

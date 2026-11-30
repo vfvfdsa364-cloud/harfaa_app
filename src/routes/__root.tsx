@@ -98,25 +98,24 @@ const SITE = "https://harfaa.com";
 export const Route = createRootRoute({
   head: ({ matches }) => {
     const path = matches[matches.length - 1]?.pathname || "/";
-    const owner = path === "/owner" || path.startsWith("/owner/");
-    const captain = !owner && path.startsWith("/captain");
+    const captain = path.startsWith("/captain");
     const canonical = `${SITE}${path.startsWith("/") ? path : `/${path}`}`;
     return {
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: owner ? "لوحة حرفة" : captain ? "كابتن حرفة" : "حرفة" },
+      { title: captain ? "كابتن حرفة" : "حرفة" },
       {
         name: "description",
         content: "اطلب حرفي قريب في العراق: حدادة، سباكة، كهرباء، ومولدات.",
       },
       { name: "robots", content: "index, follow" },
-      { name: "theme-color", content: owner ? "#10233d" : captain ? "#123a66" : "#C89612" },
+      { name: "theme-color", content: "#C89612" },
       { name: "referrer", content: "no-referrer" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: owner ? "لوحة حرفة" : captain ? "كابتن حرفة" : "حرفة" },
+      { name: "apple-mobile-web-app-title", content: captain ? "كابتن حرفة" : "حرفة" },
       { name: "format-detection", content: "telephone=no" },
       { property: "og:title", content: "حرفة — حرفي لكل بيت في العراق" },
       { property: "og:description", content: "حرفة، اطلب حرفي موثوق قريب منك بالعراق" },
@@ -146,7 +145,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", sizes: "120x120", href: "/apple-touch-icon-120.png?v=mark1" },
       { rel: "preload", as: "image", href: "/mark-96.png?v=fast1" },
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: owner ? "/owner.webmanifest" : captain ? "/captain.webmanifest" : "/manifest.json" },
+      { rel: "manifest", href: captain ? "/captain.webmanifest" : "/manifest.json" },
       { rel: "canonical", href: canonical },
     ],
     };

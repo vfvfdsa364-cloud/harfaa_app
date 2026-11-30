@@ -1,10 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Phone, ShieldCheck, X } from "lucide-react";
-import { useEffect, useState } from "react";
 import { APP_VERSION } from "@/lib/app-admin";
-import { deviceKey } from "@/lib/device-key";
-import { useApp } from "@/lib/store";
-import { listSupport, sendSupport } from "@/lib/support-mail";
 import { waHref } from "@/lib/whatsapp";
 
 export function SafetyMark({ className = "size-14" }: { className?: string }) {
@@ -56,7 +52,6 @@ export function SafetyCard({ role }: { role: "customer" | "captain" }) {
         >
           مساعدة فريق حرفة
         </a>
-        <ContactDesk role={role} />
       </div>
       <div className="border-t border-line/50 px-4 py-3.5">
         <h3 className="font-semibold">طلب الطوارئ</h3>
@@ -67,75 +62,6 @@ export function SafetyCard({ role }: { role: "customer" | "captain" }) {
         </a>
       </div>
     </details>
-  );
-}
-
-function ContactDesk({ role }: { role: "customer" | "captain" }) {
-  const phone = useApp((s) => (role === "captain" ? s.captain?.phone : s.phone) ?? "");
-  const clean = phone.replace(/\s/g, "");
-  const known = /^07\d{9}$/.test(clean);
-  const [body, setBody] = useState("");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [rows, setRows] = useState<{ id: string; direction: "in" | "out"; body: string }[]>([]);
-
-  function load() {
-    if (!known) return;
-    void listSupport({ data: { phone: clean, deviceKey: deviceKey() } })
-      .then((list) => setRows(list))
-      .catch(() => setRows([]));
-  }
-
-  useEffect(() => {
-    load();
-  }, [clean]);
-
-  return (
-    <div className="mt-4 border-t border-line/50 pt-3">
-      <h3 className="font-semibold">اتصل بنا</h3>
-      <p className="mt-1 text-sm leading-6 text-stone">رسالتك تصل لوحة فريق حرفة فقط. الرد يظهر هنا وفي رسائل الإدارة.</p>
-      {!known ? (
-        <p className="mt-2 text-sm font-bold">سجّل الدخول أولاً حتى تُربط الرسالة بحسابك.</p>
-      ) : (
-        <>
-          <textarea
-            value={body}
-            maxLength={400}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder="اكتب لفريق حرفة"
-            className="mt-2 min-h-20 w-full rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-line"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              setNote("");
-              void sendSupport({ data: { phone: clean, deviceKey: deviceKey(), body } })
-                .then(() => {
-                  setBody("");
-                  setNote("وصلت الرسالة إلى فريق حرفة.");
-                  load();
-                })
-                .catch((reason) => setNote(reason instanceof Error ? reason.message : "تعذر الإرسال"))
-                .finally(() => setBusy(false));
-            }}
-            className="mt-2 h-11 w-full rounded-xl bg-[#123a66] text-sm font-bold text-white disabled:opacity-60"
-          >
-            {busy ? "جاري الإرسال…" : "أرسل إلى فريق حرفة"}
-          </button>
-          {note && <p className="mt-2 text-sm font-bold">{note}</p>}
-          <ul className="mt-3 grid gap-2">
-            {rows.map((row) => (
-              <li key={row.id} className={row.direction === "out" ? "rounded-xl bg-[#146c36] px-3 py-2 text-sm text-white" : "rounded-xl bg-sand/40 px-3 py-2 text-sm"}>
-                <span className="block text-[11px] font-bold">{row.direction === "out" ? "رد فريق حرفة" : "رسالتك"}</span>
-                {row.body}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
   );
 }
 
