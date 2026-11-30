@@ -77,6 +77,7 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from live_jobs`);
       await gone(sql`delete from asiapay_payments`);
       await gone(sql`delete from desk_codes where purpose = 'customer'`);
+      await gone(sql`delete from join_queue where purpose = 'customer'`);
       await gone(sql`delete from signed_devices where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
       await gone(sql`delete from support_mail where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
       await sql`delete from members where coalesce(role, 'customer') <> 'captain'`;
@@ -101,6 +102,7 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from captain_rejections`);
       await gone(sql`delete from captain_wallet`);
       await gone(sql`delete from desk_codes where purpose = 'captain'`);
+      await gone(sql`delete from join_queue where purpose = 'captain'`);
       await gone(sql`delete from signed_devices where phone in (select phone from members where role = 'captain')`);
       await gone(sql`delete from support_mail where phone in (select phone from members where role = 'captain')`);
       await sql`delete from members where role = 'captain'`;
@@ -285,24 +287,9 @@ export const ownerBrief = createServerFn({ method: "POST" })
       fitness: string;
       has_photo: boolean;
     }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 200`.catch(() => []);
-    const { deskReady } = await import("@/lib/access.server");
+    const { deskReady, pendingJoins } = await import("@/lib/access.server");
     await deskReady(sql).catch(() => undefined);
-    let waiting: { phone: string; name: string; address: string; purpose: string }[] = [];
-    try {
-      waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
-        select phone, name, address, purpose from desk_codes
-        where approved_at is null and coalesce(rejected_at, 0) = 0
-        order by created_at desc
-        limit 80
-      `;
-    } catch {
-      waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
-        select phone, name, address, purpose from desk_codes
-        where approved_at is null
-        order by created_at desc
-        limit 80
-      `.catch(() => []);
-    }
+    const waiting = await pendingJoins(sql).catch(() => []);
     if (waiting.length) faults.push(`${waiting.length} طلب تسجيل بانتظار موافقتك`);
     const people = [...members];
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));

@@ -343,6 +343,19 @@ export async function deskReady(sql: Awaited<ReturnType<typeof db>>) {
   await sql`alter table desk_codes add column if not exists email text not null default ''`.catch(() => undefined);
   await sql`alter table desk_codes add column if not exists address text not null default ''`.catch(() => undefined);
   await sql`alter table desk_codes add column if not exists rejected_at bigint`.catch(() => undefined);
+  await sql`
+    create table if not exists join_queue (
+      phone text not null,
+      purpose text not null,
+      name text not null default '',
+      address text not null default '',
+      email text not null default '',
+      code text not null default '',
+      created_at bigint not null,
+      decided_at bigint,
+      primary key (phone, purpose)
+    )
+  `;
 }
 
 export async function accountHold(sql: Awaited<ReturnType<typeof db>>, phone: string, purpose: "customer" | "captain") {
@@ -408,6 +421,17 @@ async function saveDesk(
       email = excluded.email,
       address = excluded.address
   `;
+  await sql`
+    insert into join_queue (phone, purpose, name, address, email, code, created_at, decided_at)
+    values (${data.phone}, ${data.purpose}, ${name}, ${address}, ${email}, ${code}, ${now}, null)
+    on conflict (phone, purpose) do update set
+      name = excluded.name,
+      address = excluded.address,
+      email = excluded.email,
+      code = excluded.code,
+      created_at = excluded.created_at,
+      decided_at = null
+  `;
 }
 
 export async function readDeskStatus(data: { phone: string; purpose: "customer" | "captain"; deviceKey: string }) {
@@ -430,16 +454,43 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
 }
 
+export async function pendingJoins(sql: Awaited<ReturnType<typeof db>>) {
+  await deskReady(sql);
+  await sql`
+    insert into join_queue (phone, purpose, name, address, email, code, created_at, decided_at)
+    select phone, purpose, coalesce(name, ''), coalesce(address, ''), coalesce(email, ''), coalesce(code, ''), created_at, null
+    from desk_codes
+    where coalesce(approved_at, 0) = 0 and coalesce(rejected_at, 0) = 0
+    on conflict (phone, purpose) do update set
+      name = excluded.name,
+      address = excluded.address,
+      email = excluded.email,
+      code = excluded.code,
+      created_at = excluded.created_at,
+      decided_at = null
+  `.catch(() => undefined);
+  const queued = await sql<{ phone: string; name: string; address: string; purpose: string; email: string; code: string; created_at: number }>`
+    select phone, name, address, purpose, email, code, created_at
+    from join_queue
+    where decided_at is null
+    order by created_at desc
+    limit 80
+  `.catch(() => []);
+  if (queued.length) return queued;
+  const desk = await sql<{ phone: string; name: string; address: string; purpose: string; created_at: number }>`
+    select phone, coalesce(name, '') as name, coalesce(address, '') as address, purpose, created_at
+    from desk_codes
+    where coalesce(approved_at, 0) = 0
+    order by created_at desc
+    limit 80
+  `.catch(() => []);
+  return desk.map((row) => ({ ...row, email: "", code: "", created_at: Number(row.created_at) || Date.now() }));
+}
+
 export async function listDeskCodes() {
   const { requireOwner } = await import("@/lib/owner-guard.server");
   const sql = await requireOwner("desk");
-  await deskReady(sql);
-  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; email: string; address: string; created_at: number }>`
-    select phone, purpose, name, code, email, address, created_at from desk_codes
-    where approved_at is null and coalesce(rejected_at, 0) = 0
-    order by created_at desc
-    limit 40
-  `;
+  const rows = await pendingJoins(sql);
   return rows.map((row) => ({
     phone: row.phone,
     purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
@@ -500,6 +551,7 @@ async function sealRegistration(
     await sql`update signed_devices set revoked_at = ${now} where phone = ${data.phone} and key_hash <> ${keyHash} and revoked_at is null`;
   }
   await sql`update desk_codes set approved_at = ${now}, rejected_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
+  await sql`update join_queue set decided_at = ${now} where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
   return { now, role: stored, name, keyHash };
 }
 
@@ -533,6 +585,7 @@ export async function rejectDeskCode(data: { phone: string; purpose: "customer" 
   await deskReady(sql);
   const now = Date.now();
   await sql`update desk_codes set approved_at = null, rejected_at = ${now} where phone = ${data.phone} and purpose = ${data.purpose}`;
+  await sql`update join_queue set decided_at = ${now} where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
   const body = data.purpose === "captain" ? "رفض فريق حرفة استمارة الكابتن. صحّح البيانات وأعد الإرسال." : "رفض فريق حرفة استمارة الزبون. صحّح البيانات وأعد الإرسال.";
   await sql`
     insert into admin_notices (id, phone, title, body, created_at)
@@ -549,6 +602,7 @@ export async function dropDeskCode(data: { phone: string; purpose: "customer" | 
   const sql = await requireOwner("desk");
   await deskReady(sql);
   await sql`delete from desk_codes where phone = ${data.phone} and purpose = ${data.purpose}`;
+  await sql`delete from join_queue where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
   await sql`delete from sms_codes where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
   return { ok: true as const };
 }
@@ -605,7 +659,21 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       const kept = await sql<{ phone: string }>`
         select phone from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} and approved_at is null and rejected_at is null limit 1
       `;
-      if (kept[0]) return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
+      if (kept[0]) {
+        const holdName = given.slice(0, 80);
+        const holdAddress = String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+        const holdEmail = String(data.email ?? "").trim().toLowerCase().slice(0, 80);
+        await sql`
+          insert into join_queue (phone, purpose, name, address, email, code, created_at, decided_at)
+          values (${data.phone}, ${data.purpose}, ${holdName}, ${holdAddress}, ${holdEmail}, ${String(desk?.code ?? "")}, ${started || now}, null)
+          on conflict (phone, purpose) do update set
+            name = excluded.name,
+            address = excluded.address,
+            email = excluded.email,
+            decided_at = null
+        `;
+        return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
+      }
     }
     await sql`
       insert into sms_codes (phone, purpose, code_hash, expires_at, used_at, attempts, locked_until, sent_at)
