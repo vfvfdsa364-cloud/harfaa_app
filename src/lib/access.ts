@@ -22,7 +22,7 @@ export const requestAccessCode = createServerFn({ method: "POST" })
     const raw = String(row.code ?? "").replace(/\s/g, "");
     const code = /^\d{6}$/.test(raw) ? raw : "";
     const email = String(row.email ?? "").trim().toLowerCase().slice(0, 80);
-    const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("البريد غير صحيح، أو اتركه فارغاً.");
     return { phone: cleanPhone(row.phone), purpose, name, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "", code, email, address } as const;
   })

@@ -395,7 +395,7 @@ async function saveDesk(
     }
   }
   const email = String(data.email ?? "").trim().toLowerCase().slice(0, 80);
-  const address = String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const address = String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
   await sql`
     insert into desk_codes (phone, purpose, name, code, device_hash, created_at, approved_at, email, address)
     values (${data.phone}, ${data.purpose}, ${name}, ${code}, ${deviceHash}, ${now}, null, ${email}, ${address})
@@ -577,8 +577,7 @@ export async function dropDeskCode(data: { phone: string; purpose: "customer" | 
 export async function sendAccessCode(data: { phone: string; purpose: "customer" | "captain"; name?: string; deviceKey?: string; code?: string; email?: string; address?: string }) {
     const sql = await db();
     const given = String(data.name ?? "").replace(/\s+/g, " ").trim();
-    if (data.purpose === "captain" && given.split(" ").filter(Boolean).length < 2) throw new Error("اكتب اسم الكابتن الكامل، اسمين على الأقل.");
-    if (data.purpose === "customer" && given.length < 2) throw new Error("اكتب الاسم أو الكنية.");
+    if (given.length < 2) throw new Error(data.purpose === "captain" ? "اكتب اسم الكابتن." : "اكتب الاسم أو الكنية.");
     const now = Date.now();
     await deskReady(sql);
     const members = await sql<{ role: string; trashed_at: number | null }>`

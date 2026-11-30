@@ -107,7 +107,7 @@ export function CaptainRegister() {
           }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
           const name = fullName.trim();
-          if (name.split(/\s+/).length < 2) return;
+          if (name.length < 2) return;
           void complete(clean, row.code, name);
         })
         .catch(() => undefined);
@@ -134,33 +134,13 @@ export function CaptainRegister() {
     const clean = toIraqiPhone(phone);
     const experience = Number(years);
     const yearsOld = Number(age);
-    if (name.split(/\s+/).length < 2) {
-      setError("اكتب الاسم الكامل، اسمين على الأقل. فريق حرفة يراه في اللوحة.");
+    if (name.length < 2) {
+      setError("اكتب الاسم. فريق حرفة يراه في اللوحة.");
       setSaved(false);
       return;
     }
     if (!clean) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
-      setSaved(false);
-      return;
-    }
-    if (!Number.isFinite(experience) || experience < 1) {
-      setError("اكتب سنوات الخبرة.");
-      setSaved(false);
-      return;
-    }
-    if (!Number.isFinite(yearsOld) || yearsOld < 18 || yearsOld > 80) {
-      setError("اكتب العمر بين 18 و 80.");
-      setSaved(false);
-      return;
-    }
-    if (!FITNESS.includes(fitness)) {
-      setError("اختر الحالة البدنية.");
-      setSaved(false);
-      return;
-    }
-    if (address.trim().length < 2) {
-      setError("اكتب عنوانك: الحي أو الشارع.");
       setSaved(false);
       return;
     }
@@ -189,7 +169,7 @@ export function CaptainRegister() {
           /* الرقم العراقي يكفي لفتح مسار المصادقة */
         }
         const cityName = city?.name ?? "";
-        const dossier = `${trade?.name ?? tradeId} · العمر ${Math.round(yearsOld)} · خبرة ${Math.round(experience)} سنة · ${fitness} · ${address.trim()} · ${cityName}`;
+        const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness, address.trim(), cityName].filter(Boolean).join(" · ");
         const sent = await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } });
         if (sent.state === "active") {
           setWaiting(false);
