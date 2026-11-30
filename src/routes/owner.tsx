@@ -686,7 +686,7 @@ function OwnerPage() {
               const local = marks[row.id];
               return (
                 <article key={row.key} className="rounded-3xl bg-paper p-3 text-ink ring-1 ring-line">
-                  <img src={row.image} alt="صورة الوصل" className="max-h-80 w-full rounded-2xl object-contain bg-sand/10" />
+                  {row.image ? <img src={row.image} alt="صورة الوصل" className="max-h-80 w-full rounded-2xl object-contain bg-sand/10" /> : null}
                   <p className="mt-2 text-sm font-bold">{names.get(phoneOf(row)) || "بدون اسم"} · {row.kind === "card" ? iqd(row.amount) : "مبلغ غير مرفق في السجل"}</p>
                   <p dir="ltr" className="text-xs font-bold">{row.phone} · {row.reference}</p>
                   <p className="text-[11px] text-stone">{when(row.createdAt)} · {local ? `مرفوض في الجلسة: ${local}` : row.status === "PENDING" ? "بانتظار المراجعة" : row.status}</p>

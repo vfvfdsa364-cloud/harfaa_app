@@ -385,7 +385,12 @@ export const listReceipts = createServerFn({ method: "POST" })
     `;
     await sql`alter table wallet_receipts add column if not exists status text not null default 'PENDING'`;
     const rows = await sql<{ id: string; phone: string; reference: string; image: string; status: string; created_at: number }>`
-      select id, phone, reference, image, status, created_at from wallet_receipts order by created_at desc limit 30
+      select id, phone, reference,
+        case when status = 'PENDING' then image else '' end as image,
+        status, created_at
+      from wallet_receipts
+      order by created_at desc
+      limit 30
     `;
     return rows.map((row) => ({
       id: row.id,

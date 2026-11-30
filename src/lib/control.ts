@@ -172,24 +172,13 @@ export const ownerBrief = createServerFn({ method: "POST" })
       feeRows[0].fee_rate = 10;
     }
     const faults: string[] = [];
-    type LedgerRow = {
-      id: string;
-      trade_id: string;
-      city_id: string;
-      status: string;
-      stage: string;
-      quote: number | null;
-      phone: string;
-      owner_phone: string;
-      fail_reason: string;
-      updated_at: number;
-      payload: string;
-    };
-    let ledger: LedgerRow[] = [];
+    type CountRow = { status: string; stage: string; trade_id: string; city_id: string; n: number };
+    let grouped: CountRow[] = [];
     try {
-      ledger = await sql<LedgerRow>`
-        select id, trade_id, city_id, status, stage, quote, phone, owner_phone, fail_reason, updated_at, payload
+      grouped = await sql<CountRow>`
+        select status, stage, trade_id, city_id, count(*)::int as n
         from live_jobs
+        group by status, stage, trade_id, city_id
       `;
     } catch {
       faults.push("تعذر قراءة الطلبات");
@@ -201,19 +190,37 @@ export const ownerBrief = createServerFn({ method: "POST" })
     const stageCount = new Map<string, number>();
     const tradeCount = new Map<string, number>();
     const cityCount = new Map<string, number>();
-    let todayCount = 0;
-    for (const row of ledger) {
-      statusCount.set(row.status, (statusCount.get(row.status) ?? 0) + 1);
-      stageCount.set(row.stage, (stageCount.get(row.stage) ?? 0) + 1);
-      tradeCount.set(row.trade_id, (tradeCount.get(row.trade_id) ?? 0) + 1);
-      cityCount.set(row.city_id, (cityCount.get(row.city_id) ?? 0) + 1);
-      if (Number(row.updated_at) >= since) todayCount += 1;
+    for (const row of grouped) {
+      const n = Number(row.n) || 0;
+      statusCount.set(row.status, (statusCount.get(row.status) ?? 0) + n);
+      stageCount.set(row.stage, (stageCount.get(row.stage) ?? 0) + n);
+      tradeCount.set(row.trade_id, (tradeCount.get(row.trade_id) ?? 0) + n);
+      cityCount.set(row.city_id, (cityCount.get(row.city_id) ?? 0) + n);
     }
+    const todayRows = await sql<{ n: number }>`select count(*)::int as n from live_jobs where updated_at >= ${since}`.catch(() => [{ n: 0 }]);
+    const todayCount = Number(todayRows[0]?.n ?? 0);
     const count = (status: string) => statusCount.get(status) ?? 0;
     const stages = [...stageCount.entries()].map(([stage, n]) => ({ stage, n }));
     const byTrade = [...tradeCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([trade_id, n]) => ({ trade_id, n }));
     const byCity = [...cityCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([city_id, n]) => ({ city_id, n }));
-    const recent = [...ledger].sort((a, b) => Number(b.updated_at) - Number(a.updated_at)).slice(0, 20);
+    const recent = await sql<{
+      id: string;
+      trade_id: string;
+      city_id: string;
+      status: string;
+      stage: string;
+      quote: number | null;
+      phone: string;
+      owner_phone: string;
+      fail_reason: string;
+      updated_at: number;
+      payload: string;
+    }>`
+      select id, trade_id, city_id, status, stage, quote, phone, owner_phone, fail_reason, updated_at, payload
+      from live_jobs
+      order by updated_at desc
+      limit 20
+    `.catch(() => []);
     const papers = await sql<{ n: number }>`select count(*)::int as n from vehicle_papers`.catch(() => {
       faults.push("تعذر قراءة المستمسكات");
       return [{ n: 0 }];
@@ -230,7 +237,12 @@ export const ownerBrief = createServerFn({ method: "POST" })
     }>`select trade_id, kind, model, plate, chassis, holder, doc_name, phone from vehicle_papers order by updated_at desc limit 12`.catch(() => []);
     const ranks = await sql<{ phone: string; trade_id: string; score: number; reviews: number }>`select phone, trade_id, score, reviews from captain_rank order by score desc limit 8`.catch(() => []);
     const messages = await sql<{ n: number }>`select count(*)::int as n from job_messages`.catch(() => [{ n: 0 }]);
-    const moneyRows = ledger;
+    const moneyRows = await sql<{ status: string; quote: number | null; fee_ref: string | null }>`
+      select status, quote,
+        substring(payload from '"feeRef"[[:space:]]*:[[:space:]]*"([^"]*)"') as fee_ref
+      from live_jobs
+      where status in ('done', 'cancelled', 'declined')
+    `.catch(() => []);
     const feeRate = 10;
     if (feeRate < 0 || feeRate > 30) faults.push("نسبة العمولة خارج الحد المسموح");
     let inflow = 0;
@@ -238,17 +250,11 @@ export const ownerBrief = createServerFn({ method: "POST" })
     let due = 0;
     let collected = 0;
     let loss = 0;
-    let broken = false;
     let unpaidDone = false;
     for (const row of moneyRows) {
       const quote = Math.max(0, Math.round(Number(row.quote) || 0));
       const commission = Math.round((quote * feeRate) / 100);
-      let feeRef = "";
-      try {
-        feeRef = String((JSON.parse(row.payload) as { feeRef?: string }).feeRef ?? "");
-      } catch {
-        broken = true;
-      }
+      const feeRef = String(row.fee_ref ?? "");
       if (row.status === "done") {
         if (quote < 1) unpaidDone = true;
         inflow += quote;
@@ -261,7 +267,6 @@ export const ownerBrief = createServerFn({ method: "POST" })
         }
       }
     }
-    if (broken) faults.push("سجل طلب تالف في دفتر الأموال");
     if (unpaidDone) faults.push("طلب مكتمل بلا مبلغ");
     const profit = collected;
     const net = profit - loss;
@@ -313,7 +318,9 @@ export const ownerBrief = createServerFn({ method: "POST" })
       });
     }
     const trash = await sql<{ id: string; phone: string; label: string; days: number; purge_at: number; created_at: number }>`select id, phone, label, days, purge_at, created_at from owner_trash order by created_at desc limit 40`.catch(() => []);
-    const roster = ledger;
+    const roster = await sql<{ phone: string; owner_phone: string; status: string; updated_at: number }>`
+      select phone, owner_phone, status, updated_at from live_jobs
+    `.catch(() => []);
     const bannedSet = new Set(bans.map((row) => row.phone));
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     const active = new Map<string, string>();
@@ -321,23 +328,22 @@ export const ownerBrief = createServerFn({ method: "POST" })
     const declined = new Map<string, string>();
     const finished = new Map<string, string>();
     const names = new Map<string, string>();
+    for (const member of members) {
+      const phone = member.phone.replace(/\s/g, "");
+      if (phone && member.name) names.set(phone, member.name);
+    }
     const areas = new Map<string, number>();
+    for (const row of recent) {
+      try {
+        const area = String((JSON.parse(row.payload) as { area?: string }).area ?? "").trim().slice(0, 40);
+        if (area) areas.set(area, (areas.get(area) ?? 0) + 1);
+      } catch {
+        /* السجل التالف لا يُحمَّل كاملاً */
+      }
+    }
     let fresh = 0;
     for (const row of roster) {
       if (Number(row.updated_at) >= dayAgo) fresh += 1;
-      let customer = "";
-      let captain = "";
-      try {
-        const body = JSON.parse(row.payload) as { customerName?: string; makerName?: string; area?: string };
-        customer = String(body.customerName ?? "").trim().slice(0, 40);
-        captain = String(body.makerName ?? "").trim().slice(0, 40);
-        const area = String(body.area ?? "").trim().slice(0, 40);
-        if (area) areas.set(area, (areas.get(area) ?? 0) + 1);
-      } catch {
-        customer = "";
-      }
-      if (customer) names.set(row.owner_phone.replace(/\s/g, ""), customer);
-      if (captain) names.set(row.phone.replace(/\s/g, ""), captain);
       const ids = [row.owner_phone, row.phone].map((item) => item.replace(/\s/g, "")).filter((item) => /^07\d{9}$/.test(item));
       for (const id of new Set(ids)) {
         if (bannedSet.has(id)) continue;
