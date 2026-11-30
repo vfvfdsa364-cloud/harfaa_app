@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
+import { toIraqiPhone } from "@/lib/phone";
 
 function cleanPhone(value: unknown) {
-  const phone = String(value ?? "").replace(/\s/g, "");
-  if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الهاتف غير صالح.");
+  const phone = toIraqiPhone(value);
+  if (!phone) throw new Error("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
   return phone;
 }
 

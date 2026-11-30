@@ -1,5 +1,13 @@
+export function toIraqiPhone(value: unknown) {
+  let digits = String(value ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00964")) digits = digits.slice(5);
+  else if (digits.startsWith("964")) digits = digits.slice(3);
+  if (digits.length === 10 && digits.startsWith("7")) digits = `0${digits}`;
+  return /^07\d{9}$/.test(digits) ? digits : "";
+}
+
 export function isIraqiPhone(phone: string) {
-  return /^07\d{9}$/.test(phone.replace(/\s/g, ""));
+  return toIraqiPhone(phone).length === 11;
 }
 
 export function rememberedCaptainPhone() {

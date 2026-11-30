@@ -6,7 +6,7 @@ import { CITIES } from "@/data/catalog";
 import { TRIAL_NOTICE, TRIAL_UNTIL_NOTE, noticeVisible } from "@/lib/app-admin";
 import { confirmAccess, deskStatus, requestAccessCode } from "@/lib/access";
 import { deviceKey } from "@/lib/device-key";
-import { isIraqiPhone, rememberedCaptainPhone } from "@/lib/phone";
+import { isIraqiPhone, rememberedCaptainPhone, toIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 import { notice } from "@/lib/notice";
 
@@ -55,16 +55,16 @@ export function RegisterDialog() {
 
   async function finish(token: string) {
     const customerName = name.trim();
-    const clean = phone.replace(/\s/g, "");
+    const clean = toIraqiPhone(phone);
     if (customerName.length < 2) {
       setError("اكتب الاسم أو الكنية.");
       return;
     }
-    if (!isIraqiPhone(clean)) {
+    if (!clean) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
       return;
     }
-    if (clean === rememberedCaptainPhone() || clean === (useApp.getState().captain?.phone || "").replace(/\s/g, "")) {
+    if (clean === toIraqiPhone(rememberedCaptainPhone()) || clean === toIraqiPhone(useApp.getState().captain?.phone || "")) {
       setError("هذا رقم الكابتن. أدخل رقماً آخر لنسخة الزبون.");
       return;
     }
@@ -100,16 +100,16 @@ export function RegisterDialog() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const clean = phone.replace(/\s/g, "");
+    const clean = toIraqiPhone(phone);
     if (name.trim().length < 2) {
       setError("اكتب الاسم أو الكنية.");
       return;
     }
-    if (!isIraqiPhone(clean)) {
+    if (!clean) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
       return;
     }
-    if (clean === rememberedCaptainPhone() || clean === (useApp.getState().captain?.phone || "").replace(/\s/g, "")) {
+    if (clean === toIraqiPhone(rememberedCaptainPhone()) || clean === toIraqiPhone(useApp.getState().captain?.phone || "")) {
       setError("هذا رقم الكابتن. أدخل رقماً آخر لنسخة الزبون.");
       return;
     }
@@ -150,8 +150,8 @@ export function RegisterDialog() {
     let stop = false;
     let done = false;
     const tick = () => {
-      const clean = phone.replace(/\s/g, "");
-      if (!isIraqiPhone(clean)) return;
+      const clean = toIraqiPhone(phone);
+      if (!clean) return;
       void deskStatus({ data: { phone: clean, purpose: "customer", deviceKey: deviceKey("customer") } })
         .then((row) => {
           if (stop || done) return;

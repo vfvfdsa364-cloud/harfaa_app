@@ -5,7 +5,7 @@ import { yearsLabel } from "@/lib/format";
 import { TermsNote } from "@/components/register-dialog";
 import { confirmAccess, deskStatus, requestAccessCode, resumeAccess } from "@/lib/access";
 import { deviceKey, rememberCaptainKey } from "@/lib/device-key";
-import { isIraqiPhone } from "@/lib/phone";
+import { toIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 
 const FITNESS = ["يتحمل العمل الشاق", "يتحمل العمل المتوسط", "عمل خفيف فقط"];
@@ -94,8 +94,8 @@ export function CaptainRegister() {
     if (!waiting || editing) return;
     let stop = false;
     const tick = () => {
-      const clean = phone.replace(/\s/g, "");
-      if (!isIraqiPhone(clean)) return;
+      const clean = toIraqiPhone(phone);
+      if (!clean) return;
       void deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } })
         .then((row) => {
           if (stop) return;
@@ -131,7 +131,7 @@ export function CaptainRegister() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     const name = fullName.trim();
-    const clean = phone.replace(/\s/g, "");
+    const clean = toIraqiPhone(phone);
     const experience = Number(years);
     const yearsOld = Number(age);
     if (name.split(/\s+/).length < 2) {
@@ -139,7 +139,7 @@ export function CaptainRegister() {
       setSaved(false);
       return;
     }
-    if (!isIraqiPhone(clean)) {
+    if (!clean) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
       setSaved(false);
       return;
@@ -179,10 +179,14 @@ export function CaptainRegister() {
       setSending(true);
       setWaiting(true);
       try {
-        const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
-        if (row.state === "approved" && "code" in row && row.code) {
-          await complete(clean, row.code, name);
-          return;
+        try {
+          const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
+          if (row.state === "approved" && "code" in row && row.code) {
+            await complete(clean, row.code, name);
+            return;
+          }
+        } catch {
+          /* الرقم العراقي يكفي لفتح مسار المصادقة */
         }
         const cityName = city?.name ?? "";
         const dossier = `${trade?.name ?? tradeId} · العمر ${Math.round(yearsOld)} · خبرة ${Math.round(experience)} سنة · ${fitness} · ${address.trim()} · ${cityName}`;

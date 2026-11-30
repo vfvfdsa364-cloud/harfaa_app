@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { lockoutMs } from "@/lib/security";
+import { toIraqiPhone } from "@/lib/phone";
 
 const SESSION_COOKIE = "harfaa-account";
 const CODE_MS = 60 * 60 * 1000;
@@ -25,8 +26,8 @@ function sameHash(left: string, right: string) {
 }
 
 function cleanPhone(value: unknown) {
-  const phone = String(value ?? "").replace(/\s/g, "");
-  if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الهاتف غير صالح.");
+  const phone = toIraqiPhone(value);
+  if (!phone) throw new Error("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
   return phone;
 }
 
