@@ -424,7 +424,9 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   const expiresAt = started + CODE_MS;
   if (row.rejected_at) return { state: "rejected" as const, retryAt: Date.now(), expiresAt: 0 };
   if (!row.approved_at) return { state: "pending" as const, retryAt, expiresAt };
-  if (row.device_hash && row.device_hash !== deviceHash) return { state: "wait" as const, retryAt, expiresAt };
+  if (row.device_hash && row.device_hash !== deviceHash) {
+    await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose}`;
+  }
   return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
 }
 
@@ -580,11 +582,12 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     if (data.deviceKey) {
       try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
     }
-    if (desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
-      if (deviceHash && desk.device_hash !== deviceHash) {
+    if (desk?.approved_at && !desk.rejected_at) {
+      const code = /^\d{6}$/.test(String(desk.code ?? "")) ? String(desk.code) : "000000";
+      if (deviceHash) {
         await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose}`;
       }
-      return { ok: true as const, state: "approved" as const, retryAt: now, expiresAt: Number(sms.expires_at) };
+      return { ok: true as const, state: "approved" as const, code, retryAt: now, expiresAt: now + CODE_MS };
     }
     const code = /^\d{6}$/.test(String(desk?.code ?? "")) && sms && !sms.used_at ? String(desk?.code) : /^\d{6}$/.test(data.code ?? "") ? String(data.code) : randomInt(0, 1_000_000).toString().padStart(6, "0");
     const remind = Boolean(desk && !desk.approved_at && !desk.rejected_at && pendingAge >= RESEND_MS && pendingAge < CODE_MS);

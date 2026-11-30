@@ -88,7 +88,7 @@ export function RegisterDialog() {
       await confirmAccess({ data: { phone: clean, code: token, deviceKey: deviceKey("customer"), purpose: "customer" } });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر إتمام التحقق.");
-      return;
+      throw reason;
     }
     register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
     useApp.getState().setCity(cityId);
@@ -132,8 +132,12 @@ export function RegisterDialog() {
     void requestAccessCode({
       data: { phone: clean, purpose: "customer", name: name.trim(), email: email.trim().toLowerCase(), address: place, deviceKey: deviceKey("customer") },
     }).then((row) => {
-      if (row.state === "active") {
+      if (row.state === "active" || row.state === "approved") {
         setWaiting(false);
+        if (row.state === "approved" && "code" in row && row.code) {
+          void finish(String(row.code));
+          return;
+        }
         register(name.trim(), clean, place);
         return;
       }
@@ -161,16 +165,13 @@ export function RegisterDialog() {
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
             return;
           }
-          if (row.state === "wait") {
-            done = true;
-            setWaiting(false);
-            setError("الاستمارة لم تصل للفريق. أعد الإرسال.");
-            return;
-          }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
           done = true;
           setWaiting(false);
-          void finish(row.code);
+          void finish(row.code).catch(() => {
+            done = false;
+            setWaiting(true);
+          });
         })
         .catch(() => undefined);
     };
