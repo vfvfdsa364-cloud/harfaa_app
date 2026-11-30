@@ -20,20 +20,6 @@ export function useRegistered() {
   return ready && isIraqiPhone(phone);
 }
 
-const JOIN_KEY = "harfaa-join-customer";
-
-function readJoin() {
-  try {
-    const row = JSON.parse(localStorage.getItem(JOIN_KEY) || "null") as { phone?: string; name?: string; cityId?: string; place?: string } | null;
-    const phone = String(row?.phone ?? "").replace(/\s/g, "");
-    const name = String(row?.name ?? "").trim();
-    if (!isIraqiPhone(phone) || name.length < 2) return null;
-    return { phone, name, cityId: String(row?.cityId || "baghdad"), place: String(row?.place || "") };
-  } catch {
-    return null;
-  }
-}
-
 export function RegisterDialog() {
   const open = useApp((s) => s.gateOpen);
   const pendingTrade = useApp((s) => s.pendingTrade);
@@ -98,17 +84,17 @@ export function RegisterDialog() {
       setError("تعذر إتمام الموافقة. أعد إرسال الطلب.");
       return;
     }
-    register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
-    useApp.getState().setCity(cityId);
-    try { localStorage.removeItem(JOIN_KEY); } catch { /* تبقى الواجهة مفتوحة */ }
-    notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
-    if (pendingTrade) {
-      void navigate({ to: "/c/$id", params: { id: pendingTrade } });
-    }
     try {
       await confirmAccess({ data: { phone: clean, code: token, deviceKey: deviceKey("customer"), purpose: "customer" } });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر إتمام التحقق.");
+      return;
+    }
+    register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
+    useApp.getState().setCity(cityId);
+    notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
+    if (pendingTrade) {
+      void navigate({ to: "/c/$id", params: { id: pendingTrade } });
     }
   }
 
@@ -140,25 +126,18 @@ export function RegisterDialog() {
       return;
     }
     const place = `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area}`;
-    try {
-      localStorage.setItem(JOIN_KEY, JSON.stringify({ phone: clean, name: name.trim(), cityId, place }));
-    } catch { /* المتابعة على الذاكرة الحالية */ }
     setError("");
     setSending(true);
+    setWaiting(true);
     void requestAccessCode({
       data: { phone: clean, purpose: "customer", name: name.trim(), email: email.trim().toLowerCase(), address: place, deviceKey: deviceKey("customer") },
     }).then((row) => {
-      if (row.state === "active" || row.state === "approved") {
+      if (row.state === "active") {
         setWaiting(false);
-        if (row.state === "approved" && "code" in row && row.code) {
-          void finish(String(row.code));
-          return;
-        }
         register(name.trim(), clean, place);
         return;
       }
       setAgainAt(Number(row.retryAt) || Date.now() + 15 * 60 * 1000);
-      setWaiting(true);
     }).catch((reason) => {
       setWaiting(false);
       setAgainAt(0);
@@ -167,60 +146,35 @@ export function RegisterDialog() {
   }
 
   useEffect(() => {
+    if (!open || !waiting) return;
     let stop = false;
-    const claim = () => {
-      if (stop || isIraqiPhone(useApp.getState().phone)) return;
-      const pending = readJoin();
-      const clean = pending?.phone || phone.replace(/\s/g, "");
-      const customerName = pending?.name || name.trim();
-      if (!isIraqiPhone(clean) || customerName.length < 2) return;
+    let done = false;
+    const tick = () => {
+      const clean = phone.replace(/\s/g, "");
+      if (!isIraqiPhone(clean)) return;
       void deskStatus({ data: { phone: clean, purpose: "customer", deviceKey: deviceKey("customer") } })
         .then((row) => {
-          if (stop || isIraqiPhone(useApp.getState().phone)) return;
+          if (stop || done) return;
           if (row.state === "rejected") {
+            done = true;
             setWaiting(false);
-            setAgainAt(0);
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
             return;
           }
-          if (row.state === "pending") {
-            setWaiting(true);
-            setAgainAt(Number(row.retryAt) || 0);
-            return;
-          }
-          if (row.state === "wait") {
-            setWaiting(false);
-            setAgainAt(0);
-            return;
-          }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
-          if (isIraqiPhone(useApp.getState().phone)) return;
-          register(customerName, clean, pending?.place || "");
-          if (pending?.cityId) useApp.getState().setCity(pending.cityId);
-          try { localStorage.removeItem(JOIN_KEY); } catch { /* ignore */ }
-          notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
-          void confirmAccess({ data: { phone: clean, code: row.code, deviceKey: deviceKey("customer"), purpose: "customer" } }).catch(() => undefined);
+          done = true;
+          setWaiting(false);
+          void finish(row.code);
         })
         .catch(() => undefined);
     };
-    claim();
-    const timer = window.setInterval(claim, 3000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") claim();
-    };
-    const onMsg = (event: MessageEvent) => {
-      const type = event.data?.type;
-      if (type === "harfaa-pull" || type === "harfaa-open") claim();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    navigator.serviceWorker?.addEventListener("message", onMsg);
+    tick();
+    const timer = window.setInterval(tick, 3000);
     return () => {
       stop = true;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVis);
-      navigator.serviceWorker?.removeEventListener("message", onMsg);
     };
-  }, [phone, name, register]);
+  }, [open, waiting, phone, name, email, accepted, area, cityId]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -312,11 +266,11 @@ export function RegisterDialog() {
             <button
               type="submit"
               className="h-12 rounded-xl bg-[#123a66] font-semibold text-white disabled:opacity-70"
-              disabled={sending}
+              disabled={sending || (waiting && !canResend)}
             >
-              {sending ? "جاري الإرسال…" : "سجّل كزبون"}
+              {waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
             </button>
-            {waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
+            {waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة ينفتح التطبيق تلقائياً. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

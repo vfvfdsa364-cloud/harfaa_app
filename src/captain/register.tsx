@@ -9,39 +9,6 @@ import { isIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 
 const FITNESS = ["يتحمل العمل الشاق", "يتحمل العمل المتوسط", "عمل خفيف فقط"];
-const JOIN_KEY = "harfaa-join-captain";
-
-type PendingJoin = {
-  phone: string;
-  name: string;
-  tradeId: string;
-  cityId: string;
-  area: string;
-  years: number;
-  age: number;
-  fitness: string;
-};
-
-function readJoin(): PendingJoin | null {
-  try {
-    const row = JSON.parse(localStorage.getItem(JOIN_KEY) || "null") as Partial<PendingJoin> | null;
-    const phone = String(row?.phone ?? "").replace(/\s/g, "");
-    const name = String(row?.name ?? "").trim();
-    if (!isIraqiPhone(phone) || name.split(/\s+/).length < 2) return null;
-    return {
-      phone,
-      name,
-      tradeId: String(row?.tradeId || TRADES[0]?.id || "blacksmith"),
-      cityId: String(row?.cityId || "baghdad"),
-      area: String(row?.area || ""),
-      years: Number(row?.years) || 1,
-      age: Number(row?.age) || 18,
-      fitness: String(row?.fitness || FITNESS[0]),
-    };
-  } catch {
-    return null;
-  }
-}
 
 export function CaptainRegister() {
   const captain = useApp((s) => s.captain);
@@ -69,15 +36,15 @@ export function CaptainRegister() {
   const city = cityById(cityId);
   const finishing = useRef(false);
 
-  function openCaptain(clean: string, name: string, saved?: PendingJoin) {
-    const experience = Number(saved?.years ?? years);
-    const yearsOld = Number(saved?.age ?? age);
+  function openCaptain(clean: string, name: string) {
+    const experience = Number(years);
+    const yearsOld = Number(age);
     setCaptain({
       name,
       phone: clean,
-      tradeId: saved?.tradeId || tradeId,
-      cityId: saved?.cityId || cityId,
-      area: (saved?.area || address).trim(),
+      tradeId,
+      cityId,
+      area: address.trim(),
       price: captain?.price ?? 25000,
       years: Math.min(40, Math.round(experience)),
       bio: captain?.bio ?? "",
@@ -86,28 +53,34 @@ export function CaptainRegister() {
       rating: captain?.rating ?? 0,
       ratingCount: captain?.ratingCount ?? 0,
       age: Math.round(yearsOld),
-      fitness: saved?.fitness || fitness,
+      fitness,
       photo,
       revision: (captain?.revision ?? 0) + 1,
     });
-    try { localStorage.removeItem(JOIN_KEY); } catch { /* الواجهة تبقى مفتوحة */ }
     setError("");
     setWaiting(false);
     setSaved(true);
     setWelcome(true);
   }
 
-  async function complete(clean: string, token: string, name: string, saved?: PendingJoin) {
-    if (finishing.current || useApp.getState().captain) return;
+  async function complete(clean: string, token: string, name: string) {
+    if (finishing.current) return;
     finishing.current = true;
-    const key = deviceKey("captain");
-    rememberCaptainKey(key);
-    openCaptain(clean, name, saved);
     try {
+      const key = deviceKey("captain");
       await confirmAccess({ data: { phone: clean, code: token, deviceKey: key, purpose: "captain" } });
+      rememberCaptainKey(key);
+      openCaptain(clean, name);
     } catch (reason) {
+      finishing.current = false;
       const message = reason instanceof Error ? reason.message : "تعذر إتمام التسجيل.";
-      if (!message.includes("قيد التنفيذ") && !message.includes("انتهت مهلة") && !message.includes("تعذر تأكيد")) setError(message);
+      if (message.includes("قيد التنفيذ") || message.includes("انتهت مهلة") || message.includes("تعذر تأكيد")) {
+        setWaiting(true);
+        setError("");
+        return;
+      }
+      setError(message);
+      setSaved(false);
     }
   }
 
@@ -118,56 +91,34 @@ export function CaptainRegister() {
   }, [welcome]);
 
   useEffect(() => {
-    if (editing) return;
+    if (!waiting || editing) return;
     let stop = false;
-    const claim = () => {
-      if (stop || useApp.getState().captain) return;
-      const pending = readJoin();
-      const clean = pending?.phone || phone.replace(/\s/g, "");
-      const name = pending?.name || fullName.trim();
-      if (!isIraqiPhone(clean) || name.split(/\s+/).length < 2) return;
+    const tick = () => {
+      const clean = phone.replace(/\s/g, "");
+      if (!isIraqiPhone(clean)) return;
       void deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } })
         .then((row) => {
-          if (stop || useApp.getState().captain) return;
+          if (stop) return;
           if (row.state === "rejected") {
+            stop = true;
             setWaiting(false);
-            setAgainAt(0);
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
             return;
           }
-          if (row.state === "pending") {
-            setWaiting(true);
-            setAgainAt(Number(row.retryAt) || 0);
-            return;
-          }
-          if (row.state === "wait") {
-            setWaiting(false);
-            setAgainAt(0);
-            return;
-          }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
-          void complete(clean, row.code, name, pending ?? undefined);
+          const name = fullName.trim();
+          if (name.split(/\s+/).length < 2) return;
+          void complete(clean, row.code, name);
         })
         .catch(() => undefined);
     };
-    claim();
-    const timer = window.setInterval(claim, 3000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") claim();
-    };
-    const onMsg = (event: MessageEvent) => {
-      const type = event.data?.type;
-      if (type === "harfaa-pull" || type === "harfaa-open") claim();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    navigator.serviceWorker?.addEventListener("message", onMsg);
+    tick();
+    const timer = window.setInterval(tick, 3000);
     return () => {
       stop = true;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVis);
-      navigator.serviceWorker?.removeEventListener("message", onMsg);
     };
-  }, [editing, phone, fullName]);
+  }, [waiting, editing, phone, fullName, years, age, tradeId, cityId, address, fitness, photo, accepted]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -223,20 +174,10 @@ export function CaptainRegister() {
       void resumeAccess({ data: { phone: clean, deviceKey: deviceKey("captain") } }).catch(() => undefined);
     }
     if (first) {
-      const pending: PendingJoin = {
-        phone: clean,
-        name,
-        tradeId,
-        cityId,
-        area: address.trim(),
-        years: Math.round(experience),
-        age: Math.round(yearsOld),
-        fitness,
-      };
-      try { localStorage.setItem(JOIN_KEY, JSON.stringify(pending)); } catch { /* المتابعة على النموذج */ }
       setError("");
       setSaved(false);
       setSending(true);
+      setWaiting(true);
       try {
         const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
         if (row.state === "approved" && "code" in row && row.code) {
@@ -245,12 +186,7 @@ export function CaptainRegister() {
         }
         const cityName = city?.name ?? "";
         const dossier = `${trade?.name ?? tradeId} · العمر ${Math.round(yearsOld)} · خبرة ${Math.round(experience)} سنة · ${fitness} · ${address.trim()} · ${cityName}`;
-        const sent = await Promise.race([
-          requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } }),
-          new Promise<never>((_, reject) => {
-            window.setTimeout(() => reject(new Error("تأخر الإرسال. الاستمارة قد تكون وصلت. حدّث لوحة الفريق، أو اضغط سجّل ككابتن مرة أخرى.")), 12000);
-          }),
-        ]);
+        const sent = await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } });
         if (sent.state === "active") {
           setWaiting(false);
           openCaptain(clean, name);
@@ -264,7 +200,6 @@ export function CaptainRegister() {
           }
         }
         setAgainAt(Number(sent.retryAt) || Date.now() + 15 * 60 * 1000);
-        setWaiting(true);
       } catch (reason) {
         setWaiting(false);
         setAgainAt(0);
@@ -373,9 +308,9 @@ export function CaptainRegister() {
           أوافق على جميع <Link to="/terms" className="text-[#123a66] underline">شروط الاستخدام</Link>
         </span>
       </label>
-      {editing ? null : waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
-      <button type="submit" disabled={sending} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
-        {captain ? "حفظ التعديل" : sending ? "جاري الإرسال…" : "سجّل ككابتن"}
+      {editing ? null : waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة تُفتح واجهة الكابتن. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
+      <button type="submit" disabled={sending || (waiting && !canResend && !captain)} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
+        {captain ? "حفظ التعديل" : waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
       </button>
     </form>
   );
