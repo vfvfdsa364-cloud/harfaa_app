@@ -436,7 +436,7 @@ export async function listDeskCodes() {
   await deskReady(sql);
   const rows = await sql<{ phone: string; purpose: string; name: string; code: string; email: string; address: string; created_at: number }>`
     select phone, purpose, name, code, email, address, created_at from desk_codes
-    where approved_at is null and rejected_at is null
+    where approved_at is null and coalesce(rejected_at, 0) = 0
     order by created_at desc
     limit 40
   `;

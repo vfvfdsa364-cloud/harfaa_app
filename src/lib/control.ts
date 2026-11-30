@@ -287,12 +287,22 @@ export const ownerBrief = createServerFn({ method: "POST" })
     }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 200`.catch(() => []);
     const { deskReady } = await import("@/lib/access.server");
     await deskReady(sql).catch(() => undefined);
-    const waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
-      select phone, name, address, purpose from desk_codes
-      where approved_at is null and rejected_at is null
-      order by created_at desc
-      limit 80
-    `.catch(() => []);
+    let waiting: { phone: string; name: string; address: string; purpose: string }[] = [];
+    try {
+      waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
+        select phone, name, address, purpose from desk_codes
+        where approved_at is null and coalesce(rejected_at, 0) = 0
+        order by created_at desc
+        limit 80
+      `;
+    } catch {
+      waiting = await sql<{ phone: string; name: string; address: string; purpose: string }>`
+        select phone, name, address, purpose from desk_codes
+        where approved_at is null
+        order by created_at desc
+        limit 80
+      `.catch(() => []);
+    }
     if (waiting.length) faults.push(`${waiting.length} طلب تسجيل بانتظار موافقتك`);
     const people = [...members];
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));
@@ -370,6 +380,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },
       faults,
+      pending: waiting.length,
       stages: stages.map((row) => ({ stage: row.stage, n: Number(row.n) })),
       jobs: recent.map((row) => {
         let feeRef = "";

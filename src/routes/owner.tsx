@@ -456,7 +456,7 @@ function OwnerPage() {
   ].filter((item) => !item.includes("Failed to fetch")))];
   const pendingPay = topUps.filter((row) => row.status === "PENDING" && !marks[row.id]).length + cardOrders.filter((row) => row.status === "PENDING").length;
   const roster = brief?.roster;
-  const pendingApprovals = (brief?.members ?? []).filter((row) => row.fitness === "بانتظار الموافقة").length;
+  const pendingApprovals = Number(brief?.pending ?? 0) || (brief?.members ?? []).filter((row) => row.fitness === "بانتظار الموافقة").length;
   const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: pendingApprovals, customers: roster?.customers ?? 0 };
   const badgeTone = (id) => {
     if (id === "captains" && (roster?.ready ?? 0) > 0) return "bg-[#146c36] animate-pulse";
@@ -568,6 +568,7 @@ function OwnerPage() {
     <>
       {tab === "home" && (
         <div className="grid gap-3">
+          <DeskCodes />
           <div className="rounded-[1.75rem] bg-white/10 px-4 py-3 ring-1 ring-white/10">
             <p className="text-xs font-bold text-gold">غرفة التحكم</p>
             <h2 className="text-lg font-bold">تشغيل حرفة الآن</h2>
@@ -594,7 +595,6 @@ function OwnerPage() {
             </ol>
           </section>
           <RaidList rows={raids} />
-          <DeskCodes />
           <RoleDesk
             members={brief.members ?? []}
             onDone={(text, bad) => {
