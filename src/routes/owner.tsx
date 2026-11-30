@@ -2,7 +2,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { approveCaptainFile, banUser, dropCaptainFile, factoryReset, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, ownerSource, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { approveCaptainFile, banUser, dropCaptainFile, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -12,10 +12,9 @@ import { loadBrand, markSrc, squareJpeg, useBrand } from "@/lib/brand";
 import { telHref } from "@/lib/phone";
 import { waHref } from "@/lib/whatsapp";
 import { Confirm, Empty, Metric, Skeleton, Table, Toast, cityName, num, tradeName, when } from "@/components/owner-desk";
-import { AsiaHawalaLine, ZaincashTestPay, ZaincashVerify } from "@/components/zaincash-pay";
+import { AsiaHawalaLine, ZaincashVerify } from "@/components/zaincash-pay";
 import { DeskCodes } from "@/components/desk-codes";
 import { RevisionQueue } from "@/components/revision-queue";
-import { RoleDesk } from "@/components/role-desk";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
@@ -369,22 +368,6 @@ function OwnerPage() {
       if (!quiet) setBusy(false);
     }
   }
-  async function openCode(path = "") {
-    setCodeBusy(true);
-    try {
-      const row = await ownerSource({ data: { path, password: sourcePass } });
-      if (row.files) setCodeFiles(row.files);
-      if ("text" in row && typeof row.text === "string") {
-        setCodePath(row.path ?? path);
-        setCodeText(row.text);
-      }
-      setFault("");
-    } catch (reason) {
-      flash(reason instanceof Error ? reason.message : "تعذر فتح البرمجيات", true);
-    } finally {
-      setCodeBusy(false);
-    }
-  }
   useEffect(() => {
     try { localStorage.removeItem("hirfa-owner-pin"); } catch { /* ignore */ }
     void ownerBrief({ data: {} }).then((row) => {
@@ -574,26 +557,7 @@ function OwnerPage() {
             <Metric label="مجموع العمولات" value={iqd(brief.books.collected)} before={beforeOf("commission").value} caption={caption} />
           </div>
           <LiveStrip online={online} link={link} ping={ping} now={now} syncedAt={syncedAt} samples={samples} tape={tape} quiet={quiet} onToggle={() => { muted.current = !muted.current; setQuiet(muted.current); if (!muted.current) primeAudio(); }} />
-          <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-            <h2 className="text-sm font-bold">لا أسماء وهمية في حرفة</h2>
-            <p className="mt-2 text-sm leading-6">حُذف كل اسم غير حقيقي من التطبيق. الجدول يبقى فارغاً حتى يسجّل شخص حقيقي.</p>
-            <ol className="mt-3 grid gap-1.5 text-sm leading-6">
-              <li>1. افتح تبويب الحرفيون أو الزبائن.</li>
-              <li>2. كل استمارة أو مستمسك أو تعديل يصل من نسخة الزبون أو الكابتن يبقى للفحص. وافق أو ارفض. لا يُعتمد وحده.</li>
-              <li>3. بعد الموافقة يظهر الاسم ورقم الهاتف في الجدول ويستطيع استخدام التطبيق.</li>
-              <li>4. إن لم توجد استمارة فلا تضف اسماً. انتظر التسجيل.</li>
-              <li>5. زر «تأمين» يغلق كل أجهزة ذلك الحساب. لا يعود إلا بعد استمارة جديدة وموافقتك.</li>
-              <li>6. الزبون يظهر باسمه أو كنيته. الكابتن لا يُقبل إلا باسمه الكامل وعمره وحرفته وعنوانه. نفس الرقم يقدر يغيّر صفته من زبون إلى كابتن أو العكس، بعد استمارة جديدة وموافقتك.</li>
-            </ol>
-          </section>
           <RaidList rows={raids} />
-          <RoleDesk
-            members={brief.members ?? []}
-            onDone={(text, bad) => {
-              flash(text, bad);
-              if (!bad) void load(true);
-            }}
-          />
           <RevisionQueue />
           <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
             <h2 className="text-sm font-bold">الرسم البياني للطلبات</h2>
@@ -694,7 +658,6 @@ function OwnerPage() {
               </div>
             </div>
             <p className="mt-3 text-xs leading-5 text-stone">الدفع مفتوح. هدية ٥٠٬٠٠٠ تُستخدم إن وُجدت. تُحجز عمولة ١٠٪ عند بدء العمل وتُستقطع عند الإتمام. أجرة الزبون تبقى نقداً للكابتن.</p>
-            <ZaincashTestPay />
             <ZaincashVerify />
             <div className="mt-3 grid grid-cols-2 gap-2">
               <select value={cardValue} onChange={(e) => setCardValue(Number(e.target.value))} className="h-11 rounded-xl bg-white px-2 text-sm font-bold text-ink ring-1 ring-line">
@@ -882,45 +845,6 @@ function OwnerPage() {
             {brief.files.length === 0 ? <Empty>لا توجد.</Empty> : brief.files.map((file) => (
               <p key={`${file.plate}-${file.phone}`} className="border-b border-line py-2 text-sm last:border-0">{file.kind} {file.model} · {file.plate}<span dir="ltr" className="mt-1 block text-xs">{file.phone}</span></p>
             ))}
-          </section>
-          <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-            <h2 className="text-sm font-bold">إعادة ضبط المصنع</h2>
-            <p className="mt-1 text-xs leading-6 text-stone">لفريق حرفة فقط. يمسح البيانات السابقة وما بعدها للنطاق الذي تختاره، وينظّف التطبيق على أجهزة الزبون أو الكابتن عند فتحه. كلمة سر اللوحة تبقى.</p>
-            <div className="mt-3 grid gap-2">
-              <button type="button" onClick={() => setAsk({ title: "مسح الزبائن", body: "تُحذف حسابات الزبائن وطلباتهم ورسائلهم. الكباتن وكلمة سر اللوحة تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "customer" } }).then(() => { flash("مُسحت بيانات الزبائن ونُظّف التطبيق"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-[#123a66] text-sm font-bold text-white">مسح الزبائن</button>
-              <button type="button" onClick={() => setAsk({ title: "مسح الكباتن", body: "تُحذف حسابات الكباتن وملفاتهم ومستمسكات المركبات. الزبائن وكلمة سر اللوحة تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "captain" } }).then(() => { flash("مُسحت بيانات الكباتن ونُظّف التطبيق"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-[#123a66] text-sm font-bold text-white">مسح الكباتن</button>
-              <button type="button" onClick={() => setAsk({ title: "مسح اللوحة", body: "تُفرغ سلة اللوحة والإشعارات والحظر وسجل الأعطال. الحسابات وكلمة السر تبقى.", run: () => { setAsk(null); void factoryReset({ data: { scope: "panel" } }).then(() => { flash("مُسحت بيانات اللوحة"); void load(true); }).catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر المسح", true)); } })} className="h-11 rounded-2xl bg-copper text-sm font-bold text-on-copper">مسح اللوحة</button>
-            </div>
-          </section>
-          <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-            <h2 className="text-sm font-bold">برمجيات التطبيق</h2>
-            <p className="mt-1 text-xs leading-5 text-stone">لفريق حرفة فقط. اكتب كلمة المرور قبل أن يظهر السورس. الزبون والكابتن لا يريانه.</p>
-            {!codeFiles && (
-              <form className="mt-3 grid gap-2" onSubmit={(e) => { e.preventDefault(); void openCode(); }}>
-                <input value={sourcePass} onChange={(e) => setSourcePass(e.target.value)} type="password" autoComplete="current-password" inputMode="numeric" placeholder="كلمة المرور" className="h-12 rounded-xl bg-white px-3 text-ink outline-none ring-1 ring-line" />
-                <button type="submit" disabled={codeBusy || sourcePass.replace(/\s/g, "").length < 4} className="h-11 rounded-2xl bg-[#1c1712] text-sm font-bold text-white disabled:opacity-50">{codeBusy ? "جارٍ الفتح…" : "فتح السورس"}</button>
-              </form>
-            )}
-            {codeBusy && <p className="mt-2 text-xs text-copper">جارٍ الفتح…</p>}
-            {codeText ? (
-              <div className="mt-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold">{codeFiles?.find((file) => file.path === codePath)?.duty}</p>
-                  <button type="button" onClick={() => { setCodeText(""); setCodePath(""); }} className="size-8 rounded-full bg-sand/10 font-bold">×</button>
-                </div>
-                <pre className="max-h-[28rem] overflow-auto rounded-2xl bg-sand/10 p-3 text-left text-[11px] leading-5" dir="ltr">{codeText}</pre>
-              </div>
-            ) : (
-              <div className="mt-3 grid max-h-[28rem] gap-1 overflow-auto">
-                {(codeFiles ?? []).map((file) => (
-                  <button key={file.path} type="button" onClick={() => void openCode(file.path)} className={`rounded-xl px-3 py-2 text-right ${file.fault ? "animate-pulse bg-copper text-on-copper" : "bg-sand/5"}`}>
-                    <span className="block text-sm font-bold">{file.duty}</span>
-                    {file.fault && <span className="mt-1 block text-xs font-bold">خلل: {file.fault}</span>}
-                    <span className="mt-1 block truncate text-[10px] opacity-70" dir="ltr">{file.path}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </section>
           <p className="px-1 text-xs leading-5 text-white/70">حرفة {brief.version} · {brief.trialOpen ? "التجربة مفتوحة" : "الدفع مفتوح"}</p>
         </div>
