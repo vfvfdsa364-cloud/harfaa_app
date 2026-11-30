@@ -74,15 +74,15 @@ export const Route = createFileRoute("/owner")({
 const PULSE_MS = 2000;
 const STATUS = { new: "جديد", accepted: "مقبول", done: "مكتمل", cancelled: "ملغى", declined: "مرفوض" };
 const NAV = [
-  ["home", "الملخص", ChartColumn],
+  ["home", "نظرة عامة", ChartColumn],
+  ["captains", "التفعيل", Wrench],
   ["jobs", "الطلبات", Server],
-  ["captains", "الحرفيون", Wrench],
-  ["customers", "الزبائن", UserRound],
+  ["pay", "المالية", CreditCard],
+  ["customers", "العملاء", UserRound],
   ["mail", "الرسائل", Mail],
-  ["pay", "الدفع", CreditCard],
   ["bans", "الحظر", Shield],
   ["trash", "السلة", Database],
-  ["settings", "الإعدادات", Lock],
+  ["settings", "الصلاحيات", Lock],
 ];
 
 function OwnerPage() {
@@ -456,7 +456,8 @@ function OwnerPage() {
   ].filter((item) => !item.includes("Failed to fetch")))];
   const pendingPay = topUps.filter((row) => row.status === "PENDING" && !marks[row.id]).length + cardOrders.filter((row) => row.status === "PENDING").length;
   const roster = brief?.roster;
-  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: roster?.captains ?? 0, customers: roster?.customers ?? 0 };
+  const pendingApprovals = (brief?.members ?? []).filter((row) => row.fitness === "بانتظار الموافقة").length;
+  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: pendingApprovals, customers: roster?.customers ?? 0 };
   const badgeTone = (id) => {
     if (id === "captains" && (roster?.ready ?? 0) > 0) return "bg-[#146c36] animate-pulse";
     if (id === "captains" && (roster?.captains ?? 0) > 0) return "bg-[#c62828]";
@@ -976,8 +977,8 @@ function OwnerPage() {
       <div className="mx-auto grid min-h-dvh w-full max-w-6xl lg:grid-cols-[15rem_1fr]">
         <aside className="no-print hidden border-e border-white/10 bg-[#10233d] p-4 lg:block">
           <p className="text-[11px] font-bold tracking-[0.18em] text-gold">حرفة</p>
-          <h1 className="mt-1 text-xl font-bold">لوحة التحكم</h1>
-          <p className="mt-1 text-xs text-white/60">فريق الإدارة</p>
+          <h1 className="mt-1 text-xl font-bold">فريق حرفة</h1>
+          <p className="mt-1 text-xs text-white/60">الموافقة قبل الظهور للزبون</p>
           <Nav tab={tab} badges={badges} tone={badgeTone} onPick={(id) => setTab(id)} />
         </aside>
         <div className="min-w-0 px-3 py-4 pb-40 lg:pb-6">
@@ -997,6 +998,7 @@ function OwnerPage() {
                   {brief.appOpen === false ? "تشغيل التطبيق" : "إطفاء التطبيق"}
                 </button>
               )}
+              <button type="button" onClick={() => setNight((value) => !value)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white">{night ? "فاتح" : "داكن"}</button>
               {brief && <button type="button" onClick={() => { setSourcePass(""); setPowerPass(""); setPowerAsk(false); setCodeText(""); setCodeFiles(null); void ownerLogout(); setBrief(null); setSeen(""); setFiles(null); setPin(""); }} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-ink">قفل</button>}
             </div>
           </header>
@@ -1023,8 +1025,28 @@ function OwnerPage() {
           )}
           {faults.length > 0 && (
             <div role="alert" className="mb-3 grid gap-2 rounded-3xl bg-copper px-4 py-3 text-white">
-              <p className="text-sm font-bold">⚠️ إنذار من التطبيق</p>
+              <p className="text-sm font-bold">إنذار من التطبيق</p>
               {faults.map((item) => <p key={item} className="text-sm font-bold leading-6">{item}</p>)}
+            </div>
+          )}
+          {brief && (
+            <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <button type="button" onClick={() => setTab("captains")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
+                <span className="block text-[11px] text-white/70">بانتظار الموافقة</span>
+                <span className="mt-1 block text-xl font-bold">{num(pendingApprovals)}</span>
+              </button>
+              <button type="button" onClick={() => setTab("captains")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
+                <span className="block text-[11px] text-white/70">المزودون النشطون</span>
+                <span className="mt-1 block text-xl font-bold">{num(brief.crowd?.active ?? 0)}</span>
+              </button>
+              <button type="button" onClick={() => setTab("jobs")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
+                <span className="block text-[11px] text-white/70">طلبات اليوم</span>
+                <span className="mt-1 block text-xl font-bold">{num(brief.stats?.today ?? 0)}</span>
+              </button>
+              <button type="button" onClick={() => setTab("pay")} className="rounded-2xl bg-[#10233d] px-3 py-3 text-start ring-1 ring-white/10">
+                <span className="block text-[11px] text-white/70">عمولة محصّلة</span>
+                <span className="mt-1 block text-lg font-bold">{iqd(brief.books?.collected ?? 0)}</span>
+              </button>
             </div>
           )}
           {!brief && !busy && (
@@ -1079,7 +1101,7 @@ function Nav({ tab, badges, tone, onPick }) {
           {badges[id] > 0 && <span className={`rounded-full px-2 text-[11px] text-white ${tone(id)}`}>{badges[id]}</span>}
         </button>
       ))}
-      <button type="button" onClick={() => onPick("activity")} className={`mt-2 h-11 rounded-2xl px-3 text-start text-sm font-bold ${tab === "activity" ? "bg-gold text-on-gold" : "text-white/70"}`}>سجل النشاط</button>
+      <button type="button" onClick={() => onPick("activity")} className={`mt-2 h-11 rounded-2xl px-3 text-start text-sm font-bold ${tab === "activity" ? "bg-gold text-on-gold" : "text-white/70"}`}>سجل النشاطات</button>
     </div>
   );
 }
