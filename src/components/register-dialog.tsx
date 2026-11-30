@@ -145,7 +145,6 @@ export function RegisterDialog() {
     } catch { /* المتابعة على الذاكرة الحالية */ }
     setError("");
     setSending(true);
-    setWaiting(true);
     void requestAccessCode({
       data: { phone: clean, purpose: "customer", name: name.trim(), email: email.trim().toLowerCase(), address: place, deviceKey: deviceKey("customer") },
     }).then((row) => {
@@ -159,6 +158,7 @@ export function RegisterDialog() {
         return;
       }
       setAgainAt(Number(row.retryAt) || Date.now() + 15 * 60 * 1000);
+      setWaiting(true);
     }).catch((reason) => {
       setWaiting(false);
       setAgainAt(0);
@@ -176,7 +176,24 @@ export function RegisterDialog() {
       if (!isIraqiPhone(clean) || customerName.length < 2) return;
       void deskStatus({ data: { phone: clean, purpose: "customer", deviceKey: deviceKey("customer") } })
         .then((row) => {
-          if (stop || row.state !== "approved" || !("code" in row) || !row.code) return;
+          if (stop || isIraqiPhone(useApp.getState().phone)) return;
+          if (row.state === "rejected") {
+            setWaiting(false);
+            setAgainAt(0);
+            setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+            return;
+          }
+          if (row.state === "pending") {
+            setWaiting(true);
+            setAgainAt(Number(row.retryAt) || 0);
+            return;
+          }
+          if (row.state === "wait") {
+            setWaiting(false);
+            setAgainAt(0);
+            return;
+          }
+          if (row.state !== "approved" || !("code" in row) || !row.code) return;
           if (isIraqiPhone(useApp.getState().phone)) return;
           register(customerName, clean, pending?.place || "");
           if (pending?.cityId) useApp.getState().setCity(pending.cityId);

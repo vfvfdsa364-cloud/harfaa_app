@@ -568,7 +568,6 @@ function OwnerPage() {
     <>
       {tab === "home" && (
         <div className="grid gap-3">
-          <DeskCodes />
           <div className="rounded-[1.75rem] bg-white/10 px-4 py-3 ring-1 ring-white/10">
             <p className="text-xs font-bold text-gold">غرفة التحكم</p>
             <h2 className="text-lg font-bold">تشغيل حرفة الآن</h2>
@@ -643,7 +642,6 @@ function OwnerPage() {
       )}
       {tab === "captains" && (
         <>
-          <DeskCodes />
           <RevisionQueue />
           <FileQueue
             files={files}
@@ -676,7 +674,6 @@ function OwnerPage() {
       )}
       {tab === "customers" && (
         <div className="grid gap-3">
-          <DeskCodes />
         <Table
           title="الزبائن"
           rows={customers}
@@ -1049,6 +1046,7 @@ function OwnerPage() {
               </button>
             </div>
           )}
+          {brief && <div className="mb-3"><DeskCodes /></div>}
           {!brief && !busy && (
             <form className="mx-auto mt-8 grid max-w-md gap-3 rounded-[1.75rem] bg-paper p-5 text-ink ring-1 ring-white/20" onSubmit={(e) => { e.preventDefault(); void load(); }}>
               <p className="text-xs font-bold text-[#7a5c0a]">دخول الإدارة</p>

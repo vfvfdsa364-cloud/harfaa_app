@@ -131,7 +131,18 @@ export function CaptainRegister() {
           if (stop || useApp.getState().captain) return;
           if (row.state === "rejected") {
             setWaiting(false);
+            setAgainAt(0);
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+            return;
+          }
+          if (row.state === "pending") {
+            setWaiting(true);
+            setAgainAt(Number(row.retryAt) || 0);
+            return;
+          }
+          if (row.state === "wait") {
+            setWaiting(false);
+            setAgainAt(0);
             return;
           }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
@@ -226,7 +237,6 @@ export function CaptainRegister() {
       setError("");
       setSaved(false);
       setSending(true);
-      setWaiting(true);
       try {
         const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
         if (row.state === "approved" && "code" in row && row.code) {
@@ -249,6 +259,7 @@ export function CaptainRegister() {
           }
         }
         setAgainAt(Number(sent.retryAt) || Date.now() + 15 * 60 * 1000);
+        setWaiting(true);
       } catch (reason) {
         setWaiting(false);
         setAgainAt(0);
