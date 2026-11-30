@@ -20,6 +20,20 @@ export function useRegistered() {
   return ready && isIraqiPhone(phone);
 }
 
+const JOIN_KEY = "harfaa-join-customer";
+
+function readJoin() {
+  try {
+    const row = JSON.parse(localStorage.getItem(JOIN_KEY) || "null") as { phone?: string; name?: string; cityId?: string; place?: string } | null;
+    const phone = String(row?.phone ?? "").replace(/\s/g, "");
+    const name = String(row?.name ?? "").trim();
+    if (!isIraqiPhone(phone) || name.length < 2) return null;
+    return { phone, name, cityId: String(row?.cityId || "baghdad"), place: String(row?.place || "") };
+  } catch {
+    return null;
+  }
+}
+
 export function RegisterDialog() {
   const open = useApp((s) => s.gateOpen);
   const pendingTrade = useApp((s) => s.pendingTrade);
@@ -84,17 +98,17 @@ export function RegisterDialog() {
       setError("تعذر إتمام الموافقة. أعد إرسال الطلب.");
       return;
     }
+    register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
+    useApp.getState().setCity(cityId);
+    try { localStorage.removeItem(JOIN_KEY); } catch { /* تبقى الواجهة مفتوحة */ }
+    notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
+    if (pendingTrade) {
+      void navigate({ to: "/c/$id", params: { id: pendingTrade } });
+    }
     try {
       await confirmAccess({ data: { phone: clean, code: token, deviceKey: deviceKey("customer"), purpose: "customer" } });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر إتمام التحقق.");
-      throw reason;
-    }
-    register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
-    useApp.getState().setCity(cityId);
-    notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
-    if (pendingTrade) {
-      void navigate({ to: "/c/$id", params: { id: pendingTrade } });
     }
   }
 
@@ -126,6 +140,9 @@ export function RegisterDialog() {
       return;
     }
     const place = `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area}`;
+    try {
+      localStorage.setItem(JOIN_KEY, JSON.stringify({ phone: clean, name: name.trim(), cityId, place }));
+    } catch { /* المتابعة على الذاكرة الحالية */ }
     setError("");
     setSending(true);
     setWaiting(true);
@@ -150,38 +167,43 @@ export function RegisterDialog() {
   }
 
   useEffect(() => {
-    if (!open || !waiting) return;
     let stop = false;
-    let done = false;
-    const tick = () => {
-      const clean = phone.replace(/\s/g, "");
-      if (!isIraqiPhone(clean)) return;
+    const claim = () => {
+      if (stop || isIraqiPhone(useApp.getState().phone)) return;
+      const pending = readJoin();
+      const clean = pending?.phone || phone.replace(/\s/g, "");
+      const customerName = pending?.name || name.trim();
+      if (!isIraqiPhone(clean) || customerName.length < 2) return;
       void deskStatus({ data: { phone: clean, purpose: "customer", deviceKey: deviceKey("customer") } })
         .then((row) => {
-          if (stop || done) return;
-          if (row.state === "rejected") {
-            done = true;
-            setWaiting(false);
-            setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
-            return;
-          }
-          if (row.state !== "approved" || !("code" in row) || !row.code) return;
-          done = true;
-          setWaiting(false);
-          void finish(row.code).catch(() => {
-            done = false;
-            setWaiting(true);
-          });
+          if (stop || row.state !== "approved" || !("code" in row) || !row.code) return;
+          if (isIraqiPhone(useApp.getState().phone)) return;
+          register(customerName, clean, pending?.place || "");
+          if (pending?.cityId) useApp.getState().setCity(pending.cityId);
+          try { localStorage.removeItem(JOIN_KEY); } catch { /* ignore */ }
+          notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
+          void confirmAccess({ data: { phone: clean, code: row.code, deviceKey: deviceKey("customer"), purpose: "customer" } }).catch(() => undefined);
         })
         .catch(() => undefined);
     };
-    tick();
-    const timer = window.setInterval(tick, 3000);
+    claim();
+    const timer = window.setInterval(claim, 3000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") claim();
+    };
+    const onMsg = (event: MessageEvent) => {
+      const type = event.data?.type;
+      if (type === "harfaa-pull" || type === "harfaa-open") claim();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    navigator.serviceWorker?.addEventListener("message", onMsg);
     return () => {
       stop = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+      navigator.serviceWorker?.removeEventListener("message", onMsg);
     };
-  }, [open, waiting, phone, name, email, accepted, area, cityId]);
+  }, [phone, name, register]);
 
   useEffect(() => {
     if (!waiting) return;
