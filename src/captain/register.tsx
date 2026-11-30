@@ -308,9 +308,9 @@ export function CaptainRegister() {
           أوافق على جميع <Link to="/terms" className="text-[#123a66] underline">شروط الاستخدام</Link>
         </span>
       </label>
-      {editing ? null : waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة تُفتح واجهة الكابتن. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
+      {editing ? null : waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
       <button type="submit" disabled={sending || (waiting && !canResend && !captain)} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
-        {captain ? "حفظ التعديل" : waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
+        {captain ? "حفظ التعديل" : waiting && !canResend ? "طلبك قيد الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
       </button>
     </form>
   );

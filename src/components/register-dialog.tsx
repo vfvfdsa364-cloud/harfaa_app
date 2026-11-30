@@ -268,9 +268,9 @@ export function RegisterDialog() {
               className="h-12 rounded-xl bg-[#123a66] font-semibold text-white disabled:opacity-70"
               disabled={sending || (waiting && !canResend)}
             >
-              {waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
+              {waiting && !canResend ? "طلبك قيد الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
             </button>
-            {waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة ينفتح التطبيق تلقائياً. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
+            {waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

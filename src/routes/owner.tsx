@@ -750,8 +750,7 @@ function OwnerPage() {
       )}
       {tab === "mail" && (
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-          <DeskCodes />
-          <h2 className="mt-4 text-sm font-bold">رسائل المستخدمين</h2>
+          <h2 className="text-sm font-bold">رسائل المستخدمين</h2>
           <p className="mt-1 text-xs leading-6 text-stone">الوارد من الزبون أو الكابتن يظهر هنا. الرد يصل إليه تحت اتصل بنا وفي رسائل الإدارة. لا تُعرض رسالة حساب لغيره.</p>
           <div className="mt-3 grid gap-2">
             {supportRows.length === 0 ? <Empty>لا رسائل واردة بعد.</Empty> : supportRows.map((row) => (
