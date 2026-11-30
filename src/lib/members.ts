@@ -90,19 +90,12 @@ export const fileCaptain = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const { sendAccessCode } = await import("@/lib/access.server");
-    const { getSql } = await import("@/lib/db");
-    const sql = await getSql();
-    const existing = await sql<{ approved_at: number | null; rejected_at: number | null }>`
-      select approved_at, rejected_at from desk_codes where phone = ${data.phone} and purpose = ${"captain"} limit 1
-    `.catch(() => []);
-    if (existing[0]?.approved_at && !existing[0]?.rejected_at) return { ok: true as const, state: "approved" as const };
-    if (existing[0] && !existing[0].approved_at && !existing[0].rejected_at) return { ok: true as const, state: "pending" as const };
-    await sendAccessCode({
+    const sent = await sendAccessCode({
       phone: data.phone,
       purpose: "captain",
       name: data.name,
       address: data.address,
       deviceKey: data.deviceKey,
     });
-    return { ok: true as const, state: "pending" as const };
+    return { ok: true as const, state: sent.state === "approved" || sent.state === "active" ? "approved" as const : "pending" as const };
   });

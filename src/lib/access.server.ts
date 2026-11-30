@@ -456,13 +456,32 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
 
 export async function pendingJoins(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
-  return sql<{ phone: string; name: string; address: string; purpose: string; email: string; code: string; created_at: number }>`
-    select phone, name, address, purpose, email, code, created_at
+  const rich = await sql<{ phone: string; name: string; address: string; purpose: string; email: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+    select phone, name, address, purpose, email, code, created_at, approved_at, rejected_at
     from desk_codes
-    where coalesce(approved_at, 0) = 0 and coalesce(rejected_at, 0) = 0
     order by created_at desc
-    limit 80
-  `;
+    limit 200
+  `.catch(() => []);
+  const plain = rich.length
+    ? rich
+    : await sql<{ phone: string; name: string; purpose: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+      select phone, name, purpose, code, created_at, approved_at, rejected_at
+      from desk_codes
+      order by created_at desc
+      limit 200
+    `;
+  return plain
+    .filter((row) => !(Number(row.approved_at) > 0) && !(Number(row.rejected_at) > 0))
+    .slice(0, 80)
+    .map((row) => ({
+      phone: row.phone,
+      name: row.name || "",
+      address: "address" in row ? String(row.address || "") : "",
+      purpose: row.purpose,
+      email: "email" in row ? String(row.email || "") : "",
+      code: row.code || "",
+      created_at: Number(row.created_at) || Date.now(),
+    }));
 }
 
 export async function listDeskCodes() {
@@ -608,8 +627,6 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     `.catch(() => []);
     const desk = open[0];
     const sms = codeRow[0];
-    const started = Number(desk?.created_at ?? 0);
-    const pendingAge = started ? now - started : RESEND_MS;
     let deviceHash = "";
     if (data.deviceKey) {
       try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
@@ -622,40 +639,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       return { ok: true as const, state: "approved" as const, code, retryAt: now, expiresAt: now + CODE_MS };
     }
     const code = /^\d{6}$/.test(String(desk?.code ?? "")) && sms && !sms.used_at ? String(desk?.code) : /^\d{6}$/.test(data.code ?? "") ? String(data.code) : randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const remind = Boolean(desk && !desk.approved_at && !desk.rejected_at && pendingAge >= RESEND_MS && pendingAge < CODE_MS);
-    if (desk && !desk.approved_at && !desk.rejected_at && pendingAge < RESEND_MS) {
-      await sql`
-        update desk_codes set
-          name = ${given.slice(0, 80)},
-          address = ${String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 400)},
-          email = ${String(data.email ?? "").trim().toLowerCase().slice(0, 80)},
-          device_hash = case when ${deviceHash} <> '' then ${deviceHash} else device_hash end,
-          approved_at = null,
-          rejected_at = null
-        where phone = ${data.phone} and purpose = ${data.purpose}
-      `;
-      const kept = await sql<{ phone: string }>`
-        select phone from desk_codes
-        where phone = ${data.phone} and purpose = ${data.purpose}
-          and coalesce(approved_at, 0) = 0 and coalesce(rejected_at, 0) = 0
-        limit 1
-      `;
-      if (kept[0]) {
-        const holdName = given.slice(0, 80);
-        const holdAddress = String(data.address ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
-        const holdEmail = String(data.email ?? "").trim().toLowerCase().slice(0, 80);
-        await sql`
-          insert into join_queue (phone, purpose, name, address, email, code, created_at, decided_at)
-          values (${data.phone}, ${data.purpose}, ${holdName}, ${holdAddress}, ${holdEmail}, ${String(desk?.code ?? "")}, ${started || now}, null)
-          on conflict (phone, purpose) do update set
-            name = excluded.name,
-            address = excluded.address,
-            email = excluded.email,
-            decided_at = null
-        `;
-        return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
-      }
-    }
+    const remind = Boolean(desk && !(Number(desk.approved_at) > 0) && !(Number(desk.rejected_at) > 0));
     await sql`
       insert into sms_codes (phone, purpose, code_hash, expires_at, used_at, attempts, locked_until, sent_at)
       values (${data.phone}, ${data.purpose}, ${hashValue(code)}, ${now + CODE_MS}, null, 0, 0, ${now})
@@ -668,13 +652,13 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
         sent_at = excluded.sent_at
     `.catch(() => undefined);
     await saveDesk(sql, data, remind ? String(desk?.code ?? code) : code, now);
-    const stored = await sql<{ phone: string }>`
-      select phone from desk_codes
+    const stored = await sql<{ approved_at: number | null; rejected_at: number | null }>`
+      select approved_at, rejected_at from desk_codes
       where phone = ${data.phone} and purpose = ${data.purpose}
-        and coalesce(approved_at, 0) = 0 and coalesce(rejected_at, 0) = 0
       limit 1
     `;
-    if (!stored[0]) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
+    const visible = stored[0] && !(Number(stored[0].approved_at) > 0) && !(Number(stored[0].rejected_at) > 0);
+    if (!visible) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
     {
       const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
       const { alertPhones } = await import("@/lib/push-server");

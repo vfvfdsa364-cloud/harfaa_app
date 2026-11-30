@@ -369,8 +369,8 @@ export function CaptainRegister() {
         </span>
       </label>
       {editing ? null : waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
-      <button type="submit" disabled={sending || (waiting && !canResend && !captain)} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
-        {captain ? "حفظ التعديل" : waiting && !canResend ? "طلبك قيد الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
+      <button type="submit" disabled={sending} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
+        {captain ? "حفظ التعديل" : sending ? "جاري الإرسال…" : "سجّل ككابتن"}
       </button>
     </form>
   );

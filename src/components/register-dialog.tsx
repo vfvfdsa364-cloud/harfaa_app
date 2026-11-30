@@ -312,9 +312,9 @@ export function RegisterDialog() {
             <button
               type="submit"
               className="h-12 rounded-xl bg-[#123a66] font-semibold text-white disabled:opacity-70"
-              disabled={sending || (waiting && !canResend)}
+              disabled={sending}
             >
-              {waiting && !canResend ? "طلبك قيد الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
+              {sending ? "جاري الإرسال…" : "سجّل كزبون"}
             </button>
             {waiting && <p className="text-sm font-bold leading-6 text-[#123a66]">طلبك قيد الموافقة</p>}
           </form>
