@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { approveCaptainFile, banUser, dropCaptainFile, factoryReset, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, ownerSource, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { ownerSupport, replySupport } from "@/lib/support-mail";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -117,6 +118,10 @@ function OwnerPage() {
   const [mailBody, setMailBody] = useState("");
   const [mailRows, setMailRows] = useState([]);
   const [mailBusy, setMailBusy] = useState(false);
+  const [supportRows, setSupportRows] = useState([]);
+  const [replyPhone, setReplyPhone] = useState("");
+  const [replyBody, setReplyBody] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
   const [night, setNight] = useState(false);
   const [cardValue, setCardValue] = useState(5000);
   const [cardCount, setCardCount] = useState(5);
@@ -396,6 +401,7 @@ function OwnerPage() {
   useEffect(() => {
     if (tab !== "mail" || !brief) return;
     void ownerMail({ data: {} }).then(setMailRows).catch(() => setMailRows([]));
+    void ownerSupport({ data: {} }).then(setSupportRows).catch(() => setSupportRows([]));
   }, [tab, brief]);
   useEffect(() => {
     if (!seen) return;
@@ -744,7 +750,42 @@ function OwnerPage() {
       )}
       {tab === "mail" && (
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
-          <h2 className="text-sm font-bold">رسائل حرفة</h2>
+          <DeskCodes />
+          <h2 className="mt-4 text-sm font-bold">رسائل المستخدمين</h2>
+          <p className="mt-1 text-xs leading-6 text-stone">الوارد من الزبون أو الكابتن يظهر هنا. الرد يصل إليه تحت اتصل بنا وفي رسائل الإدارة. لا تُعرض رسالة حساب لغيره.</p>
+          <div className="mt-3 grid gap-2">
+            {supportRows.length === 0 ? <Empty>لا رسائل واردة بعد.</Empty> : supportRows.map((row) => (
+              <article key={row.id} className={row.direction === "in" ? "rounded-2xl bg-[#10233d] px-3 py-2 text-white" : "rounded-2xl bg-[#146c36] px-3 py-2 text-white"}>
+                <p className="text-sm font-bold">{row.direction === "in" ? "واردة" : "صادرة"} · {row.role === "captain" ? "كابتن" : "زبون"}</p>
+                <p className="mt-1 text-xs leading-5">{row.body}</p>
+                <p className="mt-1 text-[11px] text-white/70" dir="ltr">{row.phone} · {when(row.at)}</p>
+                {row.direction === "in" && (
+                  <button type="button" onClick={() => setReplyPhone(row.phone)} className="mt-2 h-9 rounded-xl bg-white px-3 text-xs font-bold text-[#10233d]">رد على هذا الرقم</button>
+                )}
+              </article>
+            ))}
+          </div>
+          <input value={replyPhone} onChange={(e) => setReplyPhone(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="رقم الرد 07xxxxxxxxx" dir="ltr" className="mt-3 h-11 w-full rounded-xl bg-white px-3 text-sm ring-1 ring-line" />
+          <textarea value={replyBody} onChange={(e) => setReplyBody(e.target.value)} placeholder="رد فريق حرفة" className="mt-2 min-h-20 w-full rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-line" />
+          <button
+            type="button"
+            disabled={replyBusy}
+            onClick={() => {
+              setReplyBusy(true);
+              void replySupport({ data: { phone: replyPhone, body: replyBody } })
+                .then(() => {
+                  flash("وصل الرد إلى المستخدم");
+                  setReplyBody("");
+                  return ownerSupport({ data: {} }).then(setSupportRows);
+                })
+                .catch((reason) => flash(reason instanceof Error ? reason.message : "ما انرسل الرد", true))
+                .finally(() => setReplyBusy(false));
+            }}
+            className="mt-2 h-11 w-full rounded-2xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-60"
+          >
+            {replyBusy ? "جاري الإرسال…" : "أرسل الرد"}
+          </button>
+          <h2 className="mt-6 text-sm font-bold">رسائل حرفة</h2>
           <p className="mt-1 text-xs leading-6 text-stone">تصل إشعاراً للمستخدم، ثم تُحفظ في رسائل الإدارة داخل الإعدادات.</p>
           <label className="mt-3 block text-xs font-bold">
             المستلم
