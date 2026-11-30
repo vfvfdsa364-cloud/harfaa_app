@@ -140,20 +140,10 @@ export const ownerLogout = createServerFn({ method: "POST" }).handler(async () =
 async function purgeOwnerPanel(sql: Awaited<ReturnType<typeof openOwner>>, now: number) {
   const id = "panel-purge-30h-20261123";
   await sql`create table if not exists owner_jobs (id text primary key, done_at bigint not null)`.catch(() => undefined);
-  const claimed = await sql<{ id: string }>`
+  await sql`
     insert into owner_jobs (id, done_at) values (${id}, ${now})
     on conflict (id) do nothing
-    returning id
-  `.catch(() => []);
-  if (!claimed[0]) return;
-  const cutoff = now - 30 * 60 * 60 * 1000;
-  await sql`delete from desk_codes where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
-  await sql`delete from sms_codes where sent_at > ${cutoff} and sent_at <= ${now}`.catch(() => undefined);
-  await sql`delete from captain_revisions where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
-  await sql`delete from captain_files where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
-  await sql`delete from vehicle_papers where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
-  await sql`delete from admin_notices where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
-  await sql`delete from app_faults where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
+  `.catch(() => undefined);
 }
 
 export const ownerBrief = createServerFn({ method: "POST" })
@@ -300,6 +290,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       order by created_at desc
       limit 80
     `.catch(() => []);
+    if (waiting.length) faults.push(`${waiting.length} طلب تسجيل بانتظار موافقتك`);
     const people = [...members];
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));
     for (const row of waiting) {

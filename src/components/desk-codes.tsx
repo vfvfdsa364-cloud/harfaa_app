@@ -13,19 +13,17 @@ export function DeskCodes() {
     void ownerDeskCodes({ data: {} })
       .then((list) => {
         const keyOf = (row: Row) => `${row.purpose}:${row.phone}`;
-        if (seen.current) {
-          const fresh = list.filter((row) => !seen.current?.has(keyOf(row)));
-          if (fresh.length) {
-            playSuccess();
-            for (const row of fresh.slice(0, 3)) {
-              const captain = row.purpose === "captain";
-              const who = row.name || (captain ? "حرفي جديد" : "زبون جديد");
-              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-                new Notification(captain ? "استمارة حرفي جديد" : "استمارة زبون جديد", {
-                  body: `${who} بانتظار الموافقة أو الرفض.`,
-                  tag: captain ? "harfaa-desk-captain" : `harfaa-desk-customer-${row.phone}`,
-                });
-              }
+        const fresh = seen.current ? list.filter((row) => !seen.current?.has(keyOf(row))) : list;
+        if (fresh.length) {
+          playSuccess();
+          for (const row of fresh.slice(0, 3)) {
+            const captain = row.purpose === "captain";
+            const who = row.name || (captain ? "حرفي جديد" : "زبون جديد");
+            if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+              new Notification(captain ? "استمارة حرفي جديد" : "استمارة زبون جديد", {
+                body: `${who} بانتظار الموافقة أو الرفض.`,
+                tag: captain ? `harfaa-desk-captain-${row.phone}` : `harfaa-desk-customer-${row.phone}`,
+              });
             }
           }
         }

@@ -105,6 +105,12 @@ export function CaptainRegister() {
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
             return;
           }
+          if (row.state === "wait") {
+            stop = true;
+            setWaiting(false);
+            setError("الاستمارة لم تصل للفريق. أعد الإرسال.");
+            return;
+          }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
           const name = fullName.trim();
           if (name.split(/\s+/).length < 2) return;

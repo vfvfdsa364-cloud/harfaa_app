@@ -161,6 +161,12 @@ export function RegisterDialog() {
             setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
             return;
           }
+          if (row.state === "wait") {
+            done = true;
+            setWaiting(false);
+            setError("الاستمارة لم تصل للفريق. أعد الإرسال.");
+            return;
+          }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
           done = true;
           setWaiting(false);
