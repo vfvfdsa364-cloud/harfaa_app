@@ -436,12 +436,17 @@ function deskOpen(approved: unknown, rejected: unknown) {
 
 export async function openDeskRows(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
-  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+  let rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
     select phone, purpose, name, code, created_at, approved_at, rejected_at
     from desk_codes
     order by created_at desc
     limit 80
-  `;
+  `.catch(() => sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+    select phone, purpose, name, code, created_at, null as approved_at, null as rejected_at
+    from desk_codes
+    order by created_at desc
+    limit 80
+  `);
   const detail = await sql<{ phone: string; purpose: string; email: string; address: string }>`
     select phone, purpose, email, address from desk_codes
   `.catch(() => []);
@@ -575,21 +580,20 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     if (data.purpose === "customer" && given.length < 2) throw new Error("اكتب الاسم أو الكنية.");
     const now = Date.now();
     await deskReady(sql);
-    const role = data.purpose === "captain" ? "captain" : "customer";
     const members = await sql<{ role: string; trashed_at: number | null }>`
       select role, trashed_at from members where phone = ${data.phone} limit 1
     `.catch(() => []);
     const member = members[0];
-    if (member && !member.trashed_at && (member.role === role || member.role === "owner")) {
-      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
-    }
     const open = await sql<{ created_at: number; approved_at: number | null; rejected_at: number | null; device_hash: string; code: string }>`
       select created_at, approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `.catch(() => []);
+    const desk = open[0];
+    if (member && !member.trashed_at && desk && Number(desk.approved_at) > 0 && !(Number(desk.rejected_at) > 0)) {
+      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
+    }
     const codeRow = await sql<{ expires_at: number; used_at: number | null }>`
       select expires_at, used_at from sms_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `.catch(() => []);
-    const desk = open[0];
     const sms = codeRow[0];
     let deviceHash = "";
     if (data.deviceKey) {

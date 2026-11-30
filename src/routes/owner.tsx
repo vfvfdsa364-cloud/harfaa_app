@@ -587,7 +587,6 @@ function OwnerPage() {
             </ol>
           </section>
           <RaidList rows={raids} />
-          <DeskCodes />
           <RoleDesk
             members={brief.members ?? []}
             onDone={(text, bad) => {
@@ -636,7 +635,6 @@ function OwnerPage() {
       )}
       {tab === "captains" && (
         <>
-          <DeskCodes />
           <RevisionQueue />
           <FileQueue
             files={files}
@@ -669,7 +667,6 @@ function OwnerPage() {
       )}
       {tab === "customers" && (
         <div className="grid gap-3">
-          <DeskCodes />
         <Table
           title="الزبائن"
           rows={customers}
@@ -998,6 +995,7 @@ function OwnerPage() {
               {note && <p className="text-sm">{note}</p>}
             </form>
           )}
+          {brief && <div className="mb-3"><DeskCodes /></div>}
           {panel}
         </div>
       </div>
