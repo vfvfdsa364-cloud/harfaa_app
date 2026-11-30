@@ -4,6 +4,18 @@
   "redirects": [
     {
       "source": "/",
+      "has": [{ "type": "host", "value": "owner.harfaa.com" }],
+      "destination": "/owner",
+      "statusCode": 302
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "owner.herfa.com" }],
+      "destination": "/owner",
+      "statusCode": 302
+    },
+    {
+      "source": "/",
       "has": [{ "type": "host", "value": "captain.harfaa.com" }],
       "destination": "/captain?edition=captain",
       "statusCode": 302
