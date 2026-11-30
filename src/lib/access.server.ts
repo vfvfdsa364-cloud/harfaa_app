@@ -469,7 +469,7 @@ export async function pendingJoins(sql: Awaited<ReturnType<typeof db>>) {
       from desk_codes
       order by created_at desc
       limit 200
-    `;
+    `.catch(() => []);
   return plain
     .filter((row) => !(Number(row.approved_at) > 0) && !(Number(row.rejected_at) > 0))
     .slice(0, 80)
@@ -659,21 +659,27 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     `;
     const visible = stored[0] && !(Number(stored[0].approved_at) > 0) && !(Number(stored[0].rejected_at) > 0);
     if (!visible) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
-    {
-      const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
-      const { alertPhones } = await import("@/lib/push-server");
-      const who = given || "بدون اسم";
-      const captain = data.purpose === "captain";
-      await alertPhones([ADMIN_PHONE], {
+    const who = given || "بدون اسم";
+    const captain = data.purpose === "captain";
+    await sql`
+      create table if not exists app_faults (
+        id text primary key,
+        message text not null,
+        path text not null default '',
+        created_at bigint not null
+      )
+    `.catch(() => undefined);
+    await sql`
+      insert into app_faults (id, message, path, created_at)
+      values (${`join-${data.purpose}-${data.phone}-${now}`.slice(0, 80)}, ${captain ? `${who} أرسل استمارة كابتن. وافق أو ارفض.` : `${who} أرسل استمارة زبون. وافق أو ارفض.`}, ${"/owner"}, ${now})
+    `.catch(() => undefined);
+    void import("@/lib/push-server")
+      .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
         title: remind ? "تذكير موافقة" : "طلب تسجيل جديد",
-        body: remind
-          ? `${who} أعاد الإرسال. الجولة ساعة جديدة، والرمز نفسه.`
-          : captain
-            ? `${who} أرسل استمارة انضمام. افتح اللوحة ووافق أو ارفض.`
-            : `${who} أرسل استمارة زبون. افتح اللوحة ووافق أو ارفض.`,
+        body: captain ? `${who} أرسل استمارة انضمام. افتح اللوحة ووافق أو ارفض.` : `${who} أرسل استمارة زبون. افتح اللوحة ووافق أو ارفض.`,
         url: "/owner",
-      }).catch(() => undefined);
-    }
+      })))
+      .catch(() => undefined);
     return { ok: true as const, state: remind ? "remind" as const : "round" as const, retryAt: now + RESEND_MS, expiresAt: now + CODE_MS };
 }
 

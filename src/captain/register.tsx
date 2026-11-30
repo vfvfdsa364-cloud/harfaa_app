@@ -245,7 +245,12 @@ export function CaptainRegister() {
         }
         const cityName = city?.name ?? "";
         const dossier = `${trade?.name ?? tradeId} · العمر ${Math.round(yearsOld)} · خبرة ${Math.round(experience)} سنة · ${fitness} · ${address.trim()} · ${cityName}`;
-        const sent = await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } });
+        const sent = await Promise.race([
+          requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } }),
+          new Promise<never>((_, reject) => {
+            window.setTimeout(() => reject(new Error("تأخر الإرسال. الاستمارة قد تكون وصلت. حدّث لوحة الفريق، أو اضغط سجّل ككابتن مرة أخرى.")), 12000);
+          }),
+        ]);
         if (sent.state === "active") {
           setWaiting(false);
           openCaptain(clean, name);
