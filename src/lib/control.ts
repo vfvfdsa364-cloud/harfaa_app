@@ -77,8 +77,10 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from live_jobs`);
       await gone(sql`delete from asiapay_payments`);
       await gone(sql`delete from desk_codes where purpose = 'customer'`);
-      await gone(sql`delete from members where coalesce(role, 'customer') <> 'captain'`);
-      await sql`update app_control set customer_wipe = ${now} where id = 1`;
+      await gone(sql`delete from signed_devices where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
+      await gone(sql`delete from support_mail where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
+      await sql`delete from members where coalesce(role, 'customer') <> 'captain'`;
+      await sql`insert into app_control (id, customer_wipe) values (1, ${now}) on conflict (id) do update set customer_wipe = ${now}`;
       await stampRenew(sql, phones, false);
     }
     if (data.scope === "captain") {
@@ -99,8 +101,10 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from captain_rejections`);
       await gone(sql`delete from captain_wallet`);
       await gone(sql`delete from desk_codes where purpose = 'captain'`);
-      await gone(sql`delete from members where role = 'captain'`);
-      await sql`update app_control set captain_wipe = ${now} where id = 1`;
+      await gone(sql`delete from signed_devices where phone in (select phone from members where role = 'captain')`);
+      await gone(sql`delete from support_mail where phone in (select phone from members where role = 'captain')`);
+      await sql`delete from members where role = 'captain'`;
+      await sql`insert into app_control (id, captain_wipe) values (1, ${now}) on conflict (id) do update set captain_wipe = ${now}`;
       await stampRenew(sql, phones, false);
     }
     if (data.scope === "panel") {
@@ -112,7 +116,6 @@ export const factoryReset = createServerFn({ method: "POST" })
       await gone(sql`delete from owner_login_guard`);
       await gone(sql`delete from sms_codes`);
       await gone(sql`delete from owner_jobs`);
-      await gone(sql`delete from desk_codes`);
     }
     return { ok: true as const, scope: data.scope, at: now };
   });

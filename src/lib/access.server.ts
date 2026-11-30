@@ -599,7 +599,10 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
           rejected_at = null
         where phone = ${data.phone} and purpose = ${data.purpose}
       `;
-      return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
+      const kept = await sql<{ phone: string }>`
+        select phone from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} and approved_at is null and rejected_at is null limit 1
+      `;
+      if (kept[0]) return { ok: true as const, state: "hold" as const, retryAt: started + RESEND_MS, expiresAt: started + CODE_MS };
     }
     await sql`
       insert into sms_codes (phone, purpose, code_hash, expires_at, used_at, attempts, locked_until, sent_at)
