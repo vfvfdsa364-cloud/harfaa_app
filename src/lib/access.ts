@@ -15,7 +15,7 @@ function validKey(value: unknown) {
 
 export const requestAccessCode = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const row = (input ?? {}) as { phone?: string; purpose?: string; name?: string; deviceKey?: string; code?: string; email?: string; address?: string };
+    const row = (input ?? {}) as { phone?: string; purpose?: string; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
     const deviceKey = String(row.deviceKey ?? "");
@@ -24,7 +24,7 @@ export const requestAccessCode = createServerFn({ method: "POST" })
     const email = String(row.email ?? "").trim().toLowerCase().slice(0, 80);
     const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("البريد غير صحيح، أو اتركه فارغاً.");
-    return { phone: cleanPhone(row.phone), purpose, name, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "", code, email, address } as const;
+    return { phone: cleanPhone(row.phone), purpose, name, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "", code, email, address, revise: row.revise === true } as const;
   })
   .handler(async ({ data }) => {
     const { sendAccessCode } = await import("@/lib/access.server");

@@ -595,7 +595,7 @@ export async function dropDeskCode(data: { phone: string; purpose: "customer" | 
   return { ok: true as const };
 }
 
-export async function sendAccessCode(data: { phone: string; purpose: "customer" | "captain"; name?: string; deviceKey?: string; code?: string; email?: string; address?: string }) {
+export async function sendAccessCode(data: { phone: string; purpose: "customer" | "captain"; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean }) {
     const sql = await db();
     const given = String(data.name ?? "").replace(/\s+/g, " ").trim();
     if (given.length < 2) throw new Error(data.purpose === "captain" ? "اكتب اسم الكابتن." : "اكتب الاسم أو الكنية.");
@@ -609,7 +609,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       select created_at, approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `.catch(() => []);
     const desk = open[0];
-    if (member && !member.trashed_at && desk && Number(desk.approved_at) > 0 && !(Number(desk.rejected_at) > 0)) {
+    if (!data.revise && member && !member.trashed_at && desk && Number(desk.approved_at) > 0 && !(Number(desk.rejected_at) > 0)) {
       return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
     }
     const codeRow = await sql<{ expires_at: number; used_at: number | null }>`
@@ -620,14 +620,14 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     if (data.deviceKey) {
       try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
     }
-    if (desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
+    if (!data.revise && desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
       if (deviceHash && desk.device_hash !== deviceHash) {
         await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose}`;
       }
       return { ok: true as const, state: "approved" as const, retryAt: now, expiresAt: Number(sms.expires_at) };
     }
     const code = /^\d{6}$/.test(String(desk?.code ?? "")) && sms && !sms.used_at ? String(desk?.code) : /^\d{6}$/.test(data.code ?? "") ? String(data.code) : randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const remind = Boolean(desk && deskOpen(desk.approved_at, desk.rejected_at));
+    const remind = !data.revise && Boolean(desk && deskOpen(desk.approved_at, desk.rejected_at));
     await sql`
       insert into sms_codes (phone, purpose, code_hash, expires_at, used_at, attempts, locked_until, sent_at)
       values (${data.phone}, ${data.purpose}, ${hashValue(code)}, ${now + CODE_MS}, null, 0, 0, ${now})

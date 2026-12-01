@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CITIES, TRADES, cityById, tradeById } from "@/data/catalog";
 import { yearsLabel } from "@/lib/format";
 import { TermsNote } from "@/components/register-dialog";
-import { confirmAccess, deskByDevice, deskStatus, requestAccessCode, resumeAccess } from "@/lib/access";
+import { confirmAccess, deskByDevice, deskStatus, requestAccessCode } from "@/lib/access";
 import { deviceKey, rememberCaptainKey } from "@/lib/device-key";
 import { toIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
@@ -176,10 +176,41 @@ export function CaptainRegister() {
       return;
     }
     const first = !captain;
+    const cityName = city?.name ?? "";
+    const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness, address.trim(), cityName].filter(Boolean).join(" · ");
     if (!first) {
-      void resumeAccess({ data: { phone: clean, deviceKey: deviceKey("captain") } }).catch(() => undefined);
+      setError("");
+      setSaved(false);
+      setSending(true);
+      try {
+        await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain"), revise: true } });
+        setCaptain({
+          name,
+          phone: clean,
+          tradeId,
+          cityId,
+          area: address.trim(),
+          price: captain?.price ?? 25000,
+          years: Number.isFinite(experience) ? Math.min(40, Math.round(experience)) : 0,
+          bio: captain?.bio ?? "",
+          available: captain?.available ?? true,
+          offer: captain?.offer ?? 0,
+          rating: captain?.rating ?? 0,
+          ratingCount: captain?.ratingCount ?? 0,
+          age: Number.isFinite(yearsOld) ? Math.round(yearsOld) : 0,
+          fitness,
+          photo,
+          revision: (captain?.revision ?? 0) + 1,
+        });
+        setSaved(true);
+      } catch (reason) {
+        setSaved(false);
+        setError(reason instanceof Error ? reason.message : "تعذر إرسال التعديل.");
+      } finally {
+        setSending(false);
+      }
+      return;
     }
-    if (first) {
       setError("");
       setSaved(false);
       setSending(true);
@@ -194,8 +225,6 @@ export function CaptainRegister() {
         } catch {
           /* الرقم العراقي يكفي لفتح مسار المصادقة */
         }
-        const cityName = city?.name ?? "";
-        const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness, address.trim(), cityName].filter(Boolean).join(" · ");
         const sent = await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } });
         if (sent.state === "active") {
           setWaiting(false);
@@ -218,28 +247,6 @@ export function CaptainRegister() {
         setSending(false);
       }
       return;
-    }
-    setCaptain({
-      name,
-      phone: clean,
-      tradeId,
-      cityId,
-      area: address.trim(),
-      price: captain?.price ?? 25000,
-      years: Math.min(40, Math.round(experience)),
-      bio: captain?.bio ?? "",
-      available: captain?.available ?? true,
-      offer: captain?.offer ?? 0,
-      rating: captain?.rating ?? 0,
-      ratingCount: captain?.ratingCount ?? 0,
-      age: Math.round(yearsOld),
-      fitness,
-      photo,
-      revision: (captain?.revision ?? 0) + 1,
-    });
-    setError("");
-    setSaved(true);
-    if (first) setWelcome(true);
   }
 
   return (
@@ -252,7 +259,7 @@ export function CaptainRegister() {
       )}
       {saved && city && trade && (
         <p className="text-sm text-palm">
-          تم الحفظ: {nameOf(fullName)} · {trade.name} · {yearsLabel(Math.min(40, Math.round(Number(years) || 1)))} · {address.trim()}، {city.name}
+          {captain ? "أُرسل التعديل إلى لوحة فريق حرفة. يمكن الموافقة عليه كإعادة إرسال." : `تم الحفظ: ${nameOf(fullName)} · ${trade.name} · ${yearsLabel(Math.min(40, Math.round(Number(years) || 1)))} · ${address.trim()}، ${city.name}`}
         </p>
       )}
       <label className="grid gap-1.5 text-sm font-medium">
