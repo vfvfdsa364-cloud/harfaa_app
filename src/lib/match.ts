@@ -8,6 +8,12 @@ export const MATCH_OFFER_MS = 30_000;
 export const MATCH_OPEN_MS = 15 * 60 * 1000;
 export const CAPTAIN_SLOTS = 4;
 export const MATCH_SWAP_KM = 1;
+
+/** نفس المحافظة توصل الطلب حتى لو تجاوز 30 كم، مثل اليوسفية داخل بغداد. بلا موقع لا تُخترع مسافة. */
+export function captainReachable(km: number | null, sameCity: boolean, limitKm: number) {
+  if (km != null && km <= limitKm) return true;
+  return sameCity;
+}
 export const MATCH_BLOCK_MS = 60 * 60 * 1000;
 export const MATCH_FRESH_MS = 3 * 60 * 1000;
 

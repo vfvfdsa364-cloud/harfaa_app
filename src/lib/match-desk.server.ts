@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { TRADES, tradeById, tradeOf } from "@/data/catalog";
+import { TRADES, sameTrade, tradeById } from "@/data/catalog";
 import type { Sql } from "@/lib/db";
-import { kmBetween, kmBox, validPoint } from "@/lib/geo";
+import { kmBetween, validPoint } from "@/lib/geo";
 import type { LiveJob } from "@/lib/live-jobs";
-import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, QUICK_KM, nextRejection } from "@/lib/match";
+import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, QUICK_KM, captainReachable, nextRejection } from "@/lib/match";
 import type { CaptainMatchView, CustomerMatchView, MatchCaptainCard, MatchOfferCard } from "@/lib/match-types";
 import { consumeRate, type RateBucket } from "@/lib/security";
 
@@ -201,32 +201,23 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     return [];
   }
   const limit = job.pinned ? MATCH_KM : QUICK_KM;
-  const box = kmBox(place, limit);
   const now = Date.now();
   const banned = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
   const blocked = new Set(banned.map((row) => row.phone.replace(/\s/g, "")));
   const skip = new Set(skipped);
-  const known = tradeOf(job.tradeId);
-  const tradeId = known?.id ?? job.tradeId;
-  const tradeName = known?.name ?? "";
-  const rows = await sql<Settings>`
+  const rows = await sql<Settings & { city_id: string; settings_craft: string }>`
     select m.phone as captain_id,
-           coalesce(cs.radar_enabled, true) as radar_enabled,
+           coalesce(cs.radar_enabled, false) as radar_enabled,
            coalesce(cs.smart_alerts_enabled, true) as smart_alerts_enabled,
            cs.last_lat, cs.last_lng, cs.last_seen_at,
-           m.trade_id as craft_id,
+           coalesce(nullif(m.trade_id, ''), cs.craft_id, '') as craft_id,
+           coalesce(cs.craft_id, '') as settings_craft,
+           coalesce(m.city_id, '') as city_id,
            coalesce(cs.is_visible, true) as is_visible
     from members m
     left join captain_settings cs on cs.captain_id = m.phone
     where m.role = 'captain' and m.trashed_at is null
-      and cs.last_lat between ${box.minLat} and ${box.maxLat}
-      and cs.last_lng between ${box.minLng} and ${box.maxLng}
-      and coalesce(cs.radar_enabled, true) = true
-      and (
-        m.trade_id = ${tradeId}
-        or (${tradeName} <> '' and m.trade_id = ${tradeName})
-        or ((m.trade_id is null or m.trade_id = '') and (cs.craft_id = ${tradeId} or (${tradeName} <> '' and cs.craft_id = ${tradeName})))
-      )
+      and coalesce(cs.radar_enabled, false) = true
   `;
   const blocks = await sql<{ captain_id: string; blocked_until: number | null }>`select captain_id, blocked_until from captain_rejections`.catch(() => []);
   const blockedUntil = new Map(blocks.map((row) => [row.captain_id, Number(row.blocked_until ?? 0)]));
@@ -249,20 +240,25 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
       dropped.push({ captainId: row.captain_id, reason: "موقوف عن الاستلام" });
       continue;
     }
-    const spot = validPoint(row.last_lat, row.last_lng);
-    const km = spot ? kmBetween(place, spot) : 0;
-    if (job.pinned) {
-      if (!spot || km > MATCH_KM) {
-        dropped.push({ captainId: row.captain_id, reason: "خارج موقع التنفيذ" });
-        continue;
-      }
-    } else if (!spot || km > QUICK_KM) {
-      dropped.push({ captainId: row.captain_id, reason: "خارج نطاق ٣٠ كم" });
+    const craft = row.craft_id || row.settings_craft;
+    if (!sameTrade(craft, job.tradeId) && !(row.settings_craft && sameTrade(row.settings_craft, job.tradeId))) {
+      dropped.push({ captainId: row.captain_id, reason: "اختصاص مختلف" });
       continue;
     }
-    ready.push({ ...row, km, rating: 0, pending: 0 });
+    const spot = validPoint(row.last_lat, row.last_lng);
+    const km = spot ? kmBetween(place, spot) : null;
+    const sameCity = Boolean(job.cityId) && row.city_id === job.cityId;
+    if (!captainReachable(km, sameCity, limit)) {
+      dropped.push({ captainId: row.captain_id, reason: spot ? "خارج نطاق الطلب" : "لا موقع ولا نفس المحافظة" });
+      continue;
+    }
+    ready.push({ ...row, km: km ?? 0, rating: 0, pending: 0 });
   }
-  ready.sort((a, b) => a.km - b.km);
+  ready.sort((a, b) => {
+    const left = validPoint(a.last_lat, a.last_lng) ? a.km : 1_000_000;
+    const right = validPoint(b.last_lat, b.last_lng) ? b.km : 1_000_000;
+    return left - right;
+  });
   if (ready.length === 0) {
     traceMatch(job.id, {
       result: "none",
