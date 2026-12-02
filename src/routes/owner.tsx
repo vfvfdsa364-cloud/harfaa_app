@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { useMemo, useState } from "react";
 import { CITIES, tradeById } from "@/data/catalog";

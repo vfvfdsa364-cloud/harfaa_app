@@ -29,7 +29,7 @@ function useMatchPulse(pull: () => void, orderId?: string) {
   const pullRef = useRef(pull);
   pullRef.current = pull;
   useEffect(() => {
-    let poll = window.setInterval(() => pullRef.current(), 1000);
+    const poll = window.setInterval(() => pullRef.current(), 1000);
     const stop = watchMatch({
       orderId,
       onPing: () => pullRef.current(),

@@ -458,7 +458,7 @@ function deskOpen(approved: unknown, rejected: unknown) {
 
 export async function openDeskRows(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
-  let rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
+  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
     select phone, purpose, name, code, created_at, approved_at, rejected_at
     from desk_codes
     order by created_at desc
