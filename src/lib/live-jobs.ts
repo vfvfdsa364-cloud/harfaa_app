@@ -320,6 +320,12 @@ export const pushLiveJob = createServerFn({ method: "POST" })
         where live_jobs.status <> 'cancelled' or excluded.status = 'cancelled'
       `;
     });
+    const captain = String(row.makerId ?? "").replace(/\s/g, "");
+    if (captain) {
+      const { markBusy, markFree } = await import("@/lib/captain-duty.server");
+      if (row.status === "done" || row.status === "cancelled" || row.status === "declined") await markFree(sql, captain, row.id);
+      else if (row.status === "accepted" || row.status === "matched") await markBusy(sql, captain, row.id);
+    }
     const fresh = row.status === "new" && (!prev || prev.status !== "new");
     const changed = !prev || prev.status !== row.status || prev.stage !== row.stage || prev.quote !== row.quote;
     if (fresh || changed) {

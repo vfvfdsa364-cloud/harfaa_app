@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         setContentView(web)
+        web.addJavascriptInterface(HarfaaAlert(this), "HarfaaAlert")
         explainThenAsk()
         web.loadUrl(startUrl(intent?.data))
     }

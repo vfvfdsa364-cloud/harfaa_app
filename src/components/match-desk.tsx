@@ -37,9 +37,15 @@ function useMatchPulse(pull: () => void, orderId?: string) {
       onDown: () => pullRef.current(),
     });
     pullRef.current();
+    const onPush = (event: MessageEvent) => {
+      const kind = event.data?.type;
+      if (kind === "harfaa-pull" || kind === "harfaa-open") pullRef.current();
+    };
+    navigator.serviceWorker?.addEventListener("message", onPush);
     return () => {
       stop();
       window.clearInterval(poll);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
     };
   }, [orderId]);
 }
@@ -215,8 +221,11 @@ export function CaptainMatch() {
   }, [view?.radarEnabled, here?.lat, here?.lng]);
 
   useEffect(() => {
-    if (view?.phase === "offer") playMatchSound("found");
-  }, [view?.phase, view?.offers?.[0]?.id]);
+    if (view?.phase !== "offer" || !view.offer) return;
+    playMatchSound("found");
+    const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
+    bridge?.incoming?.("طلب حرفة", `${view.offer.tradeName}${view.offer.area ? ` · ${view.offer.area}` : ""}`.slice(0, 140));
+  }, [view?.phase, view?.offer?.id, view?.offer?.tradeName, view?.offer?.area]);
 
   if (error && !view) return <MatchError text={error} onRetry={pull} />;
   if (!view || view.phase === "off") {

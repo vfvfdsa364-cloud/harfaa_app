@@ -74,6 +74,8 @@ async function tables(sql: Sql) {
     )
   `;
   await sql`create index if not exists captain_settings_geo on captain_settings (last_lat, last_lng)`;
+  const { ensureDuty } = await import("@/lib/captain-duty.server");
+  await ensureDuty(sql);
   await sql`
     create table if not exists match_offers (
       id text primary key,
@@ -200,6 +202,8 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     traceMatch(job.id, { result: "none", customer: job.phone, tradeId: job.tradeId, reason: "لا موقع للطلب" });
     return [];
   }
+  const { releaseFinished } = await import("@/lib/captain-duty.server");
+  await releaseFinished(sql);
   const limit = job.pinned ? MATCH_KM : RADAR_KM;
   const now = Date.now();
   const banned = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
@@ -218,6 +222,19 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     left join captain_settings cs on cs.captain_id = m.phone
     where m.role = 'captain' and m.trashed_at is null
       and coalesce(cs.radar_enabled, false) = true
+      and coalesce(cs.availability, 'AVAILABLE') = 'AVAILABLE'
+      and coalesce(cs.active_order_id, '') = ''
+      and not exists (
+        select 1 from user_bans b where replace(b.phone, ' ', '') = replace(m.phone, ' ', '')
+      )
+      and not exists (
+        select 1 from desk_codes d
+        where d.phone = m.phone and d.purpose = 'captain'
+          and (
+            coalesce(d.approved_at, 0) <= 0
+            or (coalesce(d.rejected_at, 0) > 0 and coalesce(d.approved_at, 0) < coalesce(d.rejected_at, 0))
+          )
+      )
   `;
   const blocks = await sql<{ captain_id: string; blocked_until: number | null }>`select captain_id, blocked_until from captain_rejections`.catch(() => []);
   const blockedUntil = new Map(blocks.map((row) => [row.captain_id, Number(row.blocked_until ?? 0)]));
@@ -488,6 +505,8 @@ export async function setRadar(data: { radarEnabled: boolean; smartAlertsEnabled
     const who = await actor(data.deviceKey);
     if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
     if (who.role !== "owner" && await accountHold(sql, who.phone, "captain")) throw new Error("حسابك قيد المراجعة");
+    const { assertCaptainApproved } = await import("@/lib/captain-duty.server");
+    if (who.role !== "owner") await assertCaptainApproved(sql, who.phone);
     await tables(sql);
     const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
     const visible = data.radarEnabled && data.smartAlertsEnabled;
@@ -625,6 +644,8 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     return captainWatch(data.deviceKey);
   }
   const released: string[] = [];
+  const { assertCaptainApproved } = await import("@/lib/captain-duty.server");
+  if (who.role !== "owner") await assertCaptainApproved(sql, who.phone);
   await withTransaction(async (tx) => {
     await tables(tx);
     const owned = await tx<OfferRow>`
@@ -655,6 +676,13 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
       returning id
     `;
     if (!won[0]) throw new Error("قُبل الطلب من كابتن آخر أو انتهت مهلته.");
+    const duty = await tx<{ availability: string | null; active_order_id: string | null }>`
+      select availability, active_order_id from captain_settings where captain_id = ${who.phone} limit 1 for update
+    `;
+    const held = String(duty[0]?.active_order_id ?? "");
+    if (duty[0]?.availability === "BUSY" && held && held !== offer.order_id) throw new Error("أنت مرتبط بطلب آخر.");
+    const { markBusy } = await import("@/lib/captain-duty.server");
+    await markBusy(tx, who.phone, offer.order_id);
     const taken = await tx`
       update match_offers set status = 'accepted'
       where id = ${offer.id} and captain_id = ${who.phone} and status = 'pending'
@@ -724,6 +752,8 @@ export async function customerRespond(data: { orderId: string; accept: boolean; 
       const cleared = { ...job, status: "new" as const, makerId: null, makerName: null };
       await saveState(tx, { orderId: job.id, status: "searching", captainId: "", skipped, missed: false });
       await writeJob(tx, cleared);
+      const { markFree } = await import("@/lib/captain-duty.server");
+      await markFree(tx, state.captain_id, job.id);
       await offerNext(tx, cleared, skipped);
       return;
     }

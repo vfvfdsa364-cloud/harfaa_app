@@ -62,7 +62,7 @@ self.addEventListener("push", (event) => {
         renotify: true,
         requireInteraction: true,
         silent: false,
-        vibrate: [200, 80, 200, 80, 280],
+        vibrate: [280, 120, 280, 120, 280, 120, 420],
         data: { url: sameOriginPath(data.url) },
       })
       .then(() =>
