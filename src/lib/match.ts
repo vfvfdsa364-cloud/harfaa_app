@@ -9,10 +9,21 @@ export const MATCH_OPEN_MS = 15 * 60 * 1000;
 export const CAPTAIN_SLOTS = 4;
 export const MATCH_SWAP_KM = 1;
 
-/** نفس المحافظة توصل الطلب حتى لو تجاوز 30 كم، مثل اليوسفية داخل بغداد. بلا موقع لا تُخترع مسافة. */
+/** نفس المحافظة توصل الطلب حتى لو تجاوز حلقة الرادار. بلا موقع لا تُخترع مسافة. */
 export function captainReachable(km: number | null, sameCity: boolean, limitKm: number) {
   if (km != null && km <= limitKm) return true;
   return sameCity;
+}
+
+/** أقرب حلقة فيها كابتن: ٥ ثم ١٥ ثم ٣٠ ثم ٥٠ كم. الطلب يذهب لهذه الحلقة فوراً. km السالب يعني الموقع غير معروف. */
+export function nearestRadar<T extends { km: number }>(rows: T[], radarKm = RADAR_KM): T[] {
+  const known = rows.filter((row) => row.km >= 0).slice().sort((a, b) => a.km - b.km);
+  for (const ring of [5, 15, 30, radarKm]) {
+    const hit = known.filter((row) => row.km <= ring);
+    if (hit.length) return hit;
+  }
+  if (known.length) return [known[0]];
+  return rows.filter((row) => row.km < 0).slice(0, 1);
 }
 export const MATCH_BLOCK_MS = 60 * 60 * 1000;
 export const MATCH_FRESH_MS = 3 * 60 * 1000;

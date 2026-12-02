@@ -29,7 +29,7 @@ function useMatchPulse(pull: () => void, orderId?: string) {
   const pullRef = useRef(pull);
   pullRef.current = pull;
   useEffect(() => {
-    let poll = window.setInterval(() => pullRef.current(), 2000);
+    let poll = window.setInterval(() => pullRef.current(), 1000);
     const stop = watchMatch({
       orderId,
       onPing: () => pullRef.current(),
@@ -210,7 +210,7 @@ export function CaptainMatch() {
       void heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } }).catch((reason) => setError(blame(reason, "/captain")));
     };
     send();
-    const timer = window.setInterval(send, 4000);
+    const timer = window.setInterval(send, 2500);
     return () => window.clearInterval(timer);
   }, [view?.radarEnabled, here?.lat, here?.lng]);
 

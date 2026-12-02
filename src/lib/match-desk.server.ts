@@ -3,7 +3,7 @@ import { TRADES, sameTrade, tradeById } from "@/data/catalog";
 import type { Sql } from "@/lib/db";
 import { kmBetween, validPoint } from "@/lib/geo";
 import type { LiveJob } from "@/lib/live-jobs";
-import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, QUICK_KM, captainReachable, nextRejection } from "@/lib/match";
+import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, RADAR_KM, captainReachable, nearestRadar, nextRejection } from "@/lib/match";
 import type { CaptainMatchView, CustomerMatchView, MatchCaptainCard, MatchOfferCard } from "@/lib/match-types";
 import { consumeRate, type RateBucket } from "@/lib/security";
 
@@ -200,7 +200,7 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     traceMatch(job.id, { result: "none", customer: job.phone, tradeId: job.tradeId, reason: "لا موقع للطلب" });
     return [];
   }
-  const limit = job.pinned ? MATCH_KM : QUICK_KM;
+  const limit = job.pinned ? MATCH_KM : RADAR_KM;
   const now = Date.now();
   const banned = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
   const blocked = new Set(banned.map((row) => row.phone.replace(/\s/g, "")));
@@ -252,13 +252,9 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
       dropped.push({ captainId: row.captain_id, reason: spot ? "خارج نطاق الطلب" : "لا موقع ولا نفس المحافظة" });
       continue;
     }
-    ready.push({ ...row, km: km ?? 0, rating: 0, pending: 0 });
+    ready.push({ ...row, km: km ?? -1, rating: 0, pending: 0 });
   }
-  ready.sort((a, b) => {
-    const left = validPoint(a.last_lat, a.last_lng) ? a.km : 1_000_000;
-    const right = validPoint(b.last_lat, b.last_lng) ? b.km : 1_000_000;
-    return left - right;
-  });
+  ready.sort((a, b) => (a.km < 0 ? 1_000_000 : a.km) - (b.km < 0 ? 1_000_000 : b.km));
   if (ready.length === 0) {
     traceMatch(job.id, {
       result: "none",
@@ -395,8 +391,9 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
   );
   const list = await candidates(sql, job, skipped);
   const open = clock.mode === "open";
+  const wave = open ? list : nearestRadar(list);
   let made = 0;
-  for (const row of list) {
+  for (const row of wave) {
     if (seen.has(row.captain_id)) continue;
     const now = Date.now();
     const id = `o${now.toString(36)}${randomBytes(3).toString("hex")}`;
@@ -418,7 +415,7 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
       meters: Math.round(row.km * 1000),
       offerId: id,
     });
-    await noteOffer(sql, job, row.captain_id, open);
+    void noteOffer(sql, job, row.captain_id, open).catch(() => undefined);
   }
   await saveState(sql, { orderId: job.id, status: made || already.some((row) => row.status === "pending") ? "offered" : "searching", skipped, missed: false });
   if (job.status === "searching" || job.status === "offered" || job.status === "matched") await writeJob(sql, { ...job, status: "new" });
