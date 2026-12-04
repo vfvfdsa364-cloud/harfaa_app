@@ -86,7 +86,8 @@ async function walletRow(sql: Sql, phone: string) {
 async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: number }) {
   const phone = job.phone.replace(/\s/g, "");
   const quote = Math.max(0, Math.round(job.quote));
-  const fee = cashCommission(quote);
+  const priced = Math.min(quote, 250_000);
+  const fee = cashCommission(priced);
   if (!/^07\d{9}$/.test(phone) || fee <= 0) return null;
   const { ZAIN_CASH_NUMBER } = await import("@/lib/owner-phone.server");
   if (phone === ZAIN_CASH_NUMBER) {
@@ -97,16 +98,17 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;
   if (held[0]) return null;
   const wallet = await walletRow(sql, phone);
-  if (wallet.balance < fee) throw new Error("رصيد الكابتن لا يكفي لعمولة التطبيق.");
+  const hold = Math.min(fee, Math.max(0, Math.floor(wallet.balance)));
+  if (hold <= 0) return wallet;
   const now = Date.now();
   await sql`
     update captain_wallet
-    set balance = balance - ${fee}, pending = pending + ${fee}, updated_at = ${now}
+    set balance = balance - ${hold}, pending = pending + ${hold}, updated_at = ${now}
     where phone = ${phone}
   `;
   await sql`
     insert into wallet_holds (job_id, phone, amount, commission, status, created_at)
-    values (${job.id}, ${phone}, ${fee}, ${fee}, ${"held"}, ${now})
+    values (${job.id}, ${phone}, ${hold}, ${hold}, ${"held"}, ${now})
   `;
   return walletRow(sql, phone);
 }

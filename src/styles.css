@@ -2,9 +2,9 @@
 
 @theme {
   --font-sans: "Segoe UI", Tahoma, "Noto Naskh Arabic", "Geeza Pro", "Arial", sans-serif;
-  --color-sand: #1a4f86;
-  --color-paper: #fffcf8;
-  --color-ink: #1c1712;
+  --color-sand: #128a3e;
+  --color-paper: #ffffff;
+  --color-ink: #146c36;
   --color-stone: #d5e4f2;
   --color-line: #8eb4d4;
   --color-copper: #a33b12;
@@ -66,8 +66,8 @@
     min-height: 100dvh;
   }
   body {
-    background: var(--color-sand);
-    color: #f4f8fc;
+    background: #ffffff;
+    color: #146c36;
     font-family: var(--font-sans);
     line-height: 1.55;
     text-rendering: optimizeLegibility;
@@ -201,19 +201,19 @@ html:not([data-theme="dark"]) .bg-paper {
 }
 
 html[data-theme="dark"] {
-  color-scheme: dark;
-  --color-sand: #0c2744;
-  --color-paper: #123352;
-  --color-ink: #f4f8fc;
-  --color-stone: #c5d7ea;
-  --color-line: #2d5f8a;
-  --color-copper: #e07a45;
-  --color-copper-deep: #f3b08a;
-  --color-copper-soft: #3a261c;
-  --color-palm: #8dccb0;
-  --color-palm-soft: #173027;
-  --color-gold-deep: #e6c15a;
-  --color-gold-soft: #3a3014;
+  color-scheme: light;
+  --color-sand: #128a3e;
+  --color-paper: #ffffff;
+  --color-ink: #146c36;
+  --color-stone: #3d6b52;
+  --color-line: #b7e0c6;
+  --color-copper: #d01212;
+  --color-copper-deep: #9b0d0d;
+  --color-copper-soft: #fde8e8;
+  --color-palm: #128a3e;
+  --color-palm-soft: #e8f7ee;
+  --color-gold-deep: #146c36;
+  --color-gold-soft: #e8f7ee;
 }
 
 html[data-theme="dark"] input.bg-white,
@@ -583,4 +583,28 @@ input::-webkit-search-results-decoration {
   to {
     transform: translateY(-18%);
   }
+}
+
+html,
+html[data-theme="dark"],
+body {
+  background: #ffffff !important;
+  color: #146c36 !important;
+}
+html [class*="bg-[#10233d]"],
+html [class*="bg-[#123a66]"],
+html [class*="bg-[#1a4f86]"],
+html [class*="bg-[#0c2744]"],
+html [class*="bg-[#123352]"] {
+  background-color: #128a3e !important;
+  color: #ffffff !important;
+}
+html [class*="bg-[#9f1d1d]"],
+html [role="alert"] {
+  background-color: #d01212 !important;
+  color: #ffffff !important;
+}
+.owner-root.owner-night {
+  background: #10233d !important;
+  color: #f4f8fc !important;
 }
