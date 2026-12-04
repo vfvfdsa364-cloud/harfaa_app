@@ -28,6 +28,7 @@ export type MatchOfferCard = {
   revealed: boolean;
   mode: "instant" | "open";
   quote: number | null;
+  stage?: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
 };
 
 export type CustomerMatchView = {

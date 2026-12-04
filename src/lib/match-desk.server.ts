@@ -977,11 +977,14 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
   `;
   if (waiting[0]) {
     const job = await readJob(sql, waiting[0].order_id).catch(() => null);
-    if (job && job.status === "matched") {
+    if (job && (job.status === "matched" || job.status === "accepted")) {
       const place = customerPoint(job);
       const km = place && settings[0]?.last_lat != null && settings[0]?.last_lng != null
         ? kmBetween(place, { lat: Number(settings[0].last_lat), lng: Number(settings[0].last_lng) })
         : 0;
+      const stage = job.stage === "confirm" || job.stage === "offer" || job.stage === "ask" || job.stage === "fee" || job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work"
+        ? job.stage
+        : "ask";
       return {
         ...base,
         phase: "waiting",
@@ -1001,6 +1004,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
           revealed: true,
           mode: "open",
           quote: job.quote ?? null,
+          stage,
         },
         offers: [],
       };

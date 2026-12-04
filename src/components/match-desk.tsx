@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { JobRadar } from "@/captain/radar";
 import { captainWatch, customerRespond, customerWatch, heartbeat, holdSearch, releaseSearch, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
 import type { CaptainMatchView, CustomerMatchView } from "@/lib/match-types";
@@ -12,7 +13,7 @@ import { reportFault } from "@/lib/faults";
 import { requestsClosed } from "@/lib/credit";
 import { RADAR_KM, searchStale } from "@/lib/match";
 import { orderStatusLabel } from "@/lib/order-status";
-import { useApp } from "@/lib/store";
+import { useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
 
 function left(expiresAt: number, now: number) {
@@ -207,6 +208,41 @@ export function CaptainMatch() {
     };
   }, [captainPhone]);
 
+  useEffect(() => {
+    const offer = view?.offer;
+    if (!offer?.revealed || !offer.orderId) return;
+    const stage = offer.stage;
+    if (stage !== "ask" && stage !== "fee" && stage !== "go" && stage !== "arrived" && stage !== "pay" && stage !== "work" && stage !== "offer") return;
+    const id = `j${offer.orderId}`;
+    const state = useApp.getState();
+    if (state.captainJobs.some((job) => job.id === id || job.requestId === offer.orderId)) return;
+    const captain = state.captain;
+    if (!captain) return;
+    const saved: CaptainJob = {
+      id,
+      requestId: offer.orderId,
+      customerName: offer.fullName || offer.firstName,
+      phone: offer.phone,
+      area: offer.area,
+      cityId: captain.cityId,
+      when: "today",
+      note: offer.note,
+      tradeId: captain.tradeId,
+      lat: offer.lat,
+      lng: offer.lng,
+      rating: null,
+      failReason: "",
+      quote: offer.quote,
+      stage,
+      status: "accepted",
+      createdAt: Date.now(),
+      source: "customer",
+      syncedAt: Date.now(),
+      serverAt: Date.now(),
+    };
+    useApp.setState({ captainJobs: [saved, ...state.captainJobs] });
+  }, [view?.offer?.orderId, view?.offer?.revealed, view?.offer?.stage]);
+
   useMatchPulse(pull);
 
   useEffect(() => {
@@ -253,16 +289,23 @@ export function CaptainMatch() {
   if (view.phase === "searching" || offers.length === 0) {
     if (view.offer?.revealed) {
       const offer = view.offer;
+      const saved = offer.stage === "ask" || offer.stage === "fee" || offer.stage === "go" || offer.stage === "arrived" || offer.stage === "pay" || offer.stage === "work";
       return (
         <div>
           {error && <MatchError text={error} onRetry={pull} />}
           <article className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-            <p className="text-sm font-bold text-[#146c36]">بانتظار الزبون</p>
+            <p className="text-sm font-bold text-[#146c36]">{saved ? "تم حفظ الاتفاق" : "بانتظار الزبون"}</p>
             <h2 className="mt-1 text-xl font-bold">{offer.fullName}</h2>
             <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
             <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
             <p className="mt-2 text-sm text-stone">{offer.area} · {distanceLabel(offer.km)}</p>
             <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
+            {offer.quote ? <p className="mt-2 text-sm font-bold">السعر {iqd(offer.quote)}</p> : null}
+            {saved && (
+              <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
+                متابعة التنفيذ
+              </Link>
+            )}
           </article>
         </div>
       );
