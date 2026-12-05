@@ -335,7 +335,8 @@ async function rollClock(sql: Sql, job: LiveJob) {
   }
   if (clock.mode === "open" && expires > 0 && now >= expires) {
     await sql`update match_offers set status = 'expired' where order_id = ${job.id} and status = 'pending'`;
-    await saveState(sql, { orderId: job.id, status: "searching", missed: true });
+    await writeJob(sql, { ...job, status: "declined" });
+    await saveState(sql, { orderId: job.id, status: "miss", missed: true });
     tell(job.phone, "customer", job.id);
     return jobClock(sql, job.id);
   }

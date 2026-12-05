@@ -226,8 +226,7 @@ function Home() {
   if (!known) {
     return <Welcome onEnter={(query) => { setQ(query); openGate(); }} />;
   }
-  const hunt = openRequests.find((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt))
-    ?? openRequests.find((req) => searchStale(req.status, req.createdAt));
+  const hunt = openRequests.find((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt));
   const picks = preferred.filter((item) => tradeById(item)).slice(0, 5);
   function starTrade(id: string) {
     const current = preferred.filter((item) => tradeById(item)).slice(0, 5);
@@ -293,7 +292,7 @@ function Home() {
         )}
       </section>
 
-      {hunt && (!hunt.status || hunt.status === "sent" || searchStale(hunt.status, hunt.createdAt)) && (
+      {hunt && (
         <HuntBar orderId={hunt.id} status={hunt.status} createdAt={hunt.createdAt} tradeId={hunt.tradeId} pulse={pulse[hunt.tradeId]} />
       )}
 

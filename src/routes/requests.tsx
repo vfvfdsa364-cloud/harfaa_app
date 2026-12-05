@@ -49,8 +49,8 @@ function RequestsPage() {
   const [board, setBoard] = useState<"open" | "done">("open");
   const remove = useApp((s) => s.removeRequest);
   const breakDeal = useApp((s) => s.breakDeal);
-  const requests = all.filter((req) => (board === "done" ? req.status === "done" : req.status !== "done"));
-  const openCount = all.filter((req) => req.status !== "done").length;
+  const requests = all.filter((req) => (board === "done" ? req.status === "done" : req.status !== "done" && !searchStale(req.status, req.createdAt)));
+  const openCount = all.filter((req) => req.status !== "done" && !searchStale(req.status, req.createdAt)).length;
   const doneCount = all.length - openCount;
   const searching = requests.some((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt));
   const hunt = requests.find((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt));
