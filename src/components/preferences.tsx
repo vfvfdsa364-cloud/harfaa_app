@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { playTap, primeAudio } from "@/lib/chime";
+import { primeAudio } from "@/lib/chime";
 import { notice, onNotice, type NoticeTone } from "@/lib/notice";
 import { helpFor } from "@/lib/guides";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
@@ -45,7 +45,6 @@ export function Preferences() {
           else if (/^07\d{9}$/.test(state.phone)) void enableLivePush({ phone: state.phone, cityId: state.cityId }, true);
         });
       }
-      playTap();
     }
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);

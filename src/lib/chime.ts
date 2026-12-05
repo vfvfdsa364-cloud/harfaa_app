@@ -99,7 +99,30 @@ export function playSuccess() {
     };
     if (current.state === "running") run();
     else void current.resume().then(run);
-    if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate([18, 40, 28]);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
+/** رنة وصول الطلب: نغمتان ناعمتان تمتزجان، بلا صفارة. */
+export function playIncoming() {
+  try {
+    if (!useApp.getState().sounds) return;
+    const current = alarmAudio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      bell(current, master, t, 523.25, 0.16, 0.55);
+      bell(current, master, t + 0.12, 659.25, 0.14, 0.7);
+      bell(current, master, t + 0.42, 783.99, 0.18, 0.85);
+      bell(current, master, t + 0.7, 659.25, 0.12, 0.6);
+      if (useApp.getState().vibrate && typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate([70, 50, 70, 50, 140]);
+      }
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
   } catch {
     /* الصوت اختياري */
   }

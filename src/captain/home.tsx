@@ -158,9 +158,7 @@ function Board({ captain }: { captain: CaptainProfile }) {
           <AppMark captain className="size-14 shrink-0 rounded-2xl object-cover" />
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight">{captain.name}</h1>
-            <p className="truncate text-sm text-white/70">
-              {trade?.name ?? "حرفة"} · {captain.area}
-            </p>
+            <p className="truncate text-sm text-white/70">{trade?.name ?? "حرفة"}</p>
           </div>
         </div>
         <button

@@ -5,7 +5,7 @@ import { VehiclePapers } from "@/components/vehicle-papers";
 import { CaptainRegister } from "@/captain/register";
 import { Shell } from "@/components/shell";
 import { SafetyCard } from "@/components/safety";
-import { cityById, tradeById, TRADES } from "@/data/catalog";
+import { tradeById, TRADES } from "@/data/catalog";
 import { yearsLabel } from "@/lib/format";
 import { isIraqiPhone } from "@/lib/phone";
 import { APP_RELEASES, APP_VERSION } from "@/lib/app-admin";
@@ -45,10 +45,12 @@ function SettingsPage() {
   const lang = useApp((s) => s.lang);
   const setLang = useApp((s) => s.setLang);
   const sounds = useApp((s) => s.sounds);
+  const vibrate = useApp((s) => s.vibrate);
   const setTheme = useApp((s) => s.setTheme);
   const setFont = useApp((s) => s.setFont);
   const font = useApp((s) => s.font);
   const setSounds = useApp((s) => s.setSounds);
+  const setVibrate = useApp((s) => s.setVibrate);
   const name = useApp((s) => s.customerName);
   const phone = useApp((s) => s.phone);
   const openGate = useApp((s) => s.openGate);
@@ -59,7 +61,6 @@ function SettingsPage() {
   const registered = isIraqiPhone(phone);
   const captain = useApp((s) => s.captain);
   const captainTrade = captain ? tradeById(captain.tradeId) : undefined;
-  const captainCity = captain ? cityById(captain.cityId) : undefined;
   const setCaptain = useApp((s) => s.setCaptain);
   const setAvailable = useApp((s) => s.setAvailable);
   const role = useApp((s) => s.role);
@@ -101,7 +102,7 @@ function SettingsPage() {
           </IconBubble>
           <span>
             <span className="block font-semibold">الأصوات</span>
-            <span className="block text-sm text-stone">نقرة على الأيقونات والمهام، وتنبيه تحذيري في النسختين</span>
+            <span className="block text-sm text-stone">تنبيه وصول الطلب فقط. لا توجد نقرة عند الضغط.</span>
           </span>
         </span>
         <button
@@ -112,6 +113,26 @@ function SettingsPage() {
           className={cn("h-8 w-14 rounded-full p-1", sounds ? "bg-[#146c36]" : "bg-[#c62828]")}
         >
           <span className={cn("block size-6 rounded-full bg-paper shadow", sounds ? "ms-auto" : "me-auto")} />
+        </button>
+      </div>
+      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+        <span className="flex items-center gap-3">
+          <IconBubble>
+            <Bell className="size-4" />
+          </IconBubble>
+          <span>
+            <span className="block font-semibold">الرجاج</span>
+            <span className="block text-sm text-stone">يهتز الهاتف عند وصول طلب للكابتن.</span>
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={vibrate === true}
+          onClick={() => setVibrate(vibrate !== true)}
+          className={cn("h-8 w-14 rounded-full p-1", vibrate ? "bg-[#146c36]" : "bg-[#c62828]")}
+        >
+          <span className={cn("block size-6 rounded-full bg-paper shadow", vibrate ? "ms-auto" : "me-auto")} />
         </button>
       </div>
     </Group>
@@ -225,7 +246,7 @@ function SettingsPage() {
           <h2 className="font-bold">{captain ? captain.name : "نسخة الكابتن"}</h2>
           <p className="text-sm text-stone">
             {captain
-              ? `${captainTrade?.name ?? "حرفة"} · ${yearsLabel(captain.years)} · ${captain.area}${captainCity ? `، ${captainCity.name}` : ""}`
+              ? `${captainTrade?.name ?? "حرفة"} · ${yearsLabel(captain.years)}`
               : "سجّل رقمك، حرفتك، خبرتك، وعنوانك."}
           </p>
           {captain && (
@@ -400,7 +421,7 @@ function SettingsPage() {
               {t("about.version")} {APP_VERSION}
             </p>
             <h1 className="truncate text-2xl font-bold">{captainMode ? t("edition.captain") : t("edition.customer")}</h1>
-            <p className="truncate text-sm text-white/80">{registered ? `${name} · ${phone}` : "سجّل رقمك حتى يكتمل الحساب"}</p>
+            <p className="truncate text-sm text-white/80">{captainMode && captain?.phone ? `${captain.name} · ${captain.phone}` : registered ? `${name} · ${phone}` : "سجّل رقمك حتى يكتمل الحساب"}</p>
           </div>
         </div>
         <div className="mt-3">
