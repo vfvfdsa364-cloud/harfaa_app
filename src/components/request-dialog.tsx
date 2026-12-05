@@ -36,9 +36,11 @@ type Props = {
   urgent?: boolean;
   meet?: MeetWay | null;
   fromSub?: boolean;
+  receiverName?: string;
+  receiverPhone?: string;
 };
 
-export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, makerName = null, urgent = false, meet = null, fromSub = false }: Props) {
+export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, makerName = null, urgent = false, meet = null, fromSub = false, receiverName = "", receiverPhone = "" }: Props) {
   const trade = tradeById(tradeId);
   const cityId = useApp((s) => s.cityId);
   const setCity = useApp((s) => s.setCity);
@@ -47,6 +49,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const [phone, setPhone] = useState("");
   const [area, setArea] = useState("");
   const [note, setNote] = useState("");
+  const [hostName, setHostName] = useState("");
+  const [hostPhone, setHostPhone] = useState("");
   const [price, setPrice] = useState("");
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [when, setWhen] = useState<WhenId>("today");
@@ -133,6 +137,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
         customerName: state.customerName.trim(),
         pin: pin ?? undefined,
         remote: true,
+        receiverName: receiverName.trim(),
+        receiverPhone: receiverPhone.replace(/\s/g, ""),
         quote: tradeById(tradeId)?.base ?? 5000,
       });
       setRequestId(id);
@@ -145,7 +151,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setRequestId(null);
     setFoundName("");
     if (!state.here) void state.locate();
-  }, [open, tradeId, makerId, fromSub, addRequest, makerName]);
+  }, [open, tradeId, makerId, fromSub, addRequest, makerName, receiverName, receiverPhone]);
 
   const homePin = useApp((s) => s.homePin);
   const [savingHome, setSavingHome] = useState(false);
@@ -176,9 +182,15 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       setError("اكتب المنطقة حتى يعرف الحرفي أين يأتي.");
       return null;
     }
+    const host = (fromSub ? receiverName : hostName).trim().slice(0, 80);
+    const hostTel = (fromSub ? receiverPhone : hostPhone).replace(/\s/g, "");
+    if (hostTel && !/^07\d{9}$/.test(hostTel)) {
+      setError("هاتف المستلم عراقي من 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.");
+      return null;
+    }
     if (fromSub) {
       const cleanNote = (note.trim() || `طلب فرعي · ${trade?.name ?? "حرفة"} على الدبوس`).slice(0, 500);
-      return { customerName, cleanPhone, cleanNote, cleanArea, ask: trade?.base ?? 5000 };
+      return { customerName, cleanPhone, cleanNote, cleanArea, ask: trade?.base ?? 5000, host, hostTel };
     }
     if (booking && !way) {
       setError("اختر مجيء الكابتن أو مجيء الزبون إلى المحل.");
@@ -193,7 +205,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       setError("اكتب السعر الذي تستطيع دفعه، وأقله ألف دينار.");
       return null;
     }
-    return { customerName, cleanPhone, cleanNote, cleanArea, ask };
+    return { customerName, cleanPhone, cleanNote, cleanArea, ask, host, hostTel };
   }
 
   function save(input: NonNullable<ReturnType<typeof fields>>) {
@@ -216,6 +228,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       meet: way ?? undefined,
       pin: fromSub ? state.subPin ?? undefined : pin,
       remote: fromSub,
+      receiverName: input.host,
+      receiverPhone: input.hostTel,
       quote: input.ask,
     });
     setRequestId(id);
@@ -397,6 +411,14 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                     <span className="text-[11px] leading-4 text-stone">دبوس على الخريطة</span>
                   </button>
                 </div>
+                <label className="grid gap-1.5 text-sm font-medium">
+                  اسم المستلم في الموقع
+                  <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="إن كان الأهل أو غيرك" className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none" />
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium">
+                  هاتف المستلم
+                  <input inputMode="tel" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="07 اختياري" className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none" dir="ltr" />
+                </label>
               </section>
               <label className="grid gap-1.5 text-sm font-medium">
                 {t("req.time")}

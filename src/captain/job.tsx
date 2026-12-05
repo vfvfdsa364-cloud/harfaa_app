@@ -17,6 +17,8 @@ import { deviceKey } from "@/lib/device-key";
 import { pushJobMessage } from "@/lib/job-chat";
 import { Dispute } from "@/components/dispute";
 import { isBookingTrade, shopVisit } from "@/lib/visit";
+import { VisitBill } from "@/components/visit-bill";
+import { familyNote, waHref } from "@/lib/whatsapp";
 import { WHEN_OPTIONS, useApp } from "@/lib/store";
 
 export function CaptainJobDetail({ id }: { id: string }) {
@@ -143,6 +145,11 @@ export function CaptainJobDetail({ id }: { id: string }) {
               note={job.note}
               quote={quote}
               area={job.area}
+              tradeId={job.tradeId}
+              receiverName={job.receiverName}
+              receiverPhone={job.receiverPhone}
+              captainName={captain?.name || "كابتن حرفة"}
+              captainPhone={captain?.phone || ""}
               from={here}
               place={(job.pinned ? validPoint(job.lat, job.lng) : null) ?? validPoint(job.deviceLat, job.deviceLng) ?? validPoint(job.lat, job.lng)}
               onGo={() => confirmYes(job.id)}
@@ -353,6 +360,11 @@ function Agreement({
   note,
   quote,
   area,
+  tradeId,
+  receiverName,
+  receiverPhone,
+  captainName,
+  captainPhone,
   from,
   place,
   onGo,
@@ -364,6 +376,11 @@ function Agreement({
   note: string;
   quote: number;
   area: string;
+  tradeId: string;
+  receiverName?: string;
+  receiverPhone?: string;
+  captainName: string;
+  captainPhone: string;
   from: { lat: number; lng: number } | null;
   place: { lat: number; lng: number } | null;
   onGo: () => void;
@@ -371,7 +388,7 @@ function Agreement({
 }) {
   const km = from && place ? kmBetween(from, place) : null;
   const lines = note.split("\n").map((line) => line.trim()).filter(Boolean);
-  const call = telHref(phone);
+  const call = telHref(receiverPhone || phone);
   const waze = place ? wazeNav(place) : "";
   return (
     <div className="box-border grid min-w-0 max-w-full gap-3 overflow-x-hidden">
@@ -384,6 +401,10 @@ function Agreement({
         <p className="min-w-0 truncate text-sm font-bold">{trade}</p>
         <p className="shrink-0 whitespace-nowrap text-base font-bold">{iqd(quote)}</p>
       </div>
+      <VisitBill tradeId={tradeId} quote={quote} />
+      {receiverName || receiverPhone ? (
+        <p className="text-sm font-bold">المستلم: {receiverName || "صاحب الموقع"}{receiverPhone ? ` · ${receiverPhone}` : ""}</p>
+      ) : null}
       <ul className="grid min-w-0 gap-1 text-sm leading-5">
         {lines.map((line) => (
           <li key={line} className="break-words">• {line}</li>
@@ -409,7 +430,7 @@ function Agreement({
       <div className="grid min-w-0 grid-cols-2 gap-2">
         {call ? (
           <a href={call} className="flex h-10 min-w-0 items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
-            اتصال بالزبون
+            {receiverPhone ? "اتصال بالمستلم" : "اتصال بالزبون"}
           </a>
         ) : (
           <button type="button" disabled className="h-10 min-w-0 rounded-xl text-sm font-bold text-stone ring-1 ring-line">
@@ -420,6 +441,14 @@ function Agreement({
           إلغاء الاتفاق
         </button>
       </div>
+      <a
+        href={waHref(receiverPhone || "", familyNote({ captain: captainName, trade, phone: captainPhone }))}
+        target="_blank"
+        rel="noreferrer"
+        className="flex h-10 w-full items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]"
+      >
+        إرسال هوية الوصول عبر واتساب
+      </a>
     </div>
   );
 }

@@ -83,6 +83,8 @@ export type CaptainJob = {
   deviceLat?: number | null;
   deviceLng?: number | null;
   pinned?: boolean;
+  receiverName?: string;
+  receiverPhone?: string;
   captainLat?: number | null;
   captainLng?: number | null;
   rating: number | null;
@@ -133,6 +135,8 @@ export type JobRequest = {
   deviceLat?: number | null;
   deviceLng?: number | null;
   pinned?: boolean;
+  receiverName?: string;
+  receiverPhone?: string;
   status: "sent" | "accepted" | "arrived" | "working" | "done" | "cancelled" | "declined";
   rating: number | null;
   customerRating?: number | null;
@@ -364,6 +368,9 @@ function requestAsJob(req: JobRequest): CaptainJob {
     source: "customer",
     urgent: req.urgent,
     meet: req.meet,
+    pinned: Boolean(req.pinned),
+    receiverName: req.receiverName || "",
+    receiverPhone: req.receiverPhone || "",
     entry: req.entry,
     workAt: req.workAt,
     pausedAt: req.pausedAt ?? null,
@@ -434,6 +441,8 @@ function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | 
     makerName: maker?.name ?? captain?.name ?? null,
     urgent: Boolean(job.urgent),
     pinned: Boolean(job.pinned),
+    receiverName: job.receiverName || "",
+    receiverPhone: job.receiverPhone || "",
     lat: tripExpired(job.createdAt) ? null : job.lat,
     lng: tripExpired(job.createdAt) ? null : job.lng,
     deviceLat: useApp.getState().role === "customer" ? useApp.getState().here?.lat ?? job.lat ?? null : job.deviceLat ?? null,
@@ -614,6 +623,8 @@ export const useApp = create<Store>()(
           lat: pin?.lat ?? null,
           lng: pin?.lng ?? null,
           pinned: remote,
+          receiverName: (draft.receiverName || "").trim().slice(0, 80),
+          receiverPhone: /^07\d{9}$/.test((draft.receiverPhone || "").replace(/\s/g, "")) ? (draft.receiverPhone || "").replace(/\s/g, "") : "",
           rating: null,
           failReason: "",
           quote: draft.quote ?? null,
@@ -1348,6 +1359,8 @@ export const useApp = create<Store>()(
                       lat: closed ? null : item.lat,
                       lng: closed ? null : item.lng,
                       pinned: Boolean(row.pinned) || item.pinned,
+                      receiverName: row.receiverName || item.receiverName || "",
+                      receiverPhone: row.receiverPhone || item.receiverPhone || "",
                       captainLat: closed ? null : row.captainLat ?? item.captainLat ?? null,
                       captainLng: closed ? null : row.captainLng ?? item.captainLng ?? null,
                       rig: closed ? "" : row.rig || item.rig || "",
@@ -1423,6 +1436,8 @@ export const useApp = create<Store>()(
               lat: closed ? null : row.lat ?? existing.lat,
               lng: closed ? null : row.lng ?? existing.lng,
               pinned: Boolean(row.pinned) || existing.pinned,
+              receiverName: row.receiverName || existing.receiverName || "",
+              receiverPhone: row.receiverPhone || existing.receiverPhone || "",
               deviceLat: closed ? null : row.deviceLat ?? existing.deviceLat ?? null,
               deviceLng: closed ? null : row.deviceLng ?? existing.deviceLng ?? null,
               captainLat: closed ? null : row.captainLat ?? existing.captainLat,
@@ -1483,6 +1498,8 @@ export const useApp = create<Store>()(
               lat: row.lat,
               lng: row.lng,
               pinned: Boolean(row.pinned),
+              receiverName: row.receiverName || "",
+              receiverPhone: row.receiverPhone || "",
               deviceLat: row.deviceLat ?? null,
               deviceLng: row.deviceLng ?? null,
               rating: row.rating,

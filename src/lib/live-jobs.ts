@@ -15,6 +15,8 @@ export type LiveJob = {
   makerName: string | null;
   urgent: boolean;
   pinned?: boolean;
+  receiverName?: string;
+  receiverPhone?: string;
   lat: number | null;
   lng: number | null;
   deviceLat?: number | null;
@@ -137,6 +139,8 @@ function asLive(input: unknown): LiveJob {
     meet: row.meet === "captain" || row.meet === "shop" ? row.meet : undefined,
     urgent: Boolean(row.urgent),
     pinned: row.pinned === true,
+    receiverName: plain(row.receiverName, 80),
+    receiverPhone: /^07\d{9}$/.test(clip(row.receiverPhone, 16).replace(/\s/g, "")) ? clip(row.receiverPhone, 16).replace(/\s/g, "") : "",
     lat: status === "done" ? null : typeof row.lat === "number" && Number.isFinite(row.lat) ? row.lat : null,
     lng: status === "done" ? null : typeof row.lng === "number" && Number.isFinite(row.lng) ? row.lng : null,
     deviceLat: status === "done" ? null : typeof row.deviceLat === "number" && Number.isFinite(row.deviceLat) ? row.deviceLat : null,
@@ -213,6 +217,8 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     customerName: closed ? "" : next.customerName || prev.customerName,
     area: closed ? "" : next.area || prev.area,
     note: closed ? "" : next.note || prev.note,
+    receiverName: closed ? "" : next.receiverName || prev.receiverName || "",
+    receiverPhone: closed ? "" : next.receiverPhone || prev.receiverPhone || "",
     makerId: prev.makerId && prev.status !== "new" ? prev.makerId : next.makerId ?? prev.makerId,
     updatedAt: Date.now(),
   };

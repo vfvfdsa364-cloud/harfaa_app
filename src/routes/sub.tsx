@@ -19,6 +19,8 @@ function SubPage() {
   const [open, setOpen] = useState(false);
   const [center, setCenter] = useState(subPin ?? origin);
   const [locked, setLocked] = useState(Boolean(subPin));
+  const [hostName, setHostName] = useState("");
+  const [hostPhone, setHostPhone] = useState("");
   const query = q.trim();
   const trades = useMemo(() => {
     const list = query ? TRADES.filter((item) => item.name.includes(query)) : TRADES.slice(0, 12);
@@ -76,16 +78,25 @@ function SubPage() {
           {subPin.lat.toFixed(5)} , {subPin.lng.toFixed(5)}
         </p>
       )}
+      <label className="mt-3 grid gap-1.5 text-sm font-medium">
+        اسم المستلم في هذا الموقع
+        <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="اسم الأهل أو صاحب المحل" className="h-12 rounded-2xl bg-paper px-3 outline-none ring-1 ring-line" />
+      </label>
+      <label className="mt-2 grid gap-1.5 text-sm font-medium">
+        هاتف المستلم
+        <input inputMode="tel" dir="ltr" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="07 اختياري" className="h-12 rounded-2xl bg-paper px-3 outline-none ring-1 ring-line" />
+      </label>
+      {hostPhone && !/^07\d{9}$/.test(hostPhone) ? <p className="mt-1 text-sm text-[#9f1d1d]">هاتف المستلم 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.</p> : null}
       <button
         type="button"
-        disabled={!trade || !locked || !subPin}
+        disabled={!trade || !locked || !subPin || (hostPhone.length > 0 && !/^07\d{9}$/.test(hostPhone))}
         onClick={() => setOpen(true)}
         className="mt-3 h-12 w-full rounded-2xl bg-[#146c36] font-bold text-white disabled:opacity-40"
       >
         {trade ? `أرسل طلب ${trade.name}` : "اختر الحرفة أولاً"}
       </button>
       {trade && (
-        <RequestDialog open={open} onOpenChange={setOpen} tradeId={trade.id} fromSub />
+        <RequestDialog open={open} onOpenChange={setOpen} tradeId={trade.id} fromSub receiverName={hostName} receiverPhone={hostPhone} />
       )}
     </Shell>
   );

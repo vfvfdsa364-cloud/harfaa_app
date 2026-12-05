@@ -18,6 +18,8 @@ import { deviceKey } from "@/lib/device-key";
 import { telHref } from "@/lib/phone";
 import { JobRadar } from "@/captain/radar";
 import { droppedName, useApp } from "@/lib/store";
+import { waHref, familyNote } from "@/lib/whatsapp";
+import { VisitBill } from "@/components/visit-bill";
 import { orderStatusLabel, passengerTrade } from "@/lib/order-status";
 import { shopVisit } from "@/lib/visit";
 import { EndedSearch, OpenFound } from "@/components/match-desk";
@@ -152,10 +154,10 @@ function RequestsPage() {
                             pausedAt={req.pausedAt ?? 0}
                             cityId={req.cityId}
                           />
-                          {!rideMeter && <p className="rounded-2xl bg-[#e7f6ee] px-3 py-2 text-base font-bold text-[#146c36]">السعر المتفق عليه: {iqd(req.quote ?? 0)}</p>}
+                          {!rideMeter && <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />}
                         </>
                       ) : agreed || !rideMeter ? (
-                        <p className="rounded-2xl bg-[#e7f6ee] px-3 py-2 text-base font-bold text-[#146c36]">السعر المتفق عليه: {iqd(req.quote ?? 0)}</p>
+                        <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
                         <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
                       )}
@@ -223,6 +225,16 @@ function RequestsPage() {
                         <span className="flex h-10 items-center justify-center rounded-xl text-sm font-bold text-stone ring-1 ring-line">اتصل بالكابتن</span>
                       )}
                     </div>
+                  )}
+                  {req.makerName && req.status !== "sent" && req.status !== "done" && req.status !== "cancelled" && (
+                    <a
+                      href={waHref(req.receiverPhone || "", familyNote({ captain: req.makerName, trade: trade?.name ?? "حرفة", phone: req.makerPhone || "", rig: req.rig }))}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 flex h-10 w-full items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]"
+                    >
+                      طمئن العائلة عبر واتساب
+                    </a>
                   )}
                   {!refused && req.status !== "done" && req.status !== "working" && (
                     <button type="button" onClick={() => breakDeal(req.id)} className="mt-2 h-11 w-full rounded-xl bg-[#9f1d1d]/10 text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
@@ -295,9 +307,9 @@ function ArriveNotice({ onYes }: { onYes: () => void }) {
 
 function ArrivalNote({ name, meter }: { name: string; meter: boolean }) {
   useEffect(() => {
-    speakLine(`لقد وصل الكابتن ${name} مع عدته`);
+    speakLine(`لقد وصل الكابتن ${name} مع عدته وفريقه`);
   }, [name]);
-  return <p className="mt-3 rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن {name} مع عدته.{meter ? " العداد يفتح الآن." : ""}</p>;
+  return <p className="mt-3 rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن {name} مع عدته وفريقه.{meter ? " العداد يفتح الآن." : ""}</p>;
 }
 
 function CustomerFail({ requestId }: { requestId: string }) {
