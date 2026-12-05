@@ -4,8 +4,6 @@ import type { Sql } from "@/lib/db";
 import { kmBetween, validPoint } from "@/lib/geo";
 import type { LiveJob } from "@/lib/live-jobs";
 import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, RADAR_KM, captainReachable, offerWave, nextRejection } from "@/lib/match";
-import { insertPendingOffer, syncOfferPush } from "@/lib/offer-guard";
-import { subscriptionFingerprint } from "@/lib/push-record";
 import type { CaptainMatchView, CustomerMatchView, MatchCaptainCard, MatchOfferCard } from "@/lib/match-types";
 import { consumeRate, type RateBucket } from "@/lib/security";
 
@@ -344,34 +342,26 @@ async function rollClock(sql: Sql, job: LiveJob) {
   return clock;
 }
 
-async function pushOffer(
-  sql: Sql,
-  input: { offerId: string; orderId: string; captainId: string; now: number; open: boolean },
-) {
-  const subs = await sql<{ endpoint: string }>`
-    select endpoint from push_subs where phone = ${input.captainId}
-  `.catch(() => []);
-  const fingerprint = subscriptionFingerprint(subs.map((row) => row.endpoint));
-  const id = `n${input.now.toString(36)}${randomBytes(2).toString("hex")}`;
-  await syncOfferPush(
-    sql,
-    { ...input, id, fingerprint },
-    async () => {
-      const { alertPhones } = await import("@/lib/push-server");
-      const sent = await alertPhones([input.captainId], {
-        title: input.open ? "طلب مفتوح قريب منك" : "طلب قريب منك",
-        body: input.open ? "الطلب مفتوح. أول قبول يغلقه أمام البقية." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
+async function noteOffer(sql: Sql, job: LiveJob, captainId: string, open: boolean) {
+  const now = Date.now();
+  const prior = await sql<{ n: number }>`
+    select count(*)::int as n from match_notices where order_id = ${job.id} and captain_id = ${captainId}
+  `;
+  const attempt = Number(prior[0]?.n ?? 0) + 1;
+  const id = `n${now.toString(36)}${randomBytes(2).toString("hex")}`;
+  await sql`
+    insert into match_notices (id, order_id, captain_id, attempt, created_at, ok)
+    values (${id}, ${job.id}, ${captainId}, ${attempt}, ${now}, ${true})
+  `;
+  void import("@/lib/push-server")
+    .then(({ alertPhones }) =>
+      alertPhones([captainId], {
+        title: open ? "طلب مفتوح قريب منك" : "طلب قريب منك",
+        body: open ? "الطلب مفتوح. أول قبول يغلقه أمام البقية." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
         url: "/captain",
-      });
-      const row = sent[0];
-      if (!row) return { state: "no-subscription" as const, detail: "no-subscription" };
-      return { state: row.state, detail: row.detail };
-    },
-  );
-}
-
-async function noteOffer(sql: Sql, job: LiveJob, captainId: string, open: boolean, offerId: string) {
-  await pushOffer(sql, { offerId, orderId: job.id, captainId, now: Date.now(), open });
+      }),
+    )
+    .catch(() => undefined);
   tell(captainId, "captain", job.id);
 }
 
@@ -424,14 +414,10 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
     if (seen.has(row.captain_id)) continue;
     const now = Date.now();
     const id = `o${now.toString(36)}${randomBytes(3).toString("hex")}`;
-    const inserted = await insertPendingOffer(sql, {
-      id,
-      orderId: job.id,
-      captainId: row.captain_id,
-      now,
-      expires,
-    });
-    if (!inserted) continue;
+    await sql`
+      insert into match_offers (id, order_id, captain_id, status, created_at, expires_at)
+      values (${id}, ${job.id}, ${row.captain_id}, ${"pending"}, ${now}, ${expires})
+    `;
     seen.add(row.captain_id);
     made += 1;
     traceMatch(job.id, {
@@ -446,7 +432,7 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
       meters: Math.round(row.km * 1000),
       offerId: id,
     });
-    void noteOffer(sql, job, row.captain_id, open, inserted).catch(() => undefined);
+    void noteOffer(sql, job, row.captain_id, open).catch(() => undefined);
   }
   await saveState(sql, { orderId: job.id, status: made || already.some((row) => row.status === "pending") ? "offered" : "searching", skipped, missed: false });
   if (job.status === "searching" || job.status === "offered" || job.status === "matched") await writeJob(sql, { ...job, status: "new" });
@@ -978,13 +964,6 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
         mode: clock?.mode === "open" ? "open" : "instant",
         quote: job.quote ?? null,
       });
-      void pushOffer(sql, {
-        offerId: row.id,
-        orderId: job.id,
-        captainId: who.phone,
-        now: Date.now(),
-        open: clock?.mode === "open",
-      }).catch(() => undefined);
     }
     if (offers.length) {
       offers.sort((a, b) => a.km - b.km);
