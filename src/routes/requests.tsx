@@ -141,7 +141,7 @@ function RequestsPage() {
                   {req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived") && (
                     <div className="mt-3 grid gap-2">
                       {req.workAt ? (
-                        <CraftCounters quote={req.quote ?? 0} unit={trade?.unit ?? "زيارة"} running />
+                        <CraftCounters quote={req.quote ?? 0} unit={trade?.unit ?? "زيارة"} running startedAt={req.workAt ?? 0} pausedMs={req.pausedMs ?? 0} pausedAt={req.pausedAt ?? 0} cityId={req.cityId} />
                       ) : agreed ? (
                         <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (

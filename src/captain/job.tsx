@@ -225,7 +225,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
             <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
             <p className="mt-1 text-sm text-stone">{trade?.name}{job.area ? ` · ${job.area}` : ""}</p>
           </div>
-          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "مشوار"} running />
+          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "مشوار"} running startedAt={job.workAt ?? 0} pausedMs={job.pausedMs ?? 0} pausedAt={job.pausedAt ?? 0} cityId={job.cityId} />
           <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#146c36] font-bold text-white">
             <MapPinned className="size-5" />
             الوجهة
@@ -254,7 +254,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
       {job.status === "accepted" && stage === "work" && job.workAt && !passenger && (
         <div className="mt-3 grid gap-2">
           <p className="rounded-xl bg-[#146c36] px-3 py-3 text-center text-sm font-bold text-white">جار تنفيذ الخدمة</p>
-          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "زيارة"} running />
+          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "زيارة"} running startedAt={job.workAt ?? 0} pausedMs={job.pausedMs ?? 0} pausedAt={job.pausedAt ?? 0} cityId={job.cityId} />
           <button
             type="button"
             onClick={() => {

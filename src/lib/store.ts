@@ -872,11 +872,11 @@ export const useApp = create<Store>()(
         if (!job) return;
         const syncedAt = Date.now();
         const workAt = job.workAt ?? syncedAt;
-        const byTime = false;
-        const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
+        const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "");
+        const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
+          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
         });
         shareLive(next);
       },
@@ -904,8 +904,8 @@ export const useApp = create<Store>()(
         if (!req || req.workAt) return;
         const syncedAt = Date.now();
         const cue = "ز:أكّد الزبون وصولك. بدأ العدادان";
-        const workAt = syncedAt;
-        const byTime = false;
+        const workAt = req.workAt ?? syncedAt;
+        const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === req.tradeId)?.unit ?? "");
         const quote = req.quote ?? 0;
         const nextReq = {
           ...req,
@@ -961,15 +961,15 @@ export const useApp = create<Store>()(
         const quote = job.quote ?? 0;
         const begin = () => {
           const syncedAt = Date.now();
-          const workAt = syncedAt;
-          const byTime = false;
-          const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
+          const workAt = job.workAt ?? syncedAt;
+          const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "");
+          const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
           const captain = get().captain;
           const city = CITIES.find((item) => item.id === job.cityId);
           const payId = `DJIQ-${Date.now().toString(36).toUpperCase()}`;
           set({
             captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
-            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
+            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
             payments: [
               {
                 id: payId,
