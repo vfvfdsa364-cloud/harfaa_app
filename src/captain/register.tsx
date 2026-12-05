@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { CITIES, TRADES, cityById, tradeById } from "@/data/catalog";
+import { TRADES, cityById, tradeById } from "@/data/catalog";
 import { yearsLabel } from "@/lib/format";
 import { TermsNote } from "@/components/register-dialog";
 import { confirmAccess, deskByDevice, deskStatus, requestAccessCode } from "@/lib/access";
@@ -20,8 +20,8 @@ export function CaptainRegister() {
   const [age, setAge] = useState(captain?.age ? String(captain.age) : "");
   const [fitness, setFitness] = useState(captain?.fitness ?? FITNESS[0]);
   const [photo] = useState(captain?.photo ?? "");
-  const [cityId, setCityId] = useState(captain?.cityId ?? "baghdad");
-  const [address, setAddress] = useState(captain?.area ?? "");
+  const cityId = captain?.cityId ?? "baghdad";
+  const address = captain?.area ?? "";
   const [waiting, setWaiting] = useState(false);
   const [sending, setSending] = useState(false);
   const [againAt, setAgainAt] = useState(0);
@@ -31,7 +31,6 @@ export function CaptainRegister() {
   const [welcome, setWelcome] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const editing = Boolean(captain);
-  const areas = CITIES.find((city) => city.id === cityId)?.areas ?? [];
   const trade = tradeById(tradeId);
   const city = cityById(cityId);
   const finishing = useRef(false);
@@ -176,8 +175,7 @@ export function CaptainRegister() {
       return;
     }
     const first = !captain;
-    const cityName = city?.name ?? "";
-    const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness, address.trim(), cityName].filter(Boolean).join(" · ");
+    const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness].filter(Boolean).join(" · ");
     if (!first) {
       setError("");
       setSaved(false);
@@ -259,7 +257,7 @@ export function CaptainRegister() {
       )}
       {saved && city && trade && (
         <p className="text-sm text-palm">
-          {captain ? "أُرسل التعديل إلى لوحة فريق حرفة. يمكن الموافقة عليه كإعادة إرسال." : `تم الحفظ: ${nameOf(fullName)} · ${trade.name} · ${yearsLabel(Math.min(40, Math.round(Number(years) || 1)))} · ${address.trim()}، ${city.name}`}
+          {captain ? "أُرسل التعديل إلى لوحة فريق حرفة. يمكن الموافقة عليه كإعادة إرسال." : `تم الحفظ: ${nameOf(fullName)} · ${trade.name} · ${yearsLabel(Math.min(40, Math.round(Number(years) || 1)))}`}
         </p>
       )}
       <label className="grid gap-1.5 text-sm font-medium">
@@ -295,28 +293,7 @@ export function CaptainRegister() {
           {FITNESS.map((item) => <option key={item}>{item}</option>)}
         </select>
       </label>
-      <div className="grid gap-1.5 text-sm font-medium">
-        العنوان
-        <select
-          value={cityId}
-          onChange={(e) => {
-            const next = e.target.value;
-            setCityId(next);
-            setAddress(CITIES.find((city) => city.id === next)?.areas[0] ?? "");
-          }}
-          className="h-12 rounded-xl bg-sand px-3 font-normal"
-          aria-label="المحافظة"
-        >
-          {CITIES.map((item) => (
-            <option key={item.id} value={item.id}>{item.name}</option>
-          ))}
-        </select>
-        <select value={areas.includes(address) ? address : (areas[0] ?? "")} onChange={(e) => setAddress(e.target.value)} className="h-12 rounded-xl bg-sand px-3 font-normal" aria-label="المنطقة">
-          {areas.map((item) => (
-            <option key={item} value={item}>{item}</option>
-          ))}
-        </select>
-      </div>
+      <p className="text-xs leading-5 text-[#3d6b52]">لا يُطلب عنوان ثابت. موقعك الحي يتحدث كل ثانيتين وأنت تتحرك.</p>
       {error && <p role="alert" className="text-sm font-medium text-copper-deep">{error}</p>}
       <TermsNote />
       <label className="flex items-center gap-2 text-sm font-bold leading-6">
