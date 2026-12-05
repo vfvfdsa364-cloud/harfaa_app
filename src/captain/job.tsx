@@ -1,16 +1,16 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Ban, Flag, MapPinned, Phone } from "lucide-react";
+import { Ban, Flag, MapPinCheck, MapPinned, Phone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { cityById, cityPoint, tradeById } from "@/data/catalog";
 import { speakLine } from "@/lib/chime";
 import { telHref } from "@/lib/phone";
-import { billUnit, iqd, meterDue, timedBill } from "@/lib/format";
+import { iqd } from "@/lib/format";
 import { distanceLabel, kmBetween, validPoint, wazeNav } from "@/lib/geo";
 import { dealLabel } from "@/lib/deal";
 import { passengerTrade } from "@/lib/order-status";
-import { HomeReturn, WorkBoard } from "@/components/work-board";
-import { WorkMeter } from "@/components/work-meter";
+import { HomeReturn } from "@/components/work-board";
+import { CraftCounters } from "@/components/craft-counters";
 import { DealChat } from "@/components/deal-chat";
 import { newMessageId } from "@/lib/chat-message";
 import { deviceKey } from "@/lib/device-key";
@@ -26,9 +26,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
   const captain = useApp((s) => s.captain);
   const here = useApp((s) => s.here);
   const confirmYes = useApp((s) => s.confirmYes);
-  const askClose = useApp((s) => s.askClose);
   const completeJob = useApp((s) => s.completeJob);
-  const pauseWork = useApp((s) => s.pauseWork);
   const payWorkFee = useApp((s) => s.payWorkFee);
   const signalArrival = useApp((s) => s.signalArrival);
   const rateCustomer = useApp((s) => s.rateCustomer);
@@ -48,6 +46,11 @@ export function CaptainJobDetail({ id }: { id: string }) {
     setCueHeard(cue);
     speakLine(cue.slice(2));
   }, [job?.cue, cueHeard, setCueHeard]);
+
+  useEffect(() => {
+    if (!job || job.status !== "accepted" || job.stage !== "work" || !job.entry || !job.workAt) return;
+    payWorkFee(job.id);
+  }, [job?.id, job?.status, job?.stage, job?.entry, job?.workAt, payWorkFee]);
 
   useEffect(() => {
     if (!job || job.status !== "accepted" || job.stage !== "work") return;
@@ -75,8 +78,20 @@ export function CaptainJobDetail({ id }: { id: string }) {
   const quote = job.quote ?? suggested;
   const shop = shopVisit(job.tradeId, job.meet);
   const passenger = passengerTrade(job.tradeId || captain?.tradeId || "");
-  const timed = timedBill(trade?.unit ?? "", job.byTime);
   const boarded = passenger && job.status === "accepted" && stage === "work" && Boolean(job.workAt);
+  const canSignal =
+    job.status === "accepted" &&
+    job.meet !== "shop" &&
+    !job.workAt &&
+    (stage === "confirm" || stage === "offer" || stage === "ask" || stage === "fee" || stage === "go");
+
+  function markHere() {
+    signalArrival(job.id);
+    if (!job.requestId) return;
+    void pushJobMessage({
+      data: { id: newMessageId(), jobId: job.requestId, sender: "captain", kind: "text", body: "لقد وصلت", deviceKey: deviceKey() },
+    }).catch(() => undefined);
+  }
 
   return (
     <Shell>
@@ -104,6 +119,12 @@ export function CaptainJobDetail({ id }: { id: string }) {
 
       {job.status !== "new" && job.status !== "declined" && job.status !== "cancelled" && job.status !== "done" && !boarded && (
         <section className="mt-4 box-border grid min-w-0 max-w-full gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line">
+          {canSignal && (
+            <button type="button" onClick={markHere} className="flex h-16 w-full items-center justify-center gap-2 rounded-2xl bg-[#146c36] text-lg font-bold text-white">
+              <MapPinCheck className="size-7" />
+              لقد وصلت
+            </button>
+          )}
           {stage !== "ask" && (
           <div>
             <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
@@ -158,45 +179,24 @@ export function CaptainJobDetail({ id }: { id: string }) {
           )}
           {stage === "go" && !shop && (
             <div className="grid gap-2">
-              <p className="text-center text-sm font-bold text-[#146c36]">{passenger ? "إلى موقع الزبون، ثم لقد وصلت. العداد لا يبدأ إلا بعد ركب الزبون" : "إلى موقع الزبون، ثم لقد وصلت."}</p>
-              <a href={(() => { const spot = (job.pinned ? validPoint(job.lat, job.lng) : null) ?? validPoint(job.deviceLat, job.deviceLng) ?? validPoint(job.lat, job.lng); return spot ? wazeNav(spot) : "#"; })()} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
+              <p className="text-center text-sm font-bold text-[#146c36]">{passenger ? "إلى موقع الزبون. اضغط لقد وصلت عند الوصول. العدادان لا يبدآن قبل تأكيد الزبون" : "إلى موقع الزبون. اضغط لقد وصلت عند الوصول."}</p>
+              <a href={(() => { const spot = (job.pinned ? validPoint(job.lat, job.lng) : null) ?? validPoint(job.deviceLat, job.deviceLng) ?? validPoint(job.lat, job.lng); return spot ? wazeNav(spot) : "#"; })()} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#123a66] font-bold text-white">
                 إلى موقع الزبون عبر ويز
               </a>
-              <button
-                type="button"
-                onClick={() => {
-                  signalArrival(job.id);
-                  if (!job.requestId) return;
-                  void pushJobMessage({
-                    data: { id: newMessageId(), jobId: job.requestId, sender: "captain", kind: "text", body: "لقد وصلت", deviceKey: deviceKey() },
-                  }).catch(() => undefined);
-                }}
-                className="h-12 rounded-xl bg-white font-bold text-[#146c36] ring-1 ring-[#146c36]"
-              >
-                لقد وصلت
-              </button>
             </div>
           )}
-          {stage === "arrived" && !shop && passenger && (
-            <div className="grid gap-2">
-              <p className="text-center text-sm font-bold text-[#146c36]">اضغط ركب الزبون ليبدأ العداد وويز عند الطرفين</p>
-              <button
-                type="button"
-                onClick={() => {
-                  payWorkFee(job.id);
-                  const dest = house ?? cityPoint(job.cityId);
-                  window.open(wazeNav(dest), "_blank", "noopener,noreferrer");
-                }}
-                className="h-12 rounded-xl bg-[#146c36] font-bold text-white"
-              >
-                ركب الزبون
-              </button>
-            </div>
+          {stage === "arrived" && !shop && !job.entry && (
+            <p className="text-center text-sm font-bold text-[#146c36]">بانتظار الزبون: لقد وصل الكابتن. أعطِ تأكيدك</p>
+          )}
+          {stage === "arrived" && !shop && job.entry && !job.workAt && (
+            <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#146c36] font-bold text-white">
+              {passenger ? "ركب الزبون" : "بدء العمل"}
+            </button>
           )}
           {(stage === "go" || stage === "arrived") && shop && (
             <p className="text-sm font-bold text-[#146c36]">الزبون يأتي إليك. لا تذهب إليه.</p>
           )}
-          {stage === "arrived" && !passenger && (
+          {stage === "arrived" && !passenger && shop && (
             job.entry ? (
               <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#146c36] font-bold text-white">
                 بدء العمل
@@ -225,15 +225,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
             <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
             <p className="mt-1 text-sm text-stone">{trade?.name}{job.area ? ` · ${job.area}` : ""}</p>
           </div>
-          <WorkMeter
-            banner="جار توصيل الزبون"
-            startedAt={job.workAt}
-            quote={job.quote ?? 0}
-            unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)}
-            pausedMs={job.pausedMs ?? 0}
-            pausedAt={job.pausedAt ?? 0}
-            cityId={job.cityId}
-          />
+          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "مشوار"} running />
           <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#146c36] font-bold text-white">
             <MapPinned className="size-5" />
             الوجهة
@@ -253,7 +245,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
               className={sealed ? "grid h-16 place-items-center rounded-2xl bg-[#146c36] text-white" : "grid h-16 place-items-center rounded-2xl bg-[#f0c014] text-[#1c1712]"}
             >
               <Flag className="size-5" />
-              <span className="text-xs font-bold">{sealed ? "تم الإنهاء" : "إنهاء الرحلة"}</span>
+              <span className="text-xs font-bold">{sealed ? "تم التنفيذ" : "تم تنفيذ العمل"}</span>
             </button>
           </div>
         </section>
@@ -262,30 +254,17 @@ export function CaptainJobDetail({ id }: { id: string }) {
       {job.status === "accepted" && stage === "work" && job.workAt && !passenger && (
         <div className="mt-3 grid gap-2">
           <p className="rounded-xl bg-[#146c36] px-3 py-3 text-center text-sm font-bold text-white">جار تنفيذ الخدمة</p>
-          {timed && (
-          <WorkMeter
-            banner="وقت العمل"
-            startedAt={job.workAt}
-            quote={job.quote ?? 0}
-            unit={billUnit(trade?.unit ?? "", job.byTime)}
-            pausedMs={job.pausedMs ?? 0}
-            pausedAt={job.pausedAt ?? 0}
-            cityId={job.cityId}
-          />
-          )}
-          <WorkBoard
-            startedAt={job.workAt}
-            quote={job.quote ?? 0}
-            unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)}
-            cityId={job.cityId}
-            pausedMs={job.pausedMs ?? 0}
-            pausedAt={job.pausedAt ?? 0}
-            waiting={Boolean(job.closing)}
-            control
-            onPause={() => pauseWork(job.id)}
-            onFinish={() => askClose(job.id)}
-            meter={false}
-          />
+          <CraftCounters quote={job.quote ?? 0} unit={trade?.unit ?? "زيارة"} running />
+          <button
+            type="button"
+            onClick={() => {
+              setSealed(true);
+              completeJob(job.id);
+            }}
+            className="h-14 rounded-2xl bg-[#f0c014] text-base font-bold text-[#1c1712]"
+          >
+            {sealed ? "تم التنفيذ" : "تم تنفيذ العمل"}
+          </button>
           <a href={wazeNav(here ?? house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#33ccff] font-bold text-[#10233d]">
             موقعك الآن على ويز
           </a>
@@ -298,13 +277,8 @@ export function CaptainJobDetail({ id }: { id: string }) {
       {job.status === "done" && (
         <div className="mt-4 rounded-3xl bg-[#146c36] p-4 text-white">
           <p className="font-semibold">تم العمل بنجاح.</p>
-          {passenger && job.workAt && job.quote != null ? (
-            <FareSlip quote={job.quote} unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)} startedAt={job.workAt} endedAt={job.syncedAt ?? Date.now()} pausedMs={job.pausedMs ?? 0} cityId={job.cityId} earned={job.earned} />
-          ) : job.quote != null && job.quote > 0 ? (
-            <p className="mt-2 text-lg font-bold">
-              استحقاقك {iqd(job.earned ?? (job.workAt ? meterDue(job.quote, billUnit(trade?.unit ?? "", job.byTime), job.workAt, job.syncedAt ?? Date.now(), job.pausedMs ?? 0, 0).money : job.quote))}
-            </p>
-          ) : null}
+          <p className="mt-2 text-lg font-bold">المبلغ المتفق {iqd(job.earned ?? job.quote ?? 0)}</p>
+          <p className="text-sm text-white/85">وحدة الحرفة: {trade?.unit ?? "زيارة"}. العدادان لا يُحسبان على الوقت.</p>
           {job.rating ? (
             <p className="mt-2 text-lg font-bold">تقييم هذه الرحلة: {"★".repeat(job.rating)}</p>
           ) : (
@@ -449,35 +423,6 @@ function Agreement({
       >
         إرسال هوية الوصول عبر واتساب
       </a>
-    </div>
-  );
-}
-
-function FareSlip({
-  quote,
-  unit,
-  startedAt,
-  endedAt,
-  pausedMs,
-  cityId,
-  earned,
-}: {
-  quote: number;
-  unit: string;
-  startedAt: number;
-  endedAt: number;
-  pausedMs: number;
-  cityId: string;
-  earned?: number | null;
-}) {
-  const due = meterDue(quote, unit, startedAt, endedAt, pausedMs, 0, cityId);
-  return (
-    <div className="mt-3 grid gap-1 text-sm">
-      <p className="text-lg font-bold">ملخص الكروة</p>
-      <p>الوقت: {due.clock}</p>
-      <p>الأجرة: {iqd(due.rate)} لكل {due.per}</p>
-      {due.factor > 1 ? <p>زحام بغداد: {due.rush ? "ذروة" : "خفيف"} · ×{due.factor}</p> : null}
-      <p className="text-lg font-bold">الكروة كاملة: {iqd(earned ?? due.money)}</p>
     </div>
   );
 }

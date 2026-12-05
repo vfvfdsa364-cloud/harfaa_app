@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { speakLine } from "@/lib/chime";
-import { WorkMeter } from "@/components/work-meter";
+import { CraftCounters } from "@/components/craft-counters";
 import { LiveTrack } from "@/components/live-track";
 import { RateCaptain } from "@/components/rate-captain";
 import { Dispute } from "@/components/dispute";
@@ -10,7 +10,7 @@ import { Shell } from "@/components/shell";
 import { TradeMark } from "@/components/trade-mark";
 import { AppMark } from "@/lib/brand";
 import { cityById, tradeById } from "@/data/catalog";
-import { billUnit, iqd, timeAgo, timedBill } from "@/lib/format";
+import { iqd, timeAgo } from "@/lib/format";
 import { mapsNav, validPoint, wazeNav } from "@/lib/geo";
 import { dealLabel } from "@/lib/deal";
 import { settlePrice } from "@/lib/match-api";
@@ -20,7 +20,7 @@ import { JobRadar } from "@/captain/radar";
 import { droppedName, useApp } from "@/lib/store";
 import { waHref, familyNote } from "@/lib/whatsapp";
 import { VisitBill } from "@/components/visit-bill";
-import { orderStatusLabel, passengerTrade } from "@/lib/order-status";
+import { orderStatusLabel } from "@/lib/order-status";
 import { shopVisit } from "@/lib/visit";
 import { EndedSearch, OpenFound } from "@/components/match-desk";
 import { RADAR_KM, searchStale } from "@/lib/match";
@@ -101,8 +101,6 @@ function RequestsPage() {
               req.status === "working";
             const asking = req.stage === "offer" && req.quote != null;
             const agreed = req.stage === "ask";
-            const rideMeter = passengerTrade(req.tradeId);
-            const timeMeter = timedBill(trade?.unit ?? "", req.byTime);
             const activeTrip = req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived");
             const state = dealLabel(req);
             const tone = refused ? "bg-[#9f1d1d] text-white" : req.status === "done" || sealed ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]";
@@ -137,29 +135,17 @@ function RequestsPage() {
                       شاهد الطريق على ويز
                     </a>
                   )}
-                  {req.stage === "arrived" && !req.workAt && !req.entry && (
+                  {(req.stage === "arrived" || req.status === "arrived") && !req.workAt && !req.entry && (
                     <ArriveNotice onYes={() => useApp.getState().allowEntry(req.id)} />
                   )}
-                  {req.status === "arrived" && !req.workAt && <ArrivalNote name={req.makerName || "الكابتن"} meter={rideMeter} />}
                   {req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived") && (
                     <div className="mt-3 grid gap-2">
-                      {(rideMeter || timeMeter) && req.workAt ? (
-                        <>
-                          <WorkMeter
-                            banner={rideMeter ? "المستحق" : "وقت العمل"}
-                            startedAt={req.workAt}
-                            quote={req.quote ?? 0}
-                            unit={billUnit(trade?.unit ?? "", req.byTime)}
-                            pausedMs={req.pausedMs ?? 0}
-                            pausedAt={req.pausedAt ?? 0}
-                            cityId={req.cityId}
-                          />
-                          {!rideMeter && <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />}
-                        </>
-                      ) : agreed || !rideMeter ? (
+                      {req.workAt ? (
+                        <CraftCounters quote={req.quote ?? 0} unit={trade?.unit ?? "زيارة"} running />
+                      ) : agreed ? (
                         <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
-                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
+                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">العدادان يبدآن بعد تأكيدك لوصول الكابتن. {iqd(req.quote ?? 0)}</p>
                       )}
                       {validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">
@@ -192,7 +178,7 @@ function RequestsPage() {
                     </div>
                   )}
                   {req.status === "done" && req.earned != null && req.earned > 0 && (
-                    <p className="mt-2 text-sm font-bold">استحقاق الكابتن حسب الوقت: {iqd(req.earned)}</p>
+                    <p className="mt-2 text-sm font-bold">المبلغ المتفق: {iqd(req.earned)}</p>
                   )}
                   {req.status === "done" && !req.customerRating && (
                     <RateCaptain requestId={req.id} name={req.makerName || ""} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
@@ -293,23 +279,16 @@ function CustomerPrice({ orderId, quote }: { orderId: string; quote: number }) {
 
 function ArriveNotice({ onYes }: { onYes: () => void }) {
   useEffect(() => {
-    speakLine("لقد وصل الكابتن إلى موقعك");
+    speakLine("لقد وصل الكابتن. أعطِ تأكيدك");
   }, []);
   return (
     <div className="mt-3 grid gap-2">
-      <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن إلى موقعك</p>
+      <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن. أعطِ تأكيدك</p>
       <button type="button" onClick={onYes} className="h-12 rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
-        أؤكد وصول الكابتن
+        تأكيد
       </button>
     </div>
   );
-}
-
-function ArrivalNote({ name, meter }: { name: string; meter: boolean }) {
-  useEffect(() => {
-    speakLine(`لقد وصل الكابتن ${name} مع عدته وفريقه`);
-  }, [name]);
-  return <p className="mt-3 rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن {name} مع عدته وفريقه.{meter ? " العداد يفتح الآن." : ""}</p>;
 }
 
 function CustomerFail({ requestId }: { requestId: string }) {

@@ -835,7 +835,7 @@ export const useApp = create<Store>()(
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
         if (!job) return;
         const syncedAt = Date.now();
-        const cue = "ك:لقد وصل الكابتن إلى موقعك";
+        const cue = "ك:لقد وصل الكابتن. أعطِ تأكيدك";
         const next = { ...job, stage: "arrived" as const, cue, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === job.id ? next : item)),
@@ -872,8 +872,7 @@ export const useApp = create<Store>()(
         if (!job) return;
         const syncedAt = Date.now();
         const workAt = job.workAt ?? syncedAt;
-        const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
-        const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+        const byTime = false;
         const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
@@ -902,16 +901,34 @@ export const useApp = create<Store>()(
       },
       allowEntry: (requestId) => {
         const req = get().requests.find((item) => item.id === requestId);
-        if (!req) return;
+        if (!req || req.workAt) return;
         const syncedAt = Date.now();
-        const cue = "ز:أكّد الزبون وصولك";
-        const nextReq = { ...req, entry: true, status: "arrived" as const, stage: "arrived" as const, cue, syncedAt };
+        const cue = "ز:أكّد الزبون وصولك. بدأ العدادان";
+        const workAt = syncedAt;
+        const byTime = false;
+        const quote = req.quote ?? 0;
+        const nextReq = {
+          ...req,
+          entry: true,
+          status: "working" as const,
+          stage: "work" as const,
+          workAt,
+          byTime,
+          quote,
+          cue,
+          pausedAt: null,
+          pausedMs: req.pausedMs ?? 0,
+          syncedAt,
+        };
         const job = get().captainJobs.find((item) => item.requestId === requestId);
+        const nextJob = job
+          ? { ...job, entry: true, stage: "work" as const, workAt, byTime, quote: job.quote ?? quote, cue, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt }
+          : null;
         set({
           requests: get().requests.map((item) => (item.id === requestId ? nextReq : item)),
-          captainJobs: job ? get().captainJobs.map((item) => (item.requestId === requestId ? { ...item, entry: true, cue, syncedAt } : item)) : get().captainJobs,
+          captainJobs: nextJob ? get().captainJobs.map((item) => (item.requestId === requestId ? nextJob : item)) : get().captainJobs,
         });
-        shareLive({ ...(job ?? requestAsJob(nextReq)), entry: true, stage: "arrived", status: "accepted", cue, syncedAt });
+        shareLive({ ...(nextJob ?? requestAsJob(nextReq)), entry: true, stage: "work", status: "accepted", workAt, byTime, quote: nextJob?.quote ?? quote, cue, syncedAt });
       },
       noteFail: (requestId, reason) => {
         const req = get().requests.find((item) => item.id === requestId);
@@ -939,13 +956,13 @@ export const useApp = create<Store>()(
       },
       payWorkFee: (id) => {
         const job = get().captainJobs.find((item) => item.id === id);
-        if (!job || job.status !== "accepted" || job.stage === "work") return;
+        if (!job || job.status !== "accepted") return;
+        if (job.requestId && get().payments.some((pay) => pay.requestId === job.requestId)) return;
         const quote = job.quote ?? 0;
         const begin = () => {
           const syncedAt = Date.now();
           const workAt = syncedAt;
-          const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
-          const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+          const byTime = false;
           const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
           const captain = get().captain;
           const city = CITIES.find((item) => item.id === job.cityId);
