@@ -49,18 +49,19 @@ export function validPoint(lat: unknown, lng: unknown): Point | null {
   return { lat: a, lng: b };
 }
 
-/** يبقي أدق قراءة. القفزة مع دقة أسوأ تُهمل، والقفزة البعيدة بلا قراءة أفضل تُهمل. */
+/** يبقي أدق قراءة. القفزة البعيدة بدقة سيئة تُهمل. التحرك الحقيقي بدقة جيدة يُقبل حتى لا يتجمد الموقع. */
 export function chooseFix(prev: Fix | null, next: Fix): Fix | null {
   const point = validPoint(next.lat, next.lng);
   if (!point) return prev;
-  const accuracy = Number.isFinite(next.accuracy) ? next.accuracy : 999;
+  const accuracy = Number.isFinite(next.accuracy) ? Math.max(0, next.accuracy) : 999;
   const fix = { lat: point.lat, lng: point.lng, accuracy };
   if (!prev) return accuracy > 2000 ? null : fix;
   const moved = kmBetween(prev, fix) * 1000;
   const better = accuracy + 20 < prev.accuracy;
+  const accurate = accuracy <= 50;
+  if (moved > 1500 && !accurate && !better) return prev;
   const worse = accuracy > Math.max(80, prev.accuracy * 2.5);
-  if (worse && !better) return prev;
-  if (!better && prev.accuracy <= 40 && moved > 2000) return prev;
+  if (worse && !better && moved > 30) return prev;
   return fix;
 }
 

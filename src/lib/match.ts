@@ -8,10 +8,11 @@ export const MATCH_OFFER_MS = 30_000;
 export const MATCH_OPEN_MS = 15 * 60 * 1000;
 export const CAPTAIN_SLOTS = 4;
 export const MATCH_SWAP_KM = 1;
+export const REACH_SLACK_KM = 0.8;
 
-/** نفس المحافظة توصل الطلب حتى لو تجاوز حلقة الرادار. بلا موقع لا تُخترع مسافة. */
+/** نفس المحافظة توصل الطلب حتى لو تجاوز حلقة الرادار. هامش قصير يمتص خطأ GPS عند حافة النطاق. بلا موقع لا تُخترع مسافة. */
 export function captainReachable(km: number | null, sameCity: boolean, limitKm: number) {
-  if (km != null && km <= limitKm) return true;
+  if (km != null && km <= limitKm + REACH_SLACK_KM) return true;
   return sameCity;
 }
 
