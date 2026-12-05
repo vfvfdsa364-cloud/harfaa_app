@@ -17,7 +17,7 @@ import { useApp, type Lang, type ThemeMode } from "@/lib/store";
 import { deviceKey, forgetEdition } from "@/lib/device-key";
 import { lockAccount } from "@/lib/access";
 import { listNotices } from "@/lib/notices";
-import { stopAlarm } from "@/lib/chime";
+import { primeAudio, silence, stopAlarm } from "@/lib/chime";
 import { dailyGuide } from "@/lib/guides";
 import { AppMark } from "@/lib/brand";
 import { RadarSwitches } from "@/components/match-desk";
@@ -109,7 +109,12 @@ function SettingsPage() {
           type="button"
           role="switch"
           aria-checked={sounds}
-          onClick={() => setSounds(!sounds)}
+          onClick={() => {
+            const next = !sounds;
+            setSounds(next);
+            if (next) void primeAudio();
+            else silence();
+          }}
           className={cn("h-8 w-14 rounded-full p-1", sounds ? "bg-[#146c36]" : "bg-[#c62828]")}
         >
           <span className={cn("block size-6 rounded-full bg-paper shadow", sounds ? "ms-auto" : "me-auto")} />

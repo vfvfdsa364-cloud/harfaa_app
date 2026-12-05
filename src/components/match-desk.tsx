@@ -178,6 +178,7 @@ function PriceChoice({
 
 export function CaptainMatch() {
   const here = useApp((s) => s.here);
+  const closedIds = useApp((s) => s.captainJobs.filter((job) => job.status === "done" || job.status === "cancelled" || job.status === "declined").map((job) => job.requestId || job.id));
   const captainPhone = useApp((s) => s.captain?.phone ?? "");
   const keyRef = useRef("");
   const [view, setView] = useState<CaptainMatchView | null>(null);
@@ -289,6 +290,15 @@ export function CaptainMatch() {
   if (view.phase === "searching" || offers.length === 0) {
     if (view.offer?.revealed) {
       const offer = view.offer;
+      const closed = closedIds.some((id) => id === offer.orderId || id === `j${offer.orderId}`);
+      if (closed) {
+        return (
+          <div className="mt-3">
+            {error && <MatchError text={error} onRetry={pull} />}
+            <JobRadar found={false} caption="جارِ البحث عن أقرب طلب حرفة على موقعك" />
+          </div>
+        );
+      }
       const saved = offer.stage === "ask" || offer.stage === "fee" || offer.stage === "go" || offer.stage === "arrived" || offer.stage === "pay" || offer.stage === "work";
       return (
         <div>

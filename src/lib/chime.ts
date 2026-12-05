@@ -112,6 +112,7 @@ export function playIncoming() {
     if (!current) return;
     const run = () => {
       if (current.state !== "running" || !master) return;
+      master.gain.value = LEVEL;
       const t = current.currentTime;
       bell(current, master, t, 523.25, 0.16, 0.55);
       bell(current, master, t + 0.12, 659.25, 0.14, 0.7);
@@ -182,7 +183,15 @@ export function stopAlarm() {
 
 export async function primeAudio() {
   const current = alarmAudio();
+  if (master) master.gain.value = LEVEL;
   if (current?.state === "suspended") await current.resume();
+}
+
+export function silence() {
+  stopAlarm();
+  stopOwnerSiren();
+  if (master) master.gain.value = 0;
+  if (typeof window !== "undefined") window.speechSynthesis?.cancel();
 }
 
 export async function unlockAlarm() {

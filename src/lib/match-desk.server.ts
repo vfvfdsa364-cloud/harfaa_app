@@ -978,7 +978,10 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
   `;
   if (waiting[0]) {
     const job = await readJob(sql, waiting[0].order_id).catch(() => null);
-    if (job && (job.status === "matched" || job.status === "accepted")) {
+    if (!job || job.status === "done" || job.status === "cancelled" || job.status === "declined") {
+      const closed = job?.status === "cancelled" || job?.status === "declined" ? job.status : "done";
+      await sql`update match_state set status = ${closed}, updated_at = ${Date.now()} where order_id = ${waiting[0].order_id} and status = 'matched'`;
+    } else if (job.status === "matched" || job.status === "accepted") {
       const place = customerPoint(job);
       const km = place && settings[0]?.last_lat != null && settings[0]?.last_lng != null
         ? kmBetween(place, { lat: Number(settings[0].last_lat), lng: Number(settings[0].last_lng) })

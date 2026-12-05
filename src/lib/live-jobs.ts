@@ -332,6 +332,13 @@ export const pushLiveJob = createServerFn({ method: "POST" })
       if (row.status === "done" || row.status === "cancelled" || row.status === "declined") await markFree(sql, captain, row.id);
       else if (row.status === "accepted" || row.status === "matched") await markBusy(sql, captain, row.id);
     }
+    if (row.status === "done" || row.status === "cancelled" || row.status === "declined") {
+      try {
+        await sql`update match_state set status = ${row.status}, updated_at = ${Date.now()} where order_id = ${row.id} and status = 'matched'`;
+      } catch {
+        /* إغلاق البطاقة لا يوقف حفظ الطلب */
+      }
+    }
     const fresh = row.status === "new" && (!prev || prev.status !== "new");
     const changed = !prev || prev.status !== row.status || prev.stage !== row.stage || prev.quote !== row.quote;
     if (fresh || changed) {
