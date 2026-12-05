@@ -15,7 +15,7 @@ export function captainReachable(km: number | null, sameCity: boolean, limitKm: 
   return sameCity;
 }
 
-/** أقرب حلقة فيها كابتن: ٥ ثم ١٥ ثم ٣٠ ثم ٥٠ كم. الطلب يذهب لهذه الحلقة فوراً. km السالب يعني الموقع غير معروف. */
+/** أقرب حلقة. تُستخدم للعرض فقط، لا لمنع بقية الحرفيين. */
 export function nearestRadar<T extends { km: number }>(rows: T[], radarKm = RADAR_KM): T[] {
   const known = rows.filter((row) => row.km >= 0).slice().sort((a, b) => a.km - b.km);
   for (const ring of [5, 15, 30, radarKm]) {
@@ -24,6 +24,11 @@ export function nearestRadar<T extends { km: number }>(rows: T[], radarKm = RADA
   }
   if (known.length) return [known[0]];
   return rows.filter((row) => row.km < 0).slice(0, 1);
+}
+
+/** كل حرفي داخل النطاق يصله الطلب في اللحظة نفسها. القبول الأول هو الفائز. */
+export function offerWave<T extends { km: number }>(rows: T[], radarKm = RADAR_KM): T[] {
+  return rows.filter((row) => row.km < 0 || row.km <= radarKm);
 }
 export const MATCH_BLOCK_MS = 60 * 60 * 1000;
 export const MATCH_FRESH_MS = 3 * 60 * 1000;

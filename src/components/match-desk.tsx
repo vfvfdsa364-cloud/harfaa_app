@@ -11,6 +11,7 @@ import { watchMatch } from "@/lib/match-live";
 import { saveOrderNotice } from "@/lib/notices";
 import { reportFault } from "@/lib/faults";
 import { requestsClosed } from "@/lib/credit";
+import { duePull } from "@/lib/delivery-rules";
 import { RADAR_KM, searchStale } from "@/lib/match";
 import { orderStatusLabel } from "@/lib/order-status";
 import { useApp, type CaptainJob } from "@/lib/store";
@@ -30,22 +31,37 @@ function useMatchPulse(pull: () => void, orderId?: string) {
   const pullRef = useRef(pull);
   pullRef.current = pull;
   useEffect(() => {
-    const poll = window.setInterval(() => pullRef.current(), 1000);
+    let last = 0;
+    const run = () => {
+      const now = Date.now();
+      if (!duePull(now, last, 800)) return;
+      last = now;
+      pullRef.current();
+    };
+    const poll = window.setInterval(run, 1000);
     const stop = watchMatch({
       orderId,
-      onPing: () => pullRef.current(),
-      onOpen: () => pullRef.current(),
-      onDown: () => pullRef.current(),
+      onPing: run,
+      onOpen: () => undefined,
+      onDown: () => undefined,
     });
-    pullRef.current();
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      run();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     const onPush = (event: MessageEvent) => {
       const kind = event.data?.type;
-      if (kind === "harfaa-pull" || kind === "harfaa-open") pullRef.current();
+      if (kind === "harfaa-pull" || kind === "harfaa-open") run();
     };
     navigator.serviceWorker?.addEventListener("message", onPush);
+    run();
     return () => {
       stop();
       window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
   }, [orderId]);
@@ -110,7 +126,7 @@ export function RadarSwitches() {
     setSmart(nextSmart);
     setError("");
     void setRadar({ data: { radarEnabled: nextRadar, smartAlertsEnabled: nextSmart, deviceKey: deviceKey() } })
-      .then(() => setNote(nextRadar && nextSmart ? "الرادار والإشعارات يعملان. يصلك أقرب طلب." : "لن يصلك طلب حتى يعمل المفتاحان معاً."))
+      .then(() => setNote(nextRadar && nextSmart ? "الرادار يعمل. يصلك طلب حرفتك ضمن ٥٠ كم فوراً، وأول قبول يغلقه." : "لن يصلك طلب حتى يعمل المفتاحان معاً."))
       .catch((reason) => {
         setNote("");
         setError(blame(reason, "/settings"));
@@ -252,7 +268,7 @@ export function CaptainMatch() {
       void heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } }).catch((reason) => setError(blame(reason, "/captain")));
     };
     send();
-    const timer = window.setInterval(send, 2500);
+    const timer = window.setInterval(send, 2000);
     return () => window.clearInterval(timer);
   }, [view?.radarEnabled, here?.lat, here?.lng]);
 
