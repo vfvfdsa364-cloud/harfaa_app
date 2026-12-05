@@ -86,6 +86,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
     (stage === "confirm" || stage === "offer" || stage === "ask" || stage === "fee" || stage === "go");
 
   function markHere() {
+    if (!job) return;
     signalArrival(job.id);
     if (!job.requestId) return;
     void pushJobMessage({
