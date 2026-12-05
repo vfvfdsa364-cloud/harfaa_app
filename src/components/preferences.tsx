@@ -70,15 +70,21 @@ export function Preferences() {
       if (state.liveError && state.liveError !== prev.liveError) say(state.liveError, true);
       if (state.locateError && state.locateError !== prev.locateError) say(state.locateError, true);
       for (const req of state.requests) {
+        if (role === "captain") continue;
         const old = prev.requests.find((item) => item.id === req.id);
         if (!old || old.status === req.status) continue;
         if (req.status === "declined") say("تحذير: رفض الحرفي الطلب.", false);
-        if (req.status === "cancelled") say("تحذير: لم يتم الاتفاق. ما انخصم أي مبلغ.", false);
+        if (req.status === "cancelled") {
+          say(req.failReason.startsWith("الزبون:") ? "تم إلغاء الطلب." : "تحذير: ألغى الكابتن الاتفاق. ما انخصم أي مبلغ.", false);
+        }
       }
       for (const job of state.captainJobs) {
+        if (role !== "captain") continue;
         const old = prev.captainJobs.find((item) => item.id === job.id);
         if (!old || old.status === job.status) continue;
-        if (job.status === "cancelled") say("تحذير: الزبون ألغى الاتفاق.", false);
+        if (job.status === "cancelled") {
+          say(job.failReason.startsWith("الكابتن:") ? "تم إلغاء الاتفاق." : "تحذير: الزبون ألغى الاتفاق.", false);
+        }
         if (job.status === "declined") say("تحذير: تم رفض الطلب.", false);
       }
     });

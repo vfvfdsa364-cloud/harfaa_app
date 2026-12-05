@@ -1192,7 +1192,7 @@ export const useApp = create<Store>()(
         const req = get().requests.find((item) => item.id === id || item.id === job?.requestId);
         const requestId = req?.id ?? job?.requestId;
         if (!requestId && !job) return;
-        const why = "لم يتم الاتفاق";
+        const why = get().role === "captain" ? "الكابتن: لم يتم الاتفاق" : "الزبون: لم يتم الاتفاق";
         const syncedAt = Date.now();
         const base = job ?? (req ? requestAsJob(req) : null);
         if (!base) return;
@@ -1282,7 +1282,7 @@ export const useApp = create<Store>()(
       cancelJob: (id, reason) => {
         const job = get().captainJobs.find((item) => item.id === id);
         if (!job) return;
-        const why = reason.trim();
+        const why = (get().role === "captain" ? `الكابتن: ${reason.trim()}` : reason.trim()).slice(0, 300);
         const syncedAt = Date.now();
         const next = { ...job, status: "cancelled" as const, failReason: why, rating: null, syncedAt };
         set({
