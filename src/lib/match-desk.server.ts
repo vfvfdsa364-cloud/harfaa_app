@@ -393,6 +393,7 @@ async function displaceFarthest(
 }
 
 async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace = true) {
+  if (job.status === "matched" || job.status === "accepted" || job.status === "done" || job.status === "cancelled" || job.status === "declined") return;
   const clock = await rollClock(sql, job);
   if (!clock || clock.accepted_captain) return;
   const state = await stateOf(sql, job.id);
@@ -436,7 +437,7 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
     void noteOffer(sql, job, row.captain_id, open).catch(() => undefined);
   }
   await saveState(sql, { orderId: job.id, status: made || already.some((row) => row.status === "pending") ? "offered" : "searching", skipped, missed: false });
-  if (job.status === "searching" || job.status === "offered" || job.status === "matched") await writeJob(sql, { ...job, status: "new" });
+  if (job.status === "searching" || job.status === "offered") await writeJob(sql, { ...job, status: "new" });
   tell(job.phone, "customer", job.id);
   if (!allowDisplace) return;
 }

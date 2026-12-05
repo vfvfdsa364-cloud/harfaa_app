@@ -94,6 +94,7 @@ function AppBody() {
 }
 
 const SITE = "https://harfaa.com";
+const SHARE_IMAGE = "https://www.harfaa.com/og.jpg";
 
 export const Route = createRootRoute({
   head: ({ matches }) => {
@@ -124,14 +125,14 @@ export const Route = createRootRoute({
       { property: "og:site_name", content: "حرفة" },
       { property: "og:type", content: "website" },
       { property: "og:locale", content: "ar_IQ" },
-      { property: "og:image", content: `${SITE}/og-image.png` },
-      { property: "og:image:type", content: "image/png" },
+      { property: "og:image", content: SHARE_IMAGE },
+      { property: "og:image:type", content: "image/jpeg" },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { property: "og:image:alt", content: "حرفة — حرفي لكل بيت في العراق" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "حرفة — حرفي لكل بيت في العراق" },
-      { name: "twitter:image", content: `${SITE}/og-image.png` },
+      { name: "twitter:image", content: SHARE_IMAGE },
       { name: "twitter:description", content: "حرفة، اطلب حرفي موثوق قريب منك بالعراق" },
     ],
     links: [

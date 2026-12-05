@@ -8,6 +8,7 @@ import { pulseLive, pushLiveJob, saveCaptainScore, type LiveJob } from "@/lib/li
 import { resumeAccess } from "@/lib/access";
 import { deviceKey, forgetEdition } from "@/lib/device-key";
 import { holdCredit, settleCash } from "@/lib/wallet";
+import { arrivalKeepsClock, arrivedPatch, workStartPatch } from "@/lib/work-clock";
 import { shouldTakeLive } from "@/lib/live-sync";
 import { billUnit, meterDue } from "@/lib/format";
 import { saveMember } from "@/lib/members";
@@ -833,13 +834,13 @@ export const useApp = create<Store>()(
       },
       signalArrival: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
-        if (!job) return;
+        if (!job || arrivalKeepsClock(job)) return;
         const syncedAt = Date.now();
         const cue = "ك:لقد وصل الكابتن. أعطِ تأكيدك";
-        const next = { ...job, stage: "arrived" as const, cue, syncedAt };
+        const next = { ...arrivedPatch(job), cue, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === job.id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, stage: "arrived", cue, syncedAt } : req)),
+          requests: get().requests.map((req) => (req.id === job.requestId ? { ...arrivedPatch(req), cue, syncedAt } : req)),
         });
         shareLive(next);
       },
@@ -868,17 +869,7 @@ export const useApp = create<Store>()(
         shareLive(next);
       },
       markArrived: (id) => {
-        const job = get().captainJobs.find((item) => item.id === id);
-        if (!job) return;
-        const syncedAt = Date.now();
-        const workAt = job.workAt ?? syncedAt;
-        const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "");
-        const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
-        set({
-          captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
-        });
-        shareLive(next);
+        get().signalArrival(id);
       },
       pauseWork: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
@@ -901,34 +892,17 @@ export const useApp = create<Store>()(
       },
       allowEntry: (requestId) => {
         const req = get().requests.find((item) => item.id === requestId);
-        if (!req || req.workAt) return;
+        if (!req || arrivalKeepsClock(req)) return;
         const syncedAt = Date.now();
-        const cue = "ز:أكّد الزبون وصولك. بدأ العدادان";
-        const workAt = req.workAt ?? syncedAt;
-        const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === req.tradeId)?.unit ?? "");
-        const quote = req.quote ?? 0;
-        const nextReq = {
-          ...req,
-          entry: true,
-          status: "working" as const,
-          stage: "work" as const,
-          workAt,
-          byTime,
-          quote,
-          cue,
-          pausedAt: null,
-          pausedMs: req.pausedMs ?? 0,
-          syncedAt,
-        };
+        const cue = "ز:أكّد الزبون وصولك";
+        const nextReq = { ...arrivedPatch(req), entry: true, cue, syncedAt };
         const job = get().captainJobs.find((item) => item.requestId === requestId);
-        const nextJob = job
-          ? { ...job, entry: true, stage: "work" as const, workAt, byTime, quote: job.quote ?? quote, cue, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt }
-          : null;
+        const nextJob = job && !arrivalKeepsClock(job) ? { ...arrivedPatch(job), entry: true, cue, syncedAt } : null;
         set({
           requests: get().requests.map((item) => (item.id === requestId ? nextReq : item)),
           captainJobs: nextJob ? get().captainJobs.map((item) => (item.requestId === requestId ? nextJob : item)) : get().captainJobs,
         });
-        shareLive({ ...(nextJob ?? requestAsJob(nextReq)), entry: true, stage: "work", status: "accepted", workAt, byTime, quote: nextJob?.quote ?? quote, cue, syncedAt });
+        shareLive({ ...(nextJob ?? requestAsJob(nextReq)), entry: true, stage: "arrived", status: "accepted", cue, syncedAt });
       },
       noteFail: (requestId, reason) => {
         const req = get().requests.find((item) => item.id === requestId);
@@ -961,15 +935,15 @@ export const useApp = create<Store>()(
         const quote = job.quote ?? 0;
         const begin = () => {
           const syncedAt = Date.now();
-          const workAt = job.workAt ?? syncedAt;
+          const started = workStartPatch(job, syncedAt);
           const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "");
-          const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
+          const next = { ...job, ...started, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
           const captain = get().captain;
           const city = CITIES.find((item) => item.id === job.cityId);
           const payId = `DJIQ-${Date.now().toString(36).toUpperCase()}`;
           set({
             captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
-            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
+            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, ...workStartPatch(req, syncedAt), status: "working" as const, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
             payments: [
               {
                 id: payId,

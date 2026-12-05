@@ -145,7 +145,7 @@ function RequestsPage() {
                       ) : agreed ? (
                         <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
-                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">العدادان يبدآن بعد تأكيدك لوصول الكابتن. {iqd(req.quote ?? 0)}</p>
+                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">العداد يبدأ عندما يضغط الكابتن بدء العمل. {iqd(req.quote ?? 0)}</p>
                       )}
                       {validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">

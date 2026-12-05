@@ -41,6 +41,7 @@ export type GrokHeadContext = {
   host?: string | null;
   cwd?: string;
   site?: OgSite;
+  skipPlatformChrome?: boolean;
 };
 
 export declare function readOgSite(cwd?: string): OgSite;

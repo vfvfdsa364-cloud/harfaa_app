@@ -388,6 +388,22 @@ function stripGrokExtensionsScript(html) {
   );
 }
 
+/** App share tags stay. Platform project, manifest, icon, and grok.me chrome go. */
+function stripGrokPlatformChrome(html) {
+  let next = stripGrokExtensionsScript(html);
+  next = next.replace(/<meta\b[^>]*>/gi, (tag) => {
+    if (/\bname\s*=\s*["']grok-project-id["']/i.test(tag)) return "";
+    if (/\bproperty\s*=\s*["']grok:app_id["']/i.test(tag)) return "";
+    if (/grok\.me/i.test(tag)) return "";
+    return tag;
+  });
+  next = next.replace(/<link\b[^>]*>/gi, (tag) => {
+    if (/__grok\/manifest/i.test(tag) || /__grok\/icon-180/i.test(tag) || /grok\.me/i.test(tag)) return "";
+    return tag;
+  });
+  return next;
+}
+
 export function stripShareMetaTags(html) {
   return String(html).replace(/<meta\b[^>]*>/gi, (tag) => {
     const attrs = [...tag.matchAll(/\b(?:property|name)\s*=\s*["']([^"']+)["']/gi)];
@@ -437,6 +453,7 @@ export function normalizeHeadContext(ctx = {}) {
 
 export function injectGrokPwaHead(html, ctx = {}) {
   if (typeof html !== "string") return html;
+  if (ctx.skipPlatformChrome) return stripGrokPlatformChrome(html);
   const { site, projectId, creator, creatorId, host, cwd } = normalizeHeadContext(ctx);
   const documentTitle = titleFromDocument(html);
   const appName = resolveOgTitle(
@@ -512,6 +529,7 @@ export function createHeadInjector(ctx = {}) {
       host: normalized.host,
       cwd: normalized.cwd,
       site: normalized.site,
+      skipPlatformChrome: ctx.skipPlatformChrome === true,
     });
 
   return {
