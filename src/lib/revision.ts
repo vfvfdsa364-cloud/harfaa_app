@@ -3,7 +3,7 @@ import { cityById, tradeById } from "@/data/catalog";
 import { assertRealPersonName } from "@/lib/real-name";
 
 export const saveRevision = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; kind?: string; summary?: string; proof?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const kind = String(row.kind ?? "").slice(0, 24);
@@ -40,7 +40,7 @@ export const saveRevision = createServerFn({ method: "POST" })
   });
 
 export const listRevisions = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { requireOwner } = await import("@/lib/owner-guard.server");
     const sql = await requireOwner("dossiers");
@@ -65,7 +65,7 @@ export const listRevisions = createServerFn({ method: "POST" })
   });
 
 export const decideRevision = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { id?: string; approve?: boolean };
     const id = String(row.id ?? "").slice(0, 80);
     if (!id) throw new Error("الطلب غير موجود");
@@ -101,7 +101,7 @@ export const decideRevision = createServerFn({ method: "POST" })
   });
 
 export const dropRevision = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const id = String((input as { id?: string } | null)?.id ?? "").slice(0, 80);
     if (!id) throw new Error("الطلب غير موجود");
     return { id };
@@ -206,7 +206,7 @@ async function applyProfile(sql: Awaited<ReturnType<typeof import("@/lib/db").ge
 }
 
 export const submitProfile = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as Partial<ProfileBody> & { phone?: string; deviceKey?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const deviceKey = String(row.deviceKey ?? "");
@@ -258,7 +258,7 @@ export const submitProfile = createServerFn({ method: "POST" })
   });
 
 export const readMyRevision = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const deviceKey = String(row.deviceKey ?? "");

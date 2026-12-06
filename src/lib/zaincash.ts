@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { parseConfirm, rejectClientMoney } from "@/lib/zaincash-policy";
 
 export const zaincashGate = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) {
       throw new Error("طلب غير صالح");
     }
@@ -14,7 +14,7 @@ export const zaincashGate = createServerFn({ method: "POST" })
   });
 
 export const startZaincashPayment = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     rejectClientMoney(input);
     const orderId = String((input as { orderId?: unknown } | null)?.orderId ?? "").trim();
     if (orderId && !/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) throw new Error("طلب غير صالح");
@@ -26,7 +26,7 @@ export const startZaincashPayment = createServerFn({ method: "POST" })
   });
 
 export const startWalletTopup = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const amount = Number((input as { amount?: unknown } | null)?.amount);
     const rawKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
     const deviceKey = /^[A-Za-z0-9_-]{43,128}$/.test(rawKey) ? rawKey : "";
@@ -41,7 +41,7 @@ export const startWalletTopup = createServerFn({ method: "POST" })
   });
 
 export const walletTopupGate = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");
     return {};
   })
@@ -51,14 +51,14 @@ export const walletTopupGate = createServerFn({ method: "POST" })
   });
 
 export const confirmZaincashPayment = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => parseConfirm(input))
+  .validator((input: unknown) => parseConfirm(input))
   .handler(async ({ data }) => {
     const { confirmPayment } = await import("./zaincash.server");
     return confirmPayment(data);
   });
 
 export const listZaincashPayments = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");
     return {};
   })
@@ -68,7 +68,7 @@ export const listZaincashPayments = createServerFn({ method: "POST" })
   });
 
 export const verifyZaincashPayment = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const id = String((input as { id?: unknown } | null)?.id ?? "");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
       throw new Error("عملية غير صالحة");

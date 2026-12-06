@@ -17,7 +17,7 @@ function phoneOf(input: unknown) {
 }
 
 export const listNotices = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => phoneOf(input))
+  .validator((input: unknown) => phoneOf(input))
   .handler(async ({ data }) => {
     const { requireActor } = await import("@/lib/access.server");
     await requireActor(data.deviceKey, data.phone);
@@ -30,7 +30,7 @@ export const listNotices = createServerFn({ method: "POST" })
   });
 
 export const saveOrderNotice = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const who = phoneOf(input);
     const title = clean((input as { title?: string } | null)?.title, 80);
     const body = clean((input as { body?: string } | null)?.body, 400);

@@ -23,7 +23,7 @@ export function cleanFault(value: unknown) {
 }
 
 export const reportFault = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { message?: string; path?: string };
     const message = cleanFault(row.message);
     const path = cleanFault(row.path).slice(0, 80);

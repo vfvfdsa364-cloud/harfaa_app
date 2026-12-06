@@ -258,7 +258,7 @@ function visibleJob(job: LiveJob, actorPhone: string, captain: boolean): LiveJob
 }
 
 export const pushLiveJob = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const deviceKey = String((input as { deviceKey?: string } | null)?.deviceKey ?? "");
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
     return Object.assign(asLive(input), { deviceKey });
@@ -380,7 +380,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
   });
 
 export const pulseLive = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as {
       id?: string;
       touch?: string;
@@ -439,7 +439,7 @@ export const pulseLive = createServerFn({ method: "POST" })
   });
 
 export const saveCaptainScore = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; tradeId?: string; deviceKey?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم غير صالح");
@@ -480,7 +480,7 @@ export const saveCaptainScore = createServerFn({ method: "POST" })
   });
 
 export const pullLiveJobs = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; tradeId?: string; cityId?: string; wide?: boolean; captainPhone?: string; since?: number };
     const phone = String(row.phone ?? "").replace(/\s/g, "").slice(0, 16);
     const tradeId = String(row.tradeId ?? "").slice(0, 40);

@@ -57,7 +57,7 @@ function keyOf(input: unknown) {
 }
 
 export const finishWork = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => keyOf(input))
+  .validator((input: unknown) => keyOf(input))
   .handler(async ({ data }) => {
     const { openCaptain } = await import("@/lib/access.server");
     const actor = await openCaptain(data.phone, data.deviceKey);
@@ -79,7 +79,7 @@ export const finishWork = createServerFn({ method: "POST" })
   });
 
 export const confirmWork = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const base = keyOf(input);
     return { ...base, yes: (input as { yes?: boolean }).yes === true };
   })

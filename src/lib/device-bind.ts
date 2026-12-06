@@ -10,21 +10,21 @@ function pair(input: unknown) {
 }
 
 export const deviceLinkStatus = createServerFn({ method: "POST" })
-  .inputValidator(pair)
+  .validator(pair)
   .handler(async ({ data }) => {
     const { deviceLinkState } = await import("./device-bind.server");
     return deviceLinkState(data.phone, data.deviceKey);
   });
 
 export const askDeviceLink = createServerFn({ method: "POST" })
-  .inputValidator(pair)
+  .validator(pair)
   .handler(async ({ data }) => {
     const { requestDeviceLink } = await import("./device-bind.server");
     return requestDeviceLink(data.phone, data.deviceKey);
   });
 
 export const useDeviceCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const base = pair(input);
     const code = String((input as { code?: string } | null)?.code ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(code)) throw new Error("الرمز غير صالح");
@@ -36,14 +36,14 @@ export const useDeviceCode = createServerFn({ method: "POST" })
   });
 
 export const ownerDeviceLinks = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { listDeviceLinks } = await import("./device-bind.server");
     return listDeviceLinks();
   });
 
 export const ownerDeviceDecide = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { id?: string; approve?: boolean };
     const id = String(row.id ?? "");
     if (!/^[0-9]+-[a-f0-9]{8}$/.test(id)) throw new Error("الطلب غير موجود");
@@ -55,7 +55,7 @@ export const ownerDeviceDecide = createServerFn({ method: "POST" })
   });
 
 export const ownerDeviceCode = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { issueDeviceCode } = await import("./device-bind.server");
     return issueDeviceCode();

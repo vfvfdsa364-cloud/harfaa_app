@@ -14,7 +14,7 @@ function validKey(value: unknown) {
 }
 
 export const requestAccessCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -32,7 +32,7 @@ export const requestAccessCode = createServerFn({ method: "POST" })
   });
 
 export const deskByDevice = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { purpose?: string; deviceKey?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { purpose, deviceKey: validKey(row.deviceKey) } as const;
@@ -43,7 +43,7 @@ export const deskByDevice = createServerFn({ method: "POST" })
   });
 
 export const deskStatus = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string; deviceKey?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose, deviceKey: validKey(row.deviceKey) } as const;
@@ -54,14 +54,14 @@ export const deskStatus = createServerFn({ method: "POST" })
   });
 
 export const ownerDeskCodes = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { listDeskCodes } = await import("@/lib/access.server");
     return listDeskCodes();
   });
 
 export const ownerApproveDesk = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose } as const;
@@ -72,7 +72,7 @@ export const ownerApproveDesk = createServerFn({ method: "POST" })
   });
 
 export const ownerRejectDesk = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose } as const;
@@ -83,7 +83,7 @@ export const ownerRejectDesk = createServerFn({ method: "POST" })
   });
 
 export const ownerDropDesk = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose } as const;
@@ -94,7 +94,7 @@ export const ownerDropDesk = createServerFn({ method: "POST" })
   });
 
 export const ownerMarkDesk = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose } as const;
@@ -105,7 +105,7 @@ export const ownerMarkDesk = createServerFn({ method: "POST" })
   });
 
 export const ownerAskDeskFix = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; purpose?: string };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     return { phone: cleanPhone(row.phone), purpose } as const;
@@ -116,7 +116,7 @@ export const ownerAskDeskFix = createServerFn({ method: "POST" })
   });
 
 export const releaseDevice = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
     return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
   })
@@ -126,7 +126,7 @@ export const releaseDevice = createServerFn({ method: "POST" })
   });
 
 export const resumeAccess = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
     return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
   })
@@ -136,7 +136,7 @@ export const resumeAccess = createServerFn({ method: "POST" })
   });
 
 export const lockAccount = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
     return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
   })
@@ -146,7 +146,7 @@ export const lockAccount = createServerFn({ method: "POST" })
   });
 
 export const ownerLockAccount = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string };
     return { phone: cleanPhone(row.phone) };
   })
@@ -156,7 +156,7 @@ export const ownerLockAccount = createServerFn({ method: "POST" })
   });
 
 export const confirmAccess = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; code?: string; deviceKey?: string; purpose?: string };
     const code = String(row.code ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(code)) throw new Error("تعذرت الموافقة. أعد إرسال الطلب.");

@@ -83,7 +83,7 @@ async function walletRow(sql: Sql, phone: string) {
   return { balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
 }
 
-async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: number }) {
+async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: number }, verifiedPhone = "") {
   const phone = job.phone.replace(/\s/g, "");
   const quote = Math.max(0, Math.round(job.quote));
   const priced = Math.min(quote, 250_000);
@@ -92,7 +92,7 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const { ZAIN_CASH_NUMBER } = await import("@/lib/owner-phone.server");
   if (phone === ZAIN_CASH_NUMBER) {
     const { accountPhone } = await import("@/lib/account-session.server");
-    const own = await accountPhone();
+    const own = (await accountPhone()) || verifiedPhone;
     if (own !== phone) throw new Error("محفظة حرفة مقفلة على هاتفها.");
   }
   const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;
@@ -113,9 +113,9 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   return walletRow(sql, phone);
 }
 
-export async function reserveJobFee(sql: Sql, job: { id: string; phone: string; quote: number }) {
+export async function reserveJobFee(sql: Sql, job: { id: string; phone: string; quote: number }, verifiedPhone = "") {
   if (await trialOpen(sql)) return null;
-  return holdQuote(sql, job);
+  return holdQuote(sql, job, verifiedPhone);
 }
 
 async function settleHold(sql: Sql, job: { id: string; phone: string; tradeId: string; quote: number }) {
@@ -180,6 +180,7 @@ export async function chargeJob(
   job: { id: string; phone: string; tradeId: string; quote: number; stage: string; status?: string },
   prevStage: string,
   prevStatus = "",
+  verifiedPhone = "",
 ) {
   if (await trialOpen(sql)) return;
   if (job.status === "cancelled" && prevStatus !== "cancelled") {
@@ -190,7 +191,7 @@ export async function chargeJob(
     await settleHold(sql, job);
     return;
   }
-  if (job.stage === "work" && prevStage !== "work") await holdQuote(sql, job);
+  if (job.stage === "work" && prevStage !== "work") await holdQuote(sql, job, verifiedPhone);
 }
 
 async function ownWallet(phone: string, deviceKey: string) {
@@ -209,7 +210,7 @@ function deviceOf(input: unknown) {
 }
 
 export const readWallet = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
     return { phone, deviceKey: deviceOf(input) };
@@ -224,7 +225,7 @@ export const readWallet = createServerFn({ method: "POST" })
   });
 
 export const redeemVoucher = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; code?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const code = String(row.code ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
@@ -254,7 +255,7 @@ export const redeemVoucher = createServerFn({ method: "POST" })
   });
 
 export const settleCash = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { id?: string; phone?: string; amount?: number };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const id = String(row.id ?? "").slice(0, 80);
@@ -278,7 +279,7 @@ export const settleCash = createServerFn({ method: "POST" })
   });
 
 export const topUpZain = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; amount?: number; reference?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const reference = String(row.reference ?? "").replace(/\s/g, "").slice(0, 40);
@@ -301,7 +302,7 @@ function receiptImage(raw: string) {
 }
 
 export const requestTopUp = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; reference?: string; image?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const reference = String(row.reference ?? "").replace(/\s/g, "").slice(0, 40);
@@ -356,7 +357,7 @@ export const requestTopUp = createServerFn({ method: "POST" })
   });
 
 export const listOwnReceipts = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
     return { phone };
@@ -371,7 +372,7 @@ export const listOwnReceipts = createServerFn({ method: "POST" })
   });
 
 export const listReceipts = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { requireOwner } = await import("@/lib/owner-guard.server");
     const sql = await requireOwner("receipts");
@@ -405,7 +406,7 @@ export const listReceipts = createServerFn({ method: "POST" })
   });
 
 export const holdCredit = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { id?: string; phone?: string; tradeId?: string; quote?: number };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const id = String(row.id ?? "").slice(0, 80);
@@ -422,14 +423,21 @@ export const holdCredit = createServerFn({ method: "POST" })
     }
     return withTransaction(async (sql) => {
       await ownWallet(data.phone, data.deviceKey);
-      await chargeJob(sql, { ...data, stage: "work", status: "accepted" }, "");
+      const { createHash } = await import("node:crypto");
+      const keyHash = createHash("sha256").update(data.deviceKey).digest("hex");
+      const bound = await sql<{ phone: string }>`
+        select phone from signed_devices
+        where phone = ${data.phone} and key_hash = ${keyHash} and revoked_at is null
+        limit 1
+      `.catch(() => []);
+      await chargeJob(sql, { ...data, stage: "work", status: "accepted" }, "", "", bound[0]?.phone ?? "");
       const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
       return { trial: false, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     });
   });
 
 export const orderCard = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; amount?: number; reference?: string; image?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const reference = String(row.reference ?? "").replace(/\s/g, "").slice(0, 40);
@@ -476,7 +484,7 @@ export const orderCard = createServerFn({ method: "POST" })
   });
 
 export const myCardOrders = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
     return { phone };
@@ -510,7 +518,7 @@ export const myCardOrders = createServerFn({ method: "POST" })
   });
 
 export const listCardOrders = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const { requireOwner } = await import("@/lib/owner-guard.server");
     const sql = await requireOwner("card-orders");
@@ -532,7 +540,7 @@ export const listCardOrders = createServerFn({ method: "POST" })
   });
 
 export const revealCard = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const id = String((input as { id?: string } | null)?.id ?? "").slice(0, 80);
     if (id.length < 4) throw new Error("الطلب غير موجود");
     return { id };
@@ -608,7 +616,7 @@ function walletPhone(input: unknown) {
 }
 
 export const loadInternalWallet = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => ({ phone: walletPhone(input), deviceKey: deviceOf(input) }))
+  .validator((input: unknown) => ({ phone: walletPhone(input), deviceKey: deviceOf(input) }))
   .handler(async ({ data }) => {
     await ownWallet(data.phone, data.deviceKey);
     const { getSql } = await import("@/lib/db");
@@ -659,7 +667,7 @@ export const loadInternalWallet = createServerFn({ method: "POST" })
   });
 
 export const issueInternalCard = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; amount?: number };
     const amount = Number(row.amount);
     if (!VOUCHER_AMOUNTS.includes(amount as (typeof VOUCHER_AMOUNTS)[number])) throw new Error("الفئة غير معتمدة");
@@ -671,7 +679,7 @@ export const issueInternalCard = createServerFn({ method: "POST" })
   });
 
 export const mintVouchers = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; amount?: number; count?: number };
     const amount = Number(row.amount);
     const count = Math.min(20, Math.max(1, Math.round(Number(row.count) || 1)));

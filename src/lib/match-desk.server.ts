@@ -793,7 +793,7 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     const member = await tx<{ name: string }>`select name from members where phone = ${who.phone} limit 1`;
     const quote = Math.max(0, Math.round(Number(job.quote) || 0));
     const { reserveJobFee } = await import("@/lib/wallet");
-    if (quote > 0) await reserveJobFee(tx, { id: job.id, phone: who.phone, quote });
+    if (quote > 0) await reserveJobFee(tx, { id: job.id, phone: who.phone, quote }, who.phone);
     const state = await stateOf(tx, job.id);
     await saveState(tx, { orderId: job.id, status: "matched", captainId: who.phone, skipped: skippedOf(state?.skipped ?? "[]"), missed: false });
     await writeJob(tx, {

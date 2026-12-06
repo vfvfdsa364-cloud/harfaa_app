@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 export const saveVehiclePaper = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as {
       phone?: string;
       tradeId?: string;

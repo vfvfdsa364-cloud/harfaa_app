@@ -18,7 +18,7 @@ export const rosterPulse = createServerFn({ method: "GET" }).handler(async () =>
 });
 
 export const setRadar = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { radarEnabled?: boolean; smartAlertsEnabled?: boolean };
     return { radarEnabled: Boolean(row.radarEnabled), smartAlertsEnabled: Boolean(row.smartAlertsEnabled), deviceKey: deviceOf(input) };
   })
@@ -28,7 +28,7 @@ export const setRadar = createServerFn({ method: "POST" })
   });
 
 export const heartbeat = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { lat?: number; lng?: number; accuracy?: number; tradeId?: string };
     const lat = Number(row.lat);
     const lng = Number(row.lng);
@@ -63,7 +63,7 @@ export function releaseSearch(orderId: string) {
 }
 
 export const startSearch = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { clientKey?: string };
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     const clientKey = String(row.clientKey ?? "").slice(0, 80);
@@ -75,7 +75,7 @@ export const startSearch = createServerFn({ method: "POST" })
   });
 
 export const respondOffer = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { offerId?: string; accept?: boolean };
     const offerId = String(row.offerId ?? "").slice(0, 80);
     if (offerId.length < 4) throw new Error("العرض غير موجود.");
@@ -87,7 +87,7 @@ export const respondOffer = createServerFn({ method: "POST" })
   });
 
 export const settlePrice = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { offerId?: string; action?: string; amount?: number };
     const action = row.action;
     if (action !== "agree" && action !== "counter" && action !== "decline" && action !== "accept" && action !== "reject" && action !== "rebid") {
@@ -108,7 +108,7 @@ export const settlePrice = createServerFn({ method: "POST" })
   });
 
 export const customerRespond = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { accept?: boolean };
     return { orderId: orderOf(input), accept: Boolean(row.accept), deviceKey: deviceOf(input) };
   })
@@ -118,7 +118,7 @@ export const customerRespond = createServerFn({ method: "POST" })
   });
 
 export const customerWatch = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     return { orderId: orderOf(input), deviceKey: deviceOf(input), phone: /^07\d{9}$/.test(phone) ? phone : "" };
   })
@@ -128,7 +128,7 @@ export const customerWatch = createServerFn({ method: "POST" })
   });
 
 export const captainWatch = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => ({ deviceKey: deviceOf(input) }))
+  .validator((input: unknown) => ({ deviceKey: deviceOf(input) }))
   .handler(async ({ data }) => {
     const { captainWatch: run } = await import("@/lib/match-desk.server");
     return run(data.deviceKey);

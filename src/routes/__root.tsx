@@ -133,6 +133,24 @@ export const Route = createRootRoute({
       { name: "twitter:title", content: "حرفة — حرفي لكل بيت في العراق" },
       { name: "twitter:image", content: `${SITE}/og-image.png` },
       { name: "twitter:description", content: "حرفة، اطلب حرفي موثوق قريب منك بالعراق" },
+      {
+        "script:ld+json": {
+          "@context": "https://schema.org",
+          "@type": "MobileApplication",
+          name: "حرفة",
+          operatingSystem: "Android, iOS",
+          applicationCategory: "BusinessApplication",
+          installUrl: "https://harfaa.com/",
+          url: "https://harfaa.com/",
+          inLanguage: "ar",
+          offers: { "@type": "Offer", price: "0", priceCurrency: "IQD" },
+          description: "تطبيق حرفة لطلب حرفي قريب في العراق. يُثبَّت مجاناً على الآيفون والأندرويد من الشاشة الرئيسية.",
+        },
+      },
+    ],
+    scripts: [
+      { src: "/boot.js" },
+      { src: "/sw-register.js", defer: true },
     ],
     links: [
       { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
@@ -161,27 +179,8 @@ export const Route = createRootRoute({
               "header nav.desk-nav{display:none!important}nav.phone-nav{position:fixed;inset-inline:0;bottom:0;z-index:40;background:#fff}nav.phone-nav ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:0;list-style:none}@media (min-width:768px){header nav.desk-nav{display:flex!important}nav.phone-nav{display:none!important}}",
           }}
         />
-        <script src="/boot.js"></script>
-        <script src="/sw-register.js" defer></script>
       </head>
       <body>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "MobileApplication",
-              name: "حرفة",
-              operatingSystem: "Android, iOS",
-              applicationCategory: "BusinessApplication",
-              installUrl: "https://harfaa.com/",
-              url: "https://harfaa.com/",
-              inLanguage: "ar",
-              offers: { "@type": "Offer", price: "0", priceCurrency: "IQD" },
-              description: "تطبيق حرفة لطلب حرفي قريب في العراق. يُثبَّت مجاناً على الآيفون والأندرويد من الشاشة الرئيسية.",
-            }),
-          }}
-        />
         <PreviewHostBridge />
         <ChunkGuard />
         <AppBody />

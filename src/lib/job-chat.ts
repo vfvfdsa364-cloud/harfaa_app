@@ -53,7 +53,7 @@ async function ownJob(jobId: string, deviceKey: string, sender?: "customer" | "c
 }
 
 export const listJobMessages = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const jobId = String((input as { jobId?: string } | null)?.jobId ?? "").trim();
     if (!/^r[a-z0-9]{4,24}$/i.test(jobId)) throw new Error("طلب غير صالح");
     if (!allow(`list:${jobId}`, 120)) throw new Error("محاولات كثيرة. استنى دقيقة.");
@@ -88,7 +88,7 @@ export const listJobMessages = createServerFn({ method: "POST" })
   });
 
 export const pushJobMessage = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = prepareChatMessage((input ?? {}) as Parameters<typeof prepareChatMessage>[0]);
     if (!allow(`push:${row.jobId}`)) throw new Error("محاولات كثيرة. استنى دقيقة.");
     return { ...row, deviceKey: deviceOf(input) };

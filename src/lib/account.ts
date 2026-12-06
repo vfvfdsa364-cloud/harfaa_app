@@ -78,7 +78,7 @@ async function db() {
 }
 
 export const claimAccountSession = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
     const deviceKey = String(row.deviceKey ?? "");
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
@@ -110,7 +110,7 @@ export const claimAccountSession = createServerFn({ method: "POST" })
   });
 
 export const readDeleteCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) return { phone: "" };
     return { phone };
@@ -120,7 +120,7 @@ export const readDeleteCode = createServerFn({ method: "POST" })
   });
 
 export const requestDeleteCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => ({ phone: cleanPhone((input as { phone?: string } | null)?.phone) }))
+  .validator((input: unknown) => ({ phone: cleanPhone((input as { phone?: string } | null)?.phone) }))
   .handler(async ({ data }) => {
     const { accountPhone } = await import("@/lib/account-session.server");
     const current = await accountPhone();
@@ -160,7 +160,7 @@ export const requestDeleteCode = createServerFn({ method: "POST" })
   });
 
 export const eraseAccount = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; code?: string; deviceKey?: string };
     const code = String(row.code ?? "").replace(/\s/g, "");
     const deviceKey = String(row.deviceKey ?? "");

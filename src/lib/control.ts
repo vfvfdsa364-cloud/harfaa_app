@@ -4,7 +4,7 @@ import { banLabel } from "@/lib/ban-reasons";
 import { tradeFromDossier } from "@/data/catalog";
 
 export const appPower = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");
     return {};
   })
@@ -14,7 +14,7 @@ export const appPower = createServerFn({ method: "POST" })
   });
 
 export const setAppPower = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { open?: boolean; password?: string };
     const password = String(row.password ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(password)) throw new Error("اكتب كلمة المرور");
@@ -49,7 +49,7 @@ export const getControl = createServerFn({ method: "POST" }).handler(async () =>
 });
 
 export const factoryReset = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const scope = String((input as { scope?: string } | null)?.scope ?? "");
     if (scope !== "panel" && scope !== "captain" && scope !== "customer") throw new Error("اختر اللوحة أو الكابتن أو الزبون");
     return { scope: scope as "panel" | "captain" | "customer" };
@@ -144,7 +144,7 @@ async function factoryTableExists(sql: Awaited<ReturnType<typeof factoryOwner>>,
 }
 
 export const factoryBackup = createServerFn({ method: "POST" })
-  .inputValidator(factoryInput)
+  .validator(factoryInput)
   .handler(async ({ data }) => {
     const sql = await factoryOwner(data.pin);
     await sql`
@@ -178,7 +178,7 @@ export const factoryBackup = createServerFn({ method: "POST" })
   });
 
 export const factoryWipe = createServerFn({ method: "POST" })
-  .inputValidator(factoryInput)
+  .validator(factoryInput)
   .handler(async ({ data }) => {
     if (data.backupId.length < 4) throw new Error("النسخة الاحتياطية غير موجودة");
     const sql = await factoryOwner(data.pin);
@@ -269,7 +269,7 @@ async function openOwner(action: string) {
 }
 
 export const ownerLogin = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const pin = String((input as { pin?: string } | null)?.pin ?? "").replace(/\s/g, "");
     return { pin };
   })
@@ -288,7 +288,7 @@ async function purgeOwnerPanel(_sql: Awaited<ReturnType<typeof openOwner>>, _now
 }
 
 export const ownerBrief = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const sql = await openOwner("brief");
     const now = Date.now();
@@ -649,7 +649,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
   });
 
 export const ownerSource = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { password?: string; path?: string };
     const path = String(row.path ?? "").replaceAll("\\", "/");
     const password = String(row.password ?? "").replace(/\s/g, "");
@@ -665,7 +665,7 @@ export const ownerSource = createServerFn({ method: "POST" })
   });
 
 export const setOwnedFee = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; feeRate?: number };
     const feeRate = 10;
     return { feeRate };
@@ -677,7 +677,7 @@ export const setOwnedFee = createServerFn({ method: "POST" })
   });
 
 export const releaseJobFee = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; id?: string };
     const id = String(row.id ?? "").trim();
     if (!/^r[a-z0-9]{4,24}$/i.test(id)) throw new Error("الطلب غير صالح");
@@ -711,7 +711,7 @@ export const getBrandMarks = createServerFn({ method: "GET" }).handler(async () 
 });
 
 export const setBrandMark = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; kind?: string; image?: string };
     const kind = row.kind === "captain" ? "captain" : row.kind === "customer" ? "customer" : "";
     const image = String(row.image ?? "");
@@ -731,7 +731,7 @@ export const setBrandMark = createServerFn({ method: "POST" })
   });
 
 export const banUser = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; phone?: string; reason?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const reason = String(row.reason ?? "");
@@ -764,7 +764,7 @@ export const banUser = createServerFn({ method: "POST" })
   });
 
 export const assignMemberRole = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; role?: string; tradeId?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const role = row.role === "captain" ? "captain" : row.role === "customer" ? "customer" : "";
@@ -798,7 +798,7 @@ export const assignMemberRole = createServerFn({ method: "POST" })
   });
 
 export const memberFile = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -823,7 +823,7 @@ export const memberFile = createServerFn({ method: "POST" })
   });
 
 export const sendNotice = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -846,7 +846,7 @@ export const sendNotice = createServerFn({ method: "POST" })
   });
 
 export const ownerMail = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const sql = await openOwner("mail");
     const rows = await sql<{ id: string; phone: string; title: string; body: string; created_at: number }>`
@@ -856,7 +856,7 @@ export const ownerMail = createServerFn({ method: "POST" })
   });
 
 export const postMail = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { audience?: string; phone?: string; title?: string; body?: string };
     const audience = row.audience === "customer" || row.audience === "captain" || row.audience === "one" ? row.audience : "all";
     const phone = String(row.phone ?? "").replace(/\s/g, "");
@@ -906,7 +906,7 @@ async function stampRenew(sql: Awaited<ReturnType<typeof openOwner>>, phones: st
 }
 
 export const trashMember = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; days?: number };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const days = Number(row.days);
@@ -932,7 +932,7 @@ export const trashMember = createServerFn({ method: "POST" })
   });
 
 export const liftBan = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; phone?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
@@ -945,7 +945,7 @@ export const liftBan = createServerFn({ method: "POST" })
   });
 
 export const openDossiers = createServerFn({ method: "POST" })
-  .inputValidator(() => ({}))
+  .validator(() => ({}))
   .handler(async () => {
     const sql = await openOwner("dossiers");
     const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
@@ -984,7 +984,7 @@ export const openDossiers = createServerFn({ method: "POST" })
   });
 
 export const openDossier = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -1010,7 +1010,7 @@ export const openDossier = createServerFn({ method: "POST" })
   });
 
 export const approveCaptainFile = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -1047,7 +1047,7 @@ export const approveCaptainFile = createServerFn({ method: "POST" })
   });
 
 export const rejectCaptainFile = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -1074,7 +1074,7 @@ export const rejectCaptainFile = createServerFn({ method: "POST" })
   });
 
 export const dropCaptainFile = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("الرقم غير صالح");
     return { phone };
@@ -1087,7 +1087,7 @@ export const dropCaptainFile = createServerFn({ method: "POST" })
   });
 
 export const setTrial = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { pin?: string; open?: boolean };
     return { open: row.open === true };
   })

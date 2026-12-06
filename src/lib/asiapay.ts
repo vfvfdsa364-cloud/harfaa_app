@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 export const asiaHawalaGate = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");
     return {};
   })
@@ -11,7 +11,7 @@ export const asiaHawalaGate = createServerFn({ method: "POST" })
   });
 
 export const startAsiaTopup = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const amount = Number((input as { amount?: unknown } | null)?.amount);
     const deviceKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
     if (![5000, 10000, 15000, 20000, 25000].includes(amount)) throw new Error("الفئة غير معتمدة");
@@ -24,7 +24,7 @@ export const startAsiaTopup = createServerFn({ method: "POST" })
   });
 
 export const confirmAsiaTopup = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const orderId = String((input as { orderId?: unknown } | null)?.orderId ?? "");
     const deviceKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
     if (!/^asia[a-z0-9]{10,24}$/.test(orderId)) throw new Error("عملية غير صالحة");

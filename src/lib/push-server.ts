@@ -43,7 +43,7 @@ export const vapidPublic = createServerFn({ method: "GET" }).handler(async () =>
 });
 
 export const savePushSub = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { endpoint?: string; p256dh?: string; auth?: string; phone?: string; tradeId?: string; cityId?: string; ping?: boolean };
     const endpoint = String(row.endpoint ?? "");
     if (!endpoint.startsWith("https://")) throw new Error("اشتراك غير صالح");

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 export const saveMember = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as {
       phone?: string;
       name?: string;
@@ -71,7 +71,7 @@ export const saveMember = createServerFn({ method: "POST" })
   });
 
 export const fileCaptain = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; name?: string; tradeId?: string; cityId?: string; address?: string; age?: number | null; fitness?: string; deviceKey?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);

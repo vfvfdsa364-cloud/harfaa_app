@@ -65,7 +65,7 @@ self.addEventListener("push", (event) => {
         data: { url: sameOriginPath(data.url) || "/captain" },
       })
       .then(() =>
-        clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
           for (const client of list) client.postMessage({ type: "harfaa-pull" });
         }),
       ),
@@ -76,7 +76,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl = sameOriginPath(event.notification.data?.url) || "/captain/jobs";
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       const absolute = new URL(targetUrl, self.location.origin).href;
       for (const client of clientList) {
         if (!client.url.includes(self.location.host)) continue;
@@ -90,7 +90,7 @@ self.addEventListener("notificationclick", (event) => {
         }
         if ("focus" in client) return client.focus();
       }
-      if (clients.openWindow) return clients.openWindow(absolute);
+      if (self.clients.openWindow) return self.clients.openWindow(absolute);
     }),
   );
 });

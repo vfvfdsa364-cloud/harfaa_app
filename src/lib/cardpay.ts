@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 export const cardGatewayGate = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");
     return {};
   })
