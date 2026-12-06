@@ -315,7 +315,7 @@ export function CaptainRegister() {
       )}
       <label className="grid gap-1.5 text-sm font-medium">
         الاسم الكامل
-        <span className="text-xs font-normal text-stone">إلزامي كما في الهوية. يظهر لفريق حرفة. نفس رقم الزبون مقبول إذا حددت الحرفة، والاستمارة تُفحص قبل الاعتماد.</span>
+        <span className="text-xs font-normal text-stone">إلزامي كما في الهوية. رقم واحد لحساب الكابتن، واسم واحد. إذا اكتملت الاستمارة يُفتح التطبيق، ويراجعها فريق حرفة بعد الفتح.</span>
         <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="الاسم الثلاثي" className="h-12 rounded-xl bg-sand px-3 font-normal outline-none ring-1 ring-line" />
       </label>
       <label className="grid gap-1.5 text-sm font-medium">
@@ -355,7 +355,7 @@ export function CaptainRegister() {
           أوافق على جميع <Link to="/terms" className="text-[#123a66] underline">شروط الاستخدام</Link>
         </span>
       </label>
-      {editing ? null : waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة تُفتح واجهة الكابتن. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
+      {editing ? null : waiting && <p className="text-sm leading-6 text-[#123a66]">إذا اكتملت الاستمارة تُفتح واجهة الكابتن فوراً. فريق حرفة يراجع الملف بعد الفتح.</p>}
       <button type="submit" disabled={sending || (waiting && !canResend && !captain)} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
         {captain ? "حفظ التعديل" : waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
       </button>

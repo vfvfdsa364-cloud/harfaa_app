@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ownerApproveDesk, ownerDeskCodes, ownerDropDesk, ownerRejectDesk } from "@/lib/access";
+import { ownerApproveDesk, ownerAskDeskFix, ownerDeskCodes, ownerDropDesk, ownerMarkDesk, ownerRejectDesk } from "@/lib/access";
 import { playSuccess } from "@/lib/chime";
 
-type Row = { phone: string; purpose: "customer" | "captain"; name: string; code: string; email?: string; address?: string; createdAt: number };
+type Row = { phone: string; purpose: "customer" | "captain"; name: string; code: string; email?: string; address?: string; createdAt: number; review?: "pending" | "auto"; fixAsked?: boolean };
 
 export function DeskCodes() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -21,8 +21,8 @@ export function DeskCodes() {
               const captain = row.purpose === "captain";
               const who = row.name || (captain ? "حرفي جديد" : "زبون جديد");
               if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-                new Notification(captain ? "استمارة حرفي جديد" : "استمارة زبون جديد", {
-                  body: `${who} بانتظار الموافقة أو الرفض.`,
+                new Notification(captain ? "استمارة حرفي" : "استمارة زبون", {
+                  body: row.review === "auto" ? `${who} فُتح تلقائياً. راجع الملف.` : `${who} بانتظار الموافقة أو الرفض.`,
                   tag: captain ? "harfaa-desk-captain" : `harfaa-desk-customer-${row.phone}`,
                 });
               }
@@ -45,12 +45,12 @@ export function DeskCodes() {
     <section className="rounded-[1.75rem] bg-paper p-4 text-ink ring-1 ring-line">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold text-[#7a5c0a]">بانتظار الفريق</p>
+          <p className="text-[11px] font-bold text-[#7a5c0a]">مراجعة الفريق</p>
           <h2 className="text-base font-bold">طلبات التسجيل</h2>
         </div>
         <span className="rounded-full bg-[#10233d] px-2.5 py-1 text-xs font-bold text-white">{rows.length}</span>
       </div>
-      <p className="mt-1 text-xs leading-5 text-stone">كل جولة ساعة. بعد ربع ساعة يقدر الزبون أو الكابتن يعيد الإرسال، فترتفع الاستمارة ويتجدد التنبيه والرمز يبقى نفسه.</p>
+      <p className="mt-1 text-xs leading-5 text-stone">من أكمل الشروط يُفتح حسابه فوراً، ويبقى هنا للمراجعة. رقم واحد لحساب واحد، واسم واحد. إن وُجد خطأ يُحذف الحساب أو يُطلب تعديل الملف.</p>
       <ul className="mt-3 grid gap-2">
         {rows.length === 0 && <li className="text-xs text-stone">لا توجد طلبات تسجيل.</li>}
         {rows.map((row) => {
@@ -64,7 +64,40 @@ export function DeskCodes() {
               {row.email ? <span className="block text-sm font-bold" dir="ltr">{row.email}</span> : null}
               {row.address ? <span className="block text-xs text-stone">{row.address}</span> : null}
               <span className="text-xs text-stone">{new Date(row.createdAt).toLocaleString("ar-IQ")}</span>
+              {row.review === "auto" ? <span className="mt-1 block text-xs font-bold text-[#146c36]">{row.fixAsked ? "طُلب تعديل الملف" : "فُتح تلقائياً · بانتظار مراجعتك"}</span> : null}
             </span>
+            {row.review === "auto" ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void ownerMarkDesk({ data: { phone: row.phone, purpose: row.purpose } })
+                      .then(() => {
+                        setNote(`تمت مراجعة ${title}`);
+                        load();
+                      })
+                      .catch(() => setNote("تعذرت المراجعة"));
+                  }}
+                  className="h-12 w-full rounded-xl bg-[#146c36] text-sm font-bold text-white"
+                >
+                  تم الفحص
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void ownerAskDeskFix({ data: { phone: row.phone, purpose: row.purpose } })
+                      .then(() => {
+                        setNote(`طُلب من ${title} تعديل الملف`);
+                        load();
+                      })
+                      .catch(() => setNote("تعذر طلب التعديل"));
+                  }}
+                  className="h-12 w-full rounded-xl bg-white text-sm font-bold text-[#123a66] ring-1 ring-[#123a66]"
+                >
+                  اطلب تعديل الملف
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -95,10 +128,11 @@ export function DeskCodes() {
                 رفض
               </button>
             </div>
+            )}
             <button
               type="button"
               onClick={() => {
-                if (!window.confirm(`حذف استمارة ${title} نهائياً من اللوحة؟`)) return;
+                if (!window.confirm(`حذف حساب ${title} نهائياً؟ يُغلق التطبيق على هذا الرقم.`)) return;
                 void ownerDropDesk({ data: { phone: row.phone, purpose: row.purpose } })
                   .then(() => {
                     setNote(`حُذفت استمارة ${title} نهائياً`);

@@ -145,6 +145,11 @@ export function RegisterDialog() {
         register(name.trim(), clean, place);
         return;
       }
+      if (row.state === "approved" && "code" in row && row.code) {
+        setWaiting(false);
+        void finish(String(row.code));
+        return;
+      }
       setAgainAt(Number(row.retryAt) || Date.now() + 15 * 60 * 1000);
     }).catch((reason) => {
       setWaiting(false);
@@ -202,7 +207,7 @@ export function RegisterDialog() {
             <div>
               <Dialog.Title className="text-lg font-bold">سجّل كزبون</Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-stone">
-                اكتب اسمك ورقم هاتفك. بعد موافقة فريق حرفة تُغلق هذه النافذة وينفتح التطبيق.
+                اكتب اسمك ورقم هاتفك. إذا اكتملت الاستمارة يُفتح التطبيق فوراً، ويراجع فريق حرفة الملف بعد الفتح.
               </Dialog.Description>
             </div>
             <GateExit />
@@ -257,7 +262,7 @@ export function RegisterDialog() {
             >
               {waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
             </button>
-            {waiting && <p className="text-sm leading-6 text-[#123a66]">طلبك عند فريق حرفة. عند الموافقة ينفتح التطبيق تلقائياً. إذا تأخر الرد، أعد الإرسال بعد ربع ساعة.</p>}
+            {waiting && <p className="text-sm leading-6 text-[#123a66]">يتم فتح التطبيق إذا كانت الاستمارة مكتملة. فريق حرفة يراجع الملف بعد الفتح.</p>}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

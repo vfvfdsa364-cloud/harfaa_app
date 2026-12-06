@@ -93,6 +93,28 @@ export const ownerDropDesk = createServerFn({ method: "POST" })
     return dropDeskCode(data);
   });
 
+export const ownerMarkDesk = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { markDeskReviewed } = await import("@/lib/access.server");
+    return markDeskReviewed(data);
+  });
+
+export const ownerAskDeskFix = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; purpose?: string };
+    const purpose = row.purpose === "captain" ? "captain" : "customer";
+    return { phone: cleanPhone(row.phone), purpose } as const;
+  })
+  .handler(async ({ data }) => {
+    const { askDeskFix } = await import("@/lib/access.server");
+    return askDeskFix(data);
+  });
+
 export const releaseDevice = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; deviceKey?: string };
