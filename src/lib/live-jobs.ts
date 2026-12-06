@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { withoutOldTrip } from "@/lib/trip-keep";
 import { cleanBids, type PriceBid } from "@/lib/deal";
+import { asDinar } from "@/lib/format";
+import { stampLife } from "@/lib/order-life";
 
 export type LiveJob = {
   id: string;
@@ -50,6 +52,11 @@ export type LiveJob = {
   bids?: PriceBid[];
   rig?: string;
   meet?: "captain" | "shop";
+  life?: string;
+  finishedAt?: number | null;
+  finishedBy?: string;
+  confirmedAt?: number | null;
+  confirmedBy?: string;
   ownerPhone?: string;
   createdAt: number;
   updatedAt: number;
@@ -98,7 +105,7 @@ function asLive(input: unknown): LiveJob {
   const ownerRaw = clip(row.ownerPhone, 16).replace(/\s/g, "");
   const ownerPhone = /^07\d{9}$/.test(ownerRaw) ? ownerRaw : phoneOk ? rawPhone : "";
   const stage = STAGES.has(row.stage) ? row.stage : "confirm";
-  const quote = row.quote == null ? null : Math.min(50_000_000, Math.max(0, Math.round(Number(row.quote) || 0)));
+  const quote = row.quote == null ? null : asDinar(row.quote);
   const rating = row.rating == null ? null : Math.min(5, Math.max(1, Math.round(Number(row.rating) || 0)));
   return {
     id,
@@ -137,6 +144,11 @@ function asLive(input: unknown): LiveJob {
     bids: cleanBids(row.bids),
     rig: plain(row.rig, 240),
     meet: row.meet === "captain" || row.meet === "shop" ? row.meet : undefined,
+    life: typeof row.life === "string" ? row.life.slice(0, 32) : undefined,
+    finishedAt: typeof row.finishedAt === "number" && Number.isFinite(row.finishedAt) ? row.finishedAt : null,
+    finishedBy: /^07\d{9}$/.test(clip(row.finishedBy, 16)) ? clip(row.finishedBy, 16) : "",
+    confirmedAt: typeof row.confirmedAt === "number" && Number.isFinite(row.confirmedAt) ? row.confirmedAt : null,
+    confirmedBy: /^07\d{9}$/.test(clip(row.confirmedBy, 16)) ? clip(row.confirmedBy, 16) : "",
     urgent: Boolean(row.urgent),
     pinned: row.pinned === true,
     receiverName: plain(row.receiverName, 80),
@@ -180,7 +192,7 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
   const fromCaptain = next.touch === "captain";
   const closed = next.status === "done" || next.status === "cancelled";
   const locked = prevRank >= STAGE_RANK.indexOf("go");
-  return {
+  return stampLife(prev, {
     ...prev,
     ...next,
     stage,
@@ -194,8 +206,8 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     quote: next.quote ?? prev.quote,
     hardship: locked ? Boolean(prev.hardship) : next.touch === "captain" ? Boolean(next.hardship) : Boolean(prev.hardship || next.hardship),
     offer: next.touch === "captain" ? Math.min(50, Math.max(0, Math.round(Number(next.offer) || 0))) : prev.offer ?? 0,
-    rating: next.rating ?? prev.rating,
-    guestRating: next.guestRating ?? prev.guestRating ?? null,
+    rating: prev.rating != null ? prev.rating : next.rating ?? prev.rating,
+    guestRating: prev.guestRating != null ? prev.guestRating : next.guestRating ?? prev.guestRating ?? null,
     prize: next.prize ?? prev.prize ?? null,
     feeRef: next.feeRef || prev.feeRef || "",
     entry: Boolean(next.entry || prev.entry),
@@ -213,7 +225,7 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     rig: next.rig || prev.rig || "",
     meet: next.meet === "captain" || next.meet === "shop" ? next.meet : prev.meet,
     phone: closed ? "" : prev.phone || next.phone,
-    ownerPhone: closed ? "" : prev.ownerPhone || next.ownerPhone,
+    ownerPhone: closed ? prev.ownerPhone || next.ownerPhone || prev.phone || next.phone : prev.ownerPhone || next.ownerPhone,
     customerName: closed ? "" : next.customerName || prev.customerName,
     area: closed ? "" : next.area || prev.area,
     note: closed ? "" : next.note || prev.note,
@@ -221,7 +233,7 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     receiverPhone: closed ? "" : next.receiverPhone || prev.receiverPhone || "",
     makerId: prev.makerId && prev.status !== "new" ? prev.makerId : next.makerId ?? prev.makerId,
     updatedAt: Date.now(),
-  };
+  });
 }
 
 function involved(prev: LiveJob, next: LiveJob) {
@@ -235,6 +247,10 @@ function involved(prev: LiveJob, next: LiveJob) {
 function visibleJob(job: LiveJob, actorPhone: string, captain: boolean): LiveJob {
   const rest = { ...job };
   delete rest.deviceKey;
+  const closed = job.status === "done" || job.status === "cancelled";
+  if (closed) {
+    return { ...rest, phone: "", ownerPhone: "", customerName: "", area: "", note: "", lat: null, lng: null, deviceLat: null, deviceLng: null };
+  }
   if (!captain) return rest;
   const assigned = (job.makerId ?? "").replace(/\s/g, "") === actorPhone && job.status !== "new" && job.status !== "declined";
   if (assigned) return rest;
@@ -329,12 +345,14 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const captain = String(row.makerId ?? "").replace(/\s/g, "");
     if (captain) {
       const { markBusy, markFree } = await import("@/lib/captain-duty.server");
-      if (row.status === "done" || row.status === "cancelled" || row.status === "declined") await markFree(sql, captain, row.id);
+      const onTrip = row.stage === "go" || row.stage === "arrived" || row.stage === "pay" || row.stage === "work";
+      if (row.status === "done" || row.status === "cancelled" || row.status === "declined" || !onTrip) await markFree(sql, captain, row.id);
       else if (row.status === "accepted" || row.status === "matched") await markBusy(sql, captain, row.id);
     }
     if (row.status === "done" || row.status === "cancelled" || row.status === "declined") {
       try {
-        await sql`update match_state set status = ${row.status}, updated_at = ${Date.now()} where order_id = ${row.id} and status = 'matched'`;
+        await sql`update match_offers set status = 'expired' where order_id = ${row.id} and status in ('pending', 'accepted')`;
+        await sql`update match_state set status = ${row.status}, missed = true, updated_at = ${Date.now()} where order_id = ${row.id}`;
       } catch {
         /* إغلاق البطاقة لا يوقف حفظ الطلب */
       }
@@ -350,6 +368,13 @@ export const pushLiveJob = createServerFn({ method: "POST" })
           url: row.touch === "captain" ? "/requests" : "/captain/jobs",
         });
       }).catch(() => undefined);
+    }
+    const phoneMoved =
+      row.touch !== "captain" &&
+      (row.status === "new" || row.status === "searching" || row.status === "offered") &&
+      (!prev || prev.deviceLat !== row.deviceLat || prev.deviceLng !== row.deviceLng);
+    if (phoneMoved && row.deviceLat != null && row.deviceLng != null) {
+      void import("@/lib/match-desk.server").then((mod) => mod.relinkByPhones(row.id)).catch(() => undefined);
     }
     return { ok: true as const };
   });
@@ -503,8 +528,8 @@ export const pullLiveJobs = createServerFn({ method: "POST" })
         (${phone} <> '' and (phone = ${phone} or owner_phone = ${phone}))
         or (${tradeId} <> '' and trade_id = ${tradeId} and (${wide} = '1' or city_id = ${data.cityId}))
       )
-      and (${data.since} = 0 or updated_at > ${data.since})
-      and (status in ('new', 'accepted') or updated_at > ${Date.now() - 36 * 60 * 60 * 1000})
+      and (${data.since}::bigint = 0 or updated_at > ${data.since}::bigint)
+      and (status in ('new', 'accepted') or updated_at > ${Date.now() - 36 * 60 * 60 * 1000}::bigint)
       order by updated_at desc
       limit 40
     `;

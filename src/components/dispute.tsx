@@ -10,6 +10,7 @@ export function Dispute({
   by,
   reason,
   state,
+  startLabel,
 }: {
   id: string;
   role: "customer" | "captain";
@@ -17,8 +18,10 @@ export function Dispute({
   by?: "customer" | "captain";
   reason?: string;
   state?: "" | "open" | "agreed" | "admin";
+  startLabel?: string;
 }) {
   const [picked, setPicked] = useState("");
+  const [opened, setOpened] = useState(!startLabel);
   if (status !== "done" && status !== "cancelled") return null;
   if (state === "agreed") {
     return <p className="mt-3 rounded-2xl bg-[#e7f6ee] px-3 py-3 text-sm font-bold text-[#146c36]">حُسم النزاع بينكما. المبلغ والتقييم ما يتغيران.</p>;
@@ -41,6 +44,13 @@ export function Dispute({
   }
   if (state === "open") {
     return <p className="mt-3 rounded-2xl bg-sand px-3 py-3 text-sm font-bold">نزاعك وصل: {reason}. بانتظار رد الطرف الآخر.</p>;
+  }
+  if (!opened) {
+    return (
+      <button type="button" onClick={() => setOpened(true)} className="mt-3 h-12 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
+        {startLabel}
+      </button>
+    );
   }
   return (
     <div className="mt-3 grid gap-2">

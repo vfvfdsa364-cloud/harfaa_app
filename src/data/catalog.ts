@@ -371,6 +371,15 @@ export function tradeOf(value: string) {
   return tradeMap.get(value) ?? TRADES.find((trade) => trade.name === value);
 }
 
+export function tradeFromDossier(address: string) {
+  const text = address.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const head = text.split("·")[0]?.trim() ?? "";
+  const direct = tradeOf(head)?.id;
+  if (direct) return direct;
+  return TRADES.find((trade) => trade.name && text.includes(trade.name))?.id ?? "";
+}
+
 export function sameTrade(a: string, b: string) {
   if (!a || !b) return false;
   if (a === b) return true;

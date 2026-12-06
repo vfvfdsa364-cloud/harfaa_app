@@ -3,9 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { TRADES, cityById, tradeById } from "@/data/catalog";
 import { yearsLabel } from "@/lib/format";
 import { TermsNote } from "@/components/register-dialog";
+import { FormAlert } from "@/components/form-alert";
 import { confirmAccess, deskByDevice, deskStatus, requestAccessCode } from "@/lib/access";
 import { deviceKey, rememberCaptainKey } from "@/lib/device-key";
+import { readCaptainDraft, writeCaptainDraft } from "@/lib/form-keep";
 import { toIraqiPhone } from "@/lib/phone";
+import { assertRealPersonName } from "@/lib/real-name";
 import { useApp } from "@/lib/store";
 
 const FITNESS = ["يتحمل العمل الشاق", "يتحمل العمل المتوسط", "عمل خفيف فقط"];
@@ -20,7 +23,7 @@ export function CaptainRegister() {
   const [age, setAge] = useState(captain?.age ? String(captain.age) : "");
   const [fitness, setFitness] = useState(captain?.fitness ?? FITNESS[0]);
   const [photo] = useState(captain?.photo ?? "");
-  const cityId = captain?.cityId ?? "baghdad";
+  const [cityId] = useState(captain?.cityId || "baghdad");
   const address = captain?.area ?? "";
   const [waiting, setWaiting] = useState(false);
   const [sending, setSending] = useState(false);
@@ -34,6 +37,39 @@ export function CaptainRegister() {
   const trade = tradeById(tradeId);
   const city = cityById(cityId);
   const finishing = useRef(false);
+  const draftArmed = useRef(false);
+
+  useEffect(() => {
+    if (captain) return;
+    const draft = readCaptainDraft();
+    if (draft) {
+      if (draft.fullName) setFullName(draft.fullName);
+      if (draft.phone) setPhone(draft.phone);
+      if (draft.tradeId) setTradeId(draft.tradeId);
+      if (draft.years) setYears(draft.years);
+      if (draft.age) setAge(draft.age);
+      if (draft.fitness) setFitness(draft.fitness);
+      if (draft.accepted) setAccepted(true);
+    }
+  }, [captain]);
+
+  useEffect(() => {
+    if (!draftArmed.current) {
+      draftArmed.current = true;
+      return;
+    }
+    if (captain) return;
+    writeCaptainDraft({ fullName, phone, tradeId, years, age, fitness, accepted });
+  }, [fullName, phone, tradeId, years, age, fitness, accepted, captain]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (useApp.getState().captain) return;
+      writeCaptainDraft({ fullName, phone, tradeId, years, age, fitness, accepted });
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [fullName, phone, tradeId, years, age, fitness, accepted]);
 
   function openCaptain(clean: string, name: string, tradeOverride?: string) {
     const experience = Number(years);
@@ -164,8 +200,25 @@ export function CaptainRegister() {
       setSaved(false);
       return;
     }
+    try {
+      assertRealPersonName(name);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "اكتب الاسم الحقيقي.");
+      setSaved(false);
+      return;
+    }
     if (!clean) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
+      setSaved(false);
+      return;
+    }
+    if (!trade) {
+      setError("اختر الحرفة.");
+      setSaved(false);
+      return;
+    }
+    if (!Number.isFinite(yearsOld) || yearsOld < 18 || yearsOld > 80) {
+      setError("اكتب العمر بين 18 و 80.");
       setSaved(false);
       return;
     }
@@ -175,7 +228,7 @@ export function CaptainRegister() {
       return;
     }
     const first = !captain;
-    const dossier = [trade?.name || tradeId, Number.isFinite(yearsOld) && yearsOld > 0 ? `العمر ${Math.round(yearsOld)}` : "", Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness].filter(Boolean).join(" · ");
+    const dossier = [trade?.name || tradeId, `العمر ${Math.round(yearsOld)}`, Number.isFinite(experience) && experience > 0 ? `خبرة ${Math.round(experience)} سنة` : "", fitness, "بغداد"].filter(Boolean).join(" · ");
     if (!first) {
       setError("");
       setSaved(false);
@@ -293,8 +346,8 @@ export function CaptainRegister() {
           {FITNESS.map((item) => <option key={item}>{item}</option>)}
         </select>
       </label>
-      <p className="text-xs leading-5 text-[#3d6b52]">لا يُطلب عنوان ثابت. موقعك الحي يتحدث كل ثانيتين وأنت تتحرك.</p>
-      {error && <p role="alert" className="text-sm font-medium text-copper-deep">{error}</p>}
+      <p className="text-xs leading-5 text-[#3d6b52]">النطاق العراق. لا يُطلب حي أو مدينة. الطلب يصل بموقع الهاتف ورقمه.</p>
+      <FormAlert text={error} />
       <TermsNote />
       <label className="flex items-center gap-2 text-sm font-bold leading-6">
         <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="size-5 shrink-0" />

@@ -35,6 +35,7 @@ export function withinKm(a: Point, b: Point, km: number) {
 }
 
 export function distanceLabel(km: number) {
+  if (!(km > 0)) return `${arNum(0)} م`;
   if (km < 1) return `${arNum(Math.max(1, Math.round(km * 1000)))} م`;
   if (km < 10) return `${arNum(km, 1)} كم`;
   return `${arNum(Math.round(km))} كم`;

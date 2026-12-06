@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listZaincashPayments, startZaincashPayment, verifyZaincashPayment, zaincashGate } from "@/lib/zaincash";
+import { listZaincashPayments, startZaincashPayment, verifyZaincashPayment, walletTopupGate, zaincashGate } from "@/lib/zaincash";
 import { asiaHawalaGate } from "@/lib/asiapay";
 import { iqd } from "@/lib/format";
 
@@ -30,6 +30,7 @@ export function ZaincashVerify() {
   const [rows, setRows] = useState<Array<{ id: string; orderId: string; amount: number; status: string; phone: string; transactionId: string; createdAt: number }>>([]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
+  const [gate, setGate] = useState<"open" | "closed" | "check">("check");
 
   async function load() {
     const list = await listZaincashPayments({ data: {} });
@@ -39,6 +40,7 @@ export function ZaincashVerify() {
   useEffect(() => {
     const pull = () => void load().catch(() => setNote("تعذر قراءة عمليات زين كاش"));
     pull();
+    void walletTopupGate({ data: {} }).then((row) => setGate(row.ready ? "open" : "closed")).catch(() => setGate("closed"));
     const timer = window.setInterval(pull, 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -60,7 +62,8 @@ export function ZaincashVerify() {
 
   return (
     <div className="mt-3 grid gap-2">
-      <p className="text-xs leading-5 text-stone">لا يُعتمد المبلغ إلا إذا نجح استعلام زين كاش وطابق المبلغ المسجّل. عند النجاح يُضاف الرصيد إلى محفظة الكابتن. التحقيق الذي توقف يُحذف من اللوحة بعد ساعة.</p>
+      <p className="text-xs font-bold">{gate === "open" ? "بوابة زين كاش مفتوحة. الشحن لأي كابتن موافق عليه، ولا يتوقف على اعتماد الجهاز." : gate === "closed" ? "بوابة زين كاش غير جاهزة على السيرفر." : "جار فحص بوابة زين كاش."}</p>
+      <p className="text-xs leading-5 text-stone">لا يُعتمد المبلغ إلا إذا نجح استعلام زين كاش وطابق المبلغ المسجّل. عند النجاح يُضاف الرصيد إلى محفظة الكابتن الذي دفع. التحقيق الذي توقف يُحذف من اللوحة بعد ساعة.</p>
       {rows.length === 0 ? <p className="text-xs text-stone">لا توجد عملية زين كاش بعد.</p> : rows.map((row) => (
         <article key={row.id} className="rounded-2xl bg-sand/10 p-3">
           <p className="text-sm font-bold">{iqd(row.amount)} · {STATUS_LABEL[row.status] ?? "العملية قيد المراجعة"}</p>

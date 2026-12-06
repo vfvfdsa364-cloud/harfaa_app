@@ -62,10 +62,10 @@ self.addEventListener("push", (event) => {
         requireInteraction: true,
         silent: false,
         vibrate: [280, 120, 280, 120, 280, 120, 420],
-        data: { url: sameOriginPath(data.url) || "/captain/jobs" },
+        data: { url: sameOriginPath(data.url) || "/captain" },
       })
       .then(() =>
-        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+        clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
           for (const client of list) client.postMessage({ type: "harfaa-pull" });
         }),
       ),
@@ -76,7 +76,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl = sameOriginPath(event.notification.data?.url) || "/captain/jobs";
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       const absolute = new URL(targetUrl, self.location.origin).href;
       for (const client of clientList) {
         if (!client.url.includes(self.location.host)) continue;
@@ -90,7 +90,7 @@ self.addEventListener("notificationclick", (event) => {
         }
         if ("focus" in client) return client.focus();
       }
-      if (self.clients.openWindow) return self.clients.openWindow(absolute);
+      if (clients.openWindow) return clients.openWindow(absolute);
     }),
   );
 });

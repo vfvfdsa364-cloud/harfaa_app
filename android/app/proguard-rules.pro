@@ -2,4 +2,3 @@
 -keepclassmembers class com.harfaa.app.HarfaaAlert {
     @android.webkit.JavascriptInterface <methods>;
 }
-

@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { needsVehicle, tradeById } from "@/data/catalog";
 import { jpegToPdf } from "@/lib/pdf-sheet";
 import { captainDeviceKey } from "@/lib/device-key";
+import { readPapersDraft, writePapersDraft } from "@/lib/form-keep";
 import { saveVehiclePaper } from "@/lib/vehicle";
 import { saveRevision } from "@/lib/revision";
 import { useApp, type CaptainProfile } from "@/lib/store";
@@ -61,9 +62,49 @@ export function VehiclePapers({ captain }: { captain: CaptainProfile }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [armed, setArmed] = useState(saved?.service ?? "");
+  const papersArmed = useRef(false);
   const chosen = services.find((item) => item.id === service) ?? services[0];
   const setNationwide = useApp((s) => s.setNationwide);
   const setSearchKm = useApp((s) => s.setSearchKm);
+
+  useEffect(() => {
+    const draft = readPapersDraft(captain.phone);
+    if (!draft) return;
+    if (!make && draft.make) setMake(draft.make);
+    if (!model && draft.model) setModel(draft.model);
+    if (!year && draft.year) setYear(draft.year);
+    if (!color && draft.color) setColor(draft.color);
+    if (!plate && draft.plate) setPlate(draft.plate);
+    if (!load && draft.load) setLoad(draft.load);
+    if (draft.kind) setKind(draft.kind);
+    if (draft.service) setService(draft.service);
+    if (draft.licenseClass) setLicenseClass(draft.licenseClass);
+    if (draft.chassis) setChassis(draft.chassis);
+    if (draft.holder) setHolder(draft.holder);
+    if (draft.docName) setDocName(draft.docName);
+  }, [captain.phone]);
+
+  useEffect(() => {
+    if (!papersArmed.current) {
+      papersArmed.current = true;
+      return;
+    }
+    writePapersDraft({
+      phone: captain.phone,
+      service,
+      kind,
+      make,
+      model,
+      year,
+      color,
+      plate,
+      load,
+      licenseClass,
+      chassis,
+      holder,
+      docName,
+    });
+  }, [captain.phone, service, kind, make, model, year, color, plate, load, licenseClass, chassis, holder, docName]);
 
   function activate(nextService = service, nextKind = kind, nextMake = make) {
     const city = nextService === "near" || nextService === "drop" || nextService === "amanah";

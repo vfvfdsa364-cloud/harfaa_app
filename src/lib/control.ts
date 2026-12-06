@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { APP_VERSION, TRIAL_FREE } from "@/lib/app-admin";
 import { banLabel } from "@/lib/ban-reasons";
+import { tradeFromDossier } from "@/data/catalog";
 
 export const appPower = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
@@ -51,71 +52,216 @@ export const factoryReset = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const scope = String((input as { scope?: string } | null)?.scope ?? "");
     if (scope !== "panel" && scope !== "captain" && scope !== "customer") throw new Error("اختر اللوحة أو الكابتن أو الزبون");
-    return { scope };
+    return { scope: scope as "panel" | "captain" | "customer" };
   })
   .handler(async ({ data }) => {
     const sql = await openOwner("factory");
     const now = Date.now();
-    await sql`alter table app_control add column if not exists customer_wipe bigint not null default 0`.catch(() => undefined);
-    await sql`alter table app_control add column if not exists captain_wipe bigint not null default 0`.catch(() => undefined);
-    const gone = async (query: Promise<unknown>) => {
-      await query.catch(() => undefined);
-    };
-    if (data.scope === "customer") {
-      const targets = await sql<{ phone: string }>`select phone from members where coalesce(role, 'customer') <> 'captain'`.catch(() => []);
-      const phones = targets.map((row) => row.phone);
-      await stampRenew(sql, phones);
-      await gone(sql`delete from admin_notices where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from user_bans where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from account_sessions where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from device_links where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from account_devices where phone in (select phone from members where coalesce(role, 'customer') <> 'captain')`);
-      await gone(sql`delete from job_messages`);
-      await gone(sql`delete from match_offers`);
-      await gone(sql`delete from match_notices`);
-      await gone(sql`delete from match_state`);
-      await gone(sql`delete from live_jobs`);
-      await gone(sql`delete from asiapay_payments`);
-      await gone(sql`delete from desk_codes where purpose = 'customer'`);
-      await gone(sql`delete from members where coalesce(role, 'customer') <> 'captain'`);
-      await sql`update app_control set customer_wipe = ${now} where id = 1`;
-      await stampRenew(sql, phones, false);
-    }
-    if (data.scope === "captain") {
-      const targets = await sql<{ phone: string }>`select phone from members where role = 'captain'`.catch(() => []);
-      const phones = targets.map((row) => row.phone);
-      await stampRenew(sql, phones);
-      await gone(sql`delete from admin_notices where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from user_bans where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from account_sessions where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from device_links where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from account_devices where phone in (select phone from members where role = 'captain')`);
-      await gone(sql`delete from push_subs`);
-      await gone(sql`delete from captain_files`);
-      await gone(sql`delete from vehicle_papers`);
-      await gone(sql`delete from captain_revisions`);
-      await gone(sql`delete from captain_rank`);
-      await gone(sql`delete from captain_settings`);
-      await gone(sql`delete from captain_rejections`);
-      await gone(sql`delete from captain_wallet`);
-      await gone(sql`delete from desk_codes where purpose = 'captain'`);
-      await gone(sql`delete from members where role = 'captain'`);
-      await sql`update app_control set captain_wipe = ${now} where id = 1`;
-      await stampRenew(sql, phones, false);
-    }
-    if (data.scope === "panel") {
-      await gone(sql`delete from owner_trash`);
-      await gone(sql`delete from app_faults`);
-      await gone(sql`delete from admin_notices`);
-      await gone(sql`delete from user_bans`);
-      await gone(sql`delete from intrusions`);
-      await gone(sql`delete from owner_login_guard`);
-      await gone(sql`delete from sms_codes`);
-      await gone(sql`delete from owner_jobs`);
-      await gone(sql`delete from desk_codes`);
-    }
-    return { ok: true as const, scope: data.scope, at: now };
+    const removed = data.scope === "captain"
+      ? await wipeRole(sql, "captain", now)
+      : data.scope === "customer"
+        ? await wipeRole(sql, "customer", now)
+        : await wipePanel(sql, now);
+    return { ok: true as const, scope: data.scope, at: now, removed };
   });
+
+const FACTORY_PHRASE = "امسح كل شي";
+const FACTORY_TABLES = [
+  "live_jobs",
+  "job_messages",
+  "match_offers",
+  "match_notices",
+  "match_state",
+  "captain_rejections",
+  "captain_rank",
+  "captain_files",
+  "captain_revisions",
+  "captain_settings",
+  "vehicle_papers",
+  "guest_visits",
+  "guest_visit_jobs",
+  "wallet_holds",
+  "wallet_charges",
+  "wallet_logs",
+  "wallet_receipts",
+  "captain_wallet",
+  "credit_vouchers",
+  "card_orders",
+  "zaincash_orders",
+  "zaincash_payments",
+  "asiapay_payments",
+  "admin_notices",
+  "privacy_requests",
+  "user_bans",
+  "device_links",
+  "device_link_log",
+  "device_link_codes",
+  "device_link_locks",
+  "account_devices",
+  "signed_devices",
+  "account_sessions",
+  "push_subs",
+  "push_keys",
+  "desk_codes",
+  "owner_trash",
+  "sms_codes",
+  "members",
+] as const;
+
+const FACTORY_GROUPS: Record<string, readonly string[]> = {
+  الطلبات: ["live_jobs", "match_offers", "match_notices", "match_state", "desk_codes"],
+  "الزبائن والكباتن": ["members", "captain_files", "captain_revisions", "captain_settings", "vehicle_papers", "user_bans", "privacy_requests", "owner_trash"],
+  المحادثات: ["job_messages"],
+  "الأرصدة والدفعات": ["captain_wallet", "wallet_holds", "wallet_charges", "wallet_logs", "wallet_receipts", "credit_vouchers", "card_orders", "zaincash_orders", "zaincash_payments", "asiapay_payments", "guest_visits", "guest_visit_jobs"],
+  الإشعارات: ["admin_notices", "push_subs", "push_keys"],
+  الأجهزة: ["device_links", "device_link_log", "device_link_codes", "device_link_locks", "account_devices", "signed_devices", "account_sessions", "sms_codes"],
+  "التقييمات والنزاعات": ["captain_rank", "captain_rejections"],
+};
+
+function factoryInput(input: unknown) {
+  const row = (input ?? {}) as { pin?: string; phrase?: string; backupId?: string };
+  const pin = String(row.pin ?? "").replace(/\s/g, "");
+  const phrase = String(row.phrase ?? "");
+  const backupId = String(row.backupId ?? "").slice(0, 80);
+  if (phrase !== FACTORY_PHRASE) throw new Error("اكتب عبارة التأكيد كما هي");
+  if (!/^\d{6}$/.test(pin)) throw new Error("اكتب رمز المالك");
+  return { pin, phrase, backupId };
+}
+
+function factoryTable(name: string) {
+  if (!(FACTORY_TABLES as readonly string[]).includes(name) || !/^[a-z_]+$/.test(name)) throw new Error("جدول غير مسموح");
+  return name;
+}
+
+async function factoryOwner(pin: string) {
+  const { assertOwnerPassword } = await import("@/lib/owner-guard.server");
+  return assertOwnerPassword(pin);
+}
+
+async function factoryTableExists(sql: Awaited<ReturnType<typeof factoryOwner>>, name: string) {
+  const rows = await sql<{ name: string | null }>`select to_regclass(${`public.${factoryTable(name)}`}) as name`;
+  return Boolean(rows[0]?.name);
+}
+
+export const factoryBackup = createServerFn({ method: "POST" })
+  .inputValidator(factoryInput)
+  .handler(async ({ data }) => {
+    const sql = await factoryOwner(data.pin);
+    await sql`
+      create table if not exists factory_resets (
+        id text primary key,
+        created_at bigint not null,
+        used_at bigint not null default 0
+      )
+    `;
+    const tables: Record<string, Array<Record<string, string | number | boolean | null>>> = {};
+    for (const name of FACTORY_TABLES) {
+      if (!(await factoryTableExists(sql, name))) {
+        tables[name] = [];
+        continue;
+      }
+      const rows = await sql.query<Record<string, unknown>>(`select * from ${factoryTable(name)}`);
+      tables[name] = JSON.parse(JSON.stringify(rows)) as Array<Record<string, string | number | boolean | null>>;
+    }
+    const id = `bak-${Date.now().toString(36)}`;
+    const at = Date.now();
+    await sql`insert into factory_resets (id, created_at, used_at) values (${id}, ${at}, ${0})`;
+    return {
+      id,
+      json: JSON.stringify({
+        at,
+        version: APP_VERSION,
+        note: "نسخة احتياطية قبل إعادة ضبط المصنع. لا تحتوي مفاتيح السيرفر.",
+        tables,
+      }),
+    };
+  });
+
+export const factoryWipe = createServerFn({ method: "POST" })
+  .inputValidator(factoryInput)
+  .handler(async ({ data }) => {
+    if (data.backupId.length < 4) throw new Error("النسخة الاحتياطية غير موجودة");
+    const sql = await factoryOwner(data.pin);
+    const saved = await sql<{ id: string; created_at: number; used_at: number }>`
+      select id, created_at, used_at from factory_resets where id = ${data.backupId}
+    `;
+    const row = saved[0];
+    if (!row || Number(row.used_at) > 0 || Date.now() - Number(row.created_at) > 15 * 60 * 1000) {
+      throw new Error("احفظ النسخة الاحتياطية أولاً ثم أعد المسح");
+    }
+    const removed: Record<string, number> = {};
+    for (const name of FACTORY_TABLES) {
+      try {
+        if (!(await factoryTableExists(sql, name))) {
+          removed[name] = 0;
+          continue;
+        }
+        const table = factoryTable(name);
+        if (name === "members") {
+          const counted = await sql.query<{ n: number }>(`select count(*)::int as n from members where coalesce(role, '') <> 'owner'`);
+          removed[name] = Number(counted[0]?.n ?? 0);
+          await sql.query(`delete from members where coalesce(role, '') <> 'owner'`);
+        } else {
+          const counted = await sql.query<{ n: number }>(`select count(*)::int as n from ${table}`);
+          removed[name] = Number(counted[0]?.n ?? 0);
+          await sql.query(`delete from ${table}`);
+        }
+      } catch {
+        removed[name] = removed[name] ?? 0;
+      }
+    }
+    const now = Date.now();
+    await wipeRole(sql, "captain", now).catch(() => 0);
+    await wipeRole(sql, "customer", now).catch(() => 0);
+    await sql`alter table app_control add column if not exists customer_wipe bigint not null default 0`;
+    await sql`alter table app_control add column if not exists captain_wipe bigint not null default 0`;
+    await sql`update app_control set customer_wipe = ${now}, captain_wipe = ${now} where id = 1`;
+    await sql`update factory_resets set used_at = ${now} where id = ${data.backupId}`;
+    const counts: Record<string, number> = {};
+    for (const [label, names] of Object.entries(FACTORY_GROUPS)) {
+      counts[label] = names.reduce((sum, name) => sum + (removed[name] ?? 0), 0);
+    }
+    return { ok: true as const, counts };
+  });
+
+async function wipePhone(sql: Awaited<ReturnType<typeof openOwner>>, phone: string) {
+  await sql`delete from desk_codes where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from captain_settings where captain_id = ${phone}`.catch(() => undefined);
+  await sql`delete from captain_revisions where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from captain_files where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from signed_devices where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from account_sessions where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from sms_codes where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from members where phone = ${phone} and coalesce(role, '') <> 'owner'`.catch(() => undefined);
+}
+
+async function wipeRole(sql: Awaited<ReturnType<typeof openOwner>>, role: "captain" | "customer", now: number) {
+  const people = await sql<{ phone: string }>`
+    select phone from members where role = ${role} and coalesce(role, '') <> 'owner'
+  `.catch(() => []);
+  const desks = await sql<{ phone: string }>`
+    select phone from desk_codes where purpose = ${role}
+  `.catch(() => []);
+  const phones = [...new Set([...people, ...desks].map((row) => String(row.phone).replace(/\s/g, "")).filter((phone) => /^07\d{9}$/.test(phone)))];
+  for (const phone of phones) await wipePhone(sql, phone);
+  if (role === "captain") {
+    await sql`delete from captain_settings`.catch(() => undefined);
+    await sql`update app_control set captain_wipe = ${now} where id = 1`.catch(() => undefined);
+  } else {
+    await sql`update app_control set customer_wipe = ${now} where id = 1`.catch(() => undefined);
+  }
+  return phones.length;
+}
+
+async function wipePanel(sql: Awaited<ReturnType<typeof openOwner>>, now: number) {
+  const captains = await wipeRole(sql, "captain", now);
+  const customers = await wipeRole(sql, "customer", now);
+  await sql`delete from live_jobs`.catch(() => undefined);
+  await sql`delete from job_messages`.catch(() => undefined);
+  await sql`delete from match_offers`.catch(() => undefined);
+  await sql`delete from owner_trash`.catch(() => undefined);
+  return captains + customers;
+}
 
 async function openOwner(action: string) {
   const { requireOwner } = await import("@/lib/owner-guard.server");
@@ -137,22 +283,8 @@ export const ownerLogout = createServerFn({ method: "POST" }).handler(async () =
   return logoutOwner();
 });
 
-async function purgeOwnerPanel(sql: Awaited<ReturnType<typeof openOwner>>, now: number) {
-  const id = "panel-purge-30h-20261123";
-  await sql`create table if not exists owner_jobs (id text primary key, done_at bigint not null)`.catch(() => undefined);
-  const claimed = await sql<{ id: string }>`
-    insert into owner_jobs (id, done_at) values (${id}, ${now})
-    on conflict (id) do nothing
-    returning id
-  `.catch(() => []);
-  if (!claimed[0]) return;
-  const cutoff = now - 30 * 60 * 60 * 1000;
-  await sql`delete from sms_codes where sent_at > ${cutoff} and sent_at <= ${now}`.catch(() => undefined);
-  await sql`delete from captain_revisions where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
-  await sql`delete from captain_files where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
-  await sql`delete from vehicle_papers where updated_at > ${cutoff} and updated_at <= ${now}`.catch(() => undefined);
-  await sql`delete from admin_notices where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
-  await sql`delete from app_faults where created_at > ${cutoff} and created_at <= ${now}`.catch(() => undefined);
+async function purgeOwnerPanel(_sql: Awaited<ReturnType<typeof openOwner>>, _now: number) {
+  return;
 }
 
 export const ownerBrief = createServerFn({ method: "POST" })
@@ -161,11 +293,6 @@ export const ownerBrief = createServerFn({ method: "POST" })
     const sql = await openOwner("brief");
     const now = Date.now();
     await purgeOwnerPanel(sql, now);
-    const expired = await sql<{ phone: string }>`select phone from owner_trash where purge_at <= ${now}`.catch(() => []);
-    for (const row of expired) {
-      await sql`delete from members where phone = ${row.phone}`.catch(() => undefined);
-    }
-    await sql`delete from owner_trash where purge_at <= ${now}`.catch(() => undefined);
     const feeRows = await sql<{ fee_rate: number; trial_open: boolean }>`select fee_rate, trial_open from app_control where id = 1`;
     if (feeRows[0] && Number(feeRows[0].fee_rate) !== 10) {
       await sql`update app_control set fee_rate = ${10} where id = 1`;
@@ -285,6 +412,13 @@ export const ownerBrief = createServerFn({ method: "POST" })
     for (const row of alarms) faults.push(`⚠️ ${row.message}${row.path ? ` · ${row.path}` : ""}`);
     const bans = await sql<{ phone: string; reason: string; created_at: number }>`select phone, reason, created_at from user_bans order by created_at desc limit 30`.catch(() => []);
     const memberCount = await sql<{ n: number }>`select count(*)::int as n from members`.catch(() => [{ n: 0 }]);
+    const { openDeskRows, settleCaptainForms } = await import("@/lib/access.server");
+    await settleCaptainForms(sql).catch(() => undefined);
+    const refused = await sql<{ phone: string }>`
+      select phone from desk_codes
+      where purpose = 'captain' and coalesce(rejected_at, 0) > 0 and coalesce(approved_at, 0) <= 0
+    `.catch(() => []);
+    const refusedSet = new Set(refused.map((row) => String(row.phone).replace(/\s/g, "")));
     const members = await sql<{
       phone: string;
       name: string;
@@ -296,9 +430,8 @@ export const ownerBrief = createServerFn({ method: "POST" })
       fitness: string;
       has_photo: boolean;
     }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 200`.catch(() => []);
-    const { openDeskRows } = await import("@/lib/access.server");
     const waiting = await openDeskRows(sql).catch(() => []);
-    const people = [...members];
+    const people = members.filter((row) => row.role !== "captain" || !refusedSet.has(String(row.phone).replace(/\s/g, "")));
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));
     for (const row of waiting) {
       const role = row.purpose === "captain" ? "captain" : "customer";
@@ -317,6 +450,45 @@ export const ownerBrief = createServerFn({ method: "POST" })
         has_photo: false,
       });
     }
+    const approvedCaptains = await sql<{ phone: string; name: string; address: string }>`
+      select phone, name, address from desk_codes
+      where purpose = 'captain'
+        and coalesce(approved_at, 0) > 0
+        and coalesce(rejected_at, 0) <= 0
+    `.catch(() => []);
+    const radarCaptains = await sql<{ captain_id: string; craft_id: string; radar_enabled: boolean }>`
+      select captain_id, craft_id, radar_enabled from captain_settings
+    `.catch(() => []);
+    const radarByPhone = new Map(radarCaptains.map((row) => [row.captain_id.replace(/\s/g, ""), row]));
+    const showCaptain = (phone: string, name: string, trade: string, address: string) => {
+      const key = phone.replace(/\s/g, "");
+      if (!/^07\d{9}$/.test(key)) return;
+      const radar = radarByPhone.get(key);
+      const craft = trade || radar?.craft_id || "";
+      const live = radar?.radar_enabled ? "ظاهر للزبائن" : "";
+      const existing = people.find((row) => row.phone.replace(/\s/g, "") === key);
+      if (existing) {
+        if (existing.role !== "owner") existing.role = "captain";
+        if (!existing.name && name) existing.name = name;
+        if (!existing.trade_id && craft) existing.trade_id = craft;
+        if (!existing.address && address) existing.address = address;
+        if (live && existing.fitness !== "بانتظار الموافقة") existing.fitness = live;
+        return;
+      }
+      people.push({
+        phone: key,
+        name: name || "بدون اسم",
+        role: "captain",
+        trade_id: craft,
+        city_id: "",
+        address,
+        age: null,
+        fitness: live,
+        has_photo: false,
+      });
+    };
+    for (const row of approvedCaptains) showCaptain(row.phone, row.name, tradeFromDossier(row.address || ""), row.address || "");
+    for (const row of radarCaptains) showCaptain(row.captain_id, "", row.craft_id || "", "");
     const trash = await sql<{ id: string; phone: string; label: string; days: number; purge_at: number; created_at: number }>`select id, phone, label, days, purge_at, created_at from owner_trash order by created_at desc limit 40`.catch(() => []);
     const roster = await sql<{ phone: string; owner_phone: string; status: string; updated_at: number }>`
       select phone, owner_phone, status, updated_at from live_jobs
@@ -746,14 +918,16 @@ export const trashMember = createServerFn({ method: "POST" })
     const sql = await openOwner("trashMember");
     const now = Date.now();
     const rows = await sql<{ name: string }>`select name from members where phone = ${data.phone} limit 1`;
-    if (!rows[0]) throw new Error("السجل غير موجود");
+    const desks = await sql<{ name: string }>`select name from desk_codes where phone = ${data.phone} limit 1`.catch(() => []);
+    const label = rows[0]?.name || desks[0]?.name || "";
+    if (!label && !rows[0] && !desks[0]) throw new Error("السجل غير موجود");
     await stampRenew(sql, [data.phone]);
+    await wipePhone(sql, data.phone);
     const purgeAt = now + data.days * 24 * 60 * 60 * 1000;
     await sql`
       insert into owner_trash (id, phone, label, days, purge_at, created_at)
-      values (${`t-${now}-${data.phone}`}, ${data.phone}, ${rows[0].name || data.phone}, ${data.days}, ${purgeAt}, ${now})
-    `;
-    await sql`update members set trashed_at = ${now} where phone = ${data.phone}`;
+      values (${`t-${now}-${data.phone}`}, ${data.phone}, ${label || data.phone}, ${data.days}, ${purgeAt}, ${now})
+    `.catch(() => undefined);
     return { ok: true as const };
   });
 

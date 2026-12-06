@@ -74,7 +74,7 @@ export const savePushSub = createServerFn({ method: "POST" })
   });
 
 async function sendSubs(subs: PushRow[], note: { title: string; body: string; url: string; tag?: string }) {
-  if (!subs.length) return;
+  if (!subs.length) return [] as Array<{ state: "accepted" | "failed"; detail: string }>;
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   const pair = await keys(sql);
@@ -88,17 +88,21 @@ async function sendSubs(subs: PushRow[], note: { title: string; body: string; ur
     url: safeSameOriginPath(note.url),
     tag,
   });
-  if (!isAllowedPushPayload(JSON.parse(payload))) return;
-  await Promise.all(
+  if (!isAllowedPushPayload(JSON.parse(payload))) {
+    return subs.map(() => ({ state: "failed" as const, detail: "payload-rejected" }));
+  }
+  return Promise.all(
     subs.map(async (sub) => {
       try {
         await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, {
           TTL: 3600,
           urgency: "high",
         });
+        return { state: "accepted" as const, detail: "" };
       } catch (error) {
         const status = (error as { statusCode?: number }).statusCode;
         if (status === 404 || status === 410) await sql`delete from push_subs where endpoint = ${sub.endpoint}`;
+        return { state: "failed" as const, detail: status ? String(status) : "send-failed" };
       }
     }),
   );
@@ -117,7 +121,7 @@ export async function alertCaptains(job: { id: string; tradeId: string; cityId: 
   `;
   await sendSubs(subs, {
     title: "طلب جديد",
-    body: [job.area, job.note].filter(Boolean).join(" · ") || "افتح التطبيق ووافق على الطلب",
+    body: job.note || "موقع هاتف الزبون. افتح التطبيق ووافق على الطلب",
     url: "/captain/jobs",
     tag: `harfaa-${job.id.replace(/[^a-z0-9-]/gi, "").slice(0, 40)}`,
   });
@@ -135,15 +139,26 @@ export async function alertPhoneList(phones: string[], note: { title: string; bo
   );
 }
 
-export async function alertPhones(phones: string[], note: { title: string; body: string; url: string }) {
+export async function alertPhones(phones: string[], note: { title: string; body: string; url: string; tag?: string }) {
   const list = [...new Set(phones.map((phone) => phone.replace(/\s/g, "")).filter((phone) => /^07\d{9}$/.test(phone)))];
-  if (!list.length) return;
+  if (!list.length) return [] as Array<{ phone: string; state: "accepted" | "no-subscription" | "failed"; detail: string }>;
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
-  const [a, b, c] = [list[0] ?? "", list[1] ?? "", list[2] ?? ""];
-  const subs = await sql<PushRow>`
-    select endpoint, p256dh, auth from push_subs
-    where phone = ${a} or phone = ${b} or phone = ${c}
-  `;
-  await sendSubs(subs, note);
+  const results: Array<{ phone: string; state: "accepted" | "no-subscription" | "failed"; detail: string }> = [];
+  for (const phone of list) {
+    const subs = await sql<PushRow>`
+      select endpoint, p256dh, auth from push_subs where phone = ${phone}
+    `.catch(() => []);
+    if (!subs.length) {
+      results.push({ phone, state: "no-subscription", detail: "no-subscription" });
+      continue;
+    }
+    const sent = await sendSubs(subs, note);
+    if (sent.some((row) => row.state === "accepted")) {
+      results.push({ phone, state: "accepted", detail: "" });
+      continue;
+    }
+    results.push({ phone, state: "failed", detail: sent.find((row) => row.detail)?.detail || "send-failed" });
+  }
+  return results;
 }

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { speakLine } from "@/lib/chime";
-import { CraftCounters } from "@/components/craft-counters";
+import { WorkMeter } from "@/components/work-meter";
 import { LiveTrack } from "@/components/live-track";
 import { RateCaptain } from "@/components/rate-captain";
 import { Dispute } from "@/components/dispute";
@@ -10,7 +10,7 @@ import { Shell } from "@/components/shell";
 import { TradeMark } from "@/components/trade-mark";
 import { AppMark } from "@/lib/brand";
 import { cityById, tradeById } from "@/data/catalog";
-import { iqd, timeAgo } from "@/lib/format";
+import { billUnit, iqd, timeAgo, timedBill } from "@/lib/format";
 import { mapsNav, validPoint, wazeNav } from "@/lib/geo";
 import { dealLabel } from "@/lib/deal";
 import { settlePrice } from "@/lib/match-api";
@@ -20,14 +20,37 @@ import { JobRadar } from "@/captain/radar";
 import { droppedName, useApp } from "@/lib/store";
 import { waHref, familyNote } from "@/lib/whatsapp";
 import { VisitBill } from "@/components/visit-bill";
-import { orderStatusLabel } from "@/lib/order-status";
+import { orderStatusLabel, passengerTrade } from "@/lib/order-status";
 import { shopVisit } from "@/lib/visit";
 import { EndedSearch, OpenFound } from "@/components/match-desk";
-import { RADAR_KM, searchStale } from "@/lib/match";
+import { RADAR_KM, MATCH_OPEN_MS, searchStale } from "@/lib/match";
+import { splitRequestBoards } from "@/lib/request-board";
 
 export const Route = createFileRoute("/requests")({
   component: RequestsPage,
 });
+
+function CaptainHold() {
+  const role = useApp((s) => s.role);
+  const jobs = useApp((s) => s.captainJobs);
+  const now = Date.now();
+  if (role !== "captain") return null;
+  const held = jobs.filter((job) => {
+    const early = job.stage === "confirm" || job.stage === "offer" || job.stage === "ask" || job.stage === "fee";
+    return job.status === "accepted" && early && now - job.createdAt <= MATCH_OPEN_MS;
+  });
+  if (!held.length) return null;
+  return (
+    <div className="mt-3 grid gap-2">
+      {held.map((job) => (
+        <Link key={job.id} to="/captain/j/$id" params={{ id: job.id }} className="rounded-2xl bg-[#146c36] px-4 py-3 text-white">
+          <p className="text-sm font-bold">طلب سريع ضمن حصتك</p>
+          <p className="text-sm">{job.customerName || "الزبون"} · خمس دقائق للتواصل والتنفيذ</p>
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 function CustomerReward() {
   const wallet = useApp((s) => s.customerWallet);
@@ -46,27 +69,54 @@ function CustomerReward() {
 function RequestsPage() {
   const hidden = useApp((s) => s.hidden);
   const all = useApp((s) => s.requests).filter((req) => !hidden.includes(req.id) && !droppedName(req.customerName));
-  const [board, setBoard] = useState<"open" | "done">("open");
-  const remove = useApp((s) => s.removeRequest);
-  const breakDeal = useApp((s) => s.breakDeal);
-  const requests = all.filter((req) => (board === "done" ? req.status === "done" : req.status !== "done" && !searchStale(req.status, req.createdAt)));
-  const openCount = all.filter((req) => req.status !== "done" && !searchStale(req.status, req.createdAt)).length;
-  const doneCount = all.length - openCount;
-  const searching = requests.some((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt));
-  const hunt = requests.find((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt));
+  const [board, setBoard] = useState<"open" | "done" | "cancelled">("open");
+  const [now, setNow] = useState(() => Date.now());
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState("");
+  const cancelRequest = useApp((s) => s.cancelRequest);
+  const removeRequest = useApp((s) => s.removeRequest);
+  const boards = splitRequestBoards(all, now);
+  const requests = board === "done" ? boards.done : board === "cancelled" ? boards.cancelled : boards.open;
+  const openCount = boards.open.length;
+  const doneCount = boards.done.length;
+  const searching = requests.some((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt, now));
+  const hunt = requests.find((req) => (!req.status || req.status === "sent") && !searchStale(req.status, req.createdAt, now));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  function askCancel(id: string) {
+    setCancelError("");
+    setConfirmId(id);
+  }
+  async function confirmCancel(id: string) {
+    setCancelError("");
+    try {
+      await cancelRequest(id);
+      setConfirmId(null);
+      setBoard("cancelled");
+    } catch {
+      setCancelError("تعذر إلغاء الطلب. تأكد من الإنترنت وأعد المحاولة.");
+    }
+  }
 
   return (
     <Shell>
       <h1 className="text-2xl font-bold">طلباتي</h1>
       <CustomerReward />
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <CaptainHold />
+      <div className="mt-3 grid grid-cols-3 gap-2">
         <button type="button" onClick={() => setBoard("open")} className={board === "open" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
           الجارية {openCount > 0 ? openCount : ""}
         </button>
         <button type="button" onClick={() => setBoard("done")} className={board === "done" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
           المنتهية {doneCount > 0 ? doneCount : ""}
         </button>
+        <button type="button" onClick={() => setBoard("cancelled")} className={board === "cancelled" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
+          الملغاة {boards.cancelled.length > 0 ? boards.cancelled.length : ""}
+        </button>
       </div>
+      {cancelError ? <p className="mt-3 text-sm font-bold text-[#9f1d1d]">{cancelError}</p> : null}
       {board === "open" && searching && hunt && (
       <div className="mt-4">
         <JobRadar
@@ -79,7 +129,7 @@ function RequestsPage() {
 
       {requests.length === 0 ? (
         <div className="mt-8 rounded-3xl bg-paper px-4 py-10 text-center ring-1 ring-line">
-          <p className="font-bold">{board === "done" ? "ما عندك طلبات منتهية" : "ما عندك طلبات جارية"}</p>
+          <p className="font-bold">{board === "cancelled" ? "ما عندك طلبات ملغاة" : board === "done" ? "ما عندك طلبات منتهية" : "ما عندك طلبات جارية"}</p>
           <p className="mt-1 text-sm text-stone">{board === "done" ? "إذا اكتمل شغل، يستقر هنا." : "اختَر حرفة وأرسل وصف الشغل."}</p>
           <Link to="/" className="mt-4 inline-flex h-11 items-center rounded-xl bg-copper px-5 font-semibold text-on-copper">
             تصفّح الحِرف
@@ -91,6 +141,8 @@ function RequestsPage() {
             const trade = tradeById(req.tradeId);
             const city = cityById(req.cityId);
             const refused = req.status === "declined" || req.status === "cancelled";
+            const terminal = req.status === "done" || refused;
+            const canCancel = !terminal && req.status !== "working";
             const sealed =
               req.stage === "go" ||
               req.stage === "arrived" ||
@@ -101,16 +153,21 @@ function RequestsPage() {
               req.status === "working";
             const asking = req.stage === "offer" && req.quote != null;
             const agreed = req.stage === "ask";
+            const rideMeter = passengerTrade(req.tradeId);
+            const timeMeter = timedBill(trade?.unit ?? "", req.byTime);
             const activeTrip = req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived");
-            const state = dealLabel(req);
-            const tone = refused ? "bg-[#9f1d1d] text-white" : req.status === "done" || sealed ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]";
+            const stale = searchStale(req.status, req.createdAt, now);
+            const state = refused ? orderStatusLabel(req) : stale ? "انتهى البحث" : dealLabel(req);
+            const tone = refused ? "bg-[#9f1d1d] text-white" : stale ? "bg-[#9f1d1d] text-white" : req.status === "done" || sealed ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]";
             return (
               <li key={req.id} className="min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ring-1 ring-line">
                 <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{state}</span>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-stone">{timeAgo(req.createdAt)}</span>
-                    <ExitMark label="إلغاء الطلب" onClick={() => remove(req.id)} />
+                    {canCancel && (
+                      <ExitMark label="إلغاء الطلب" onClick={() => askCancel(req.id)} />
+                    )}
                   </div>
                 </div>
                 <div className="px-4 py-3">
@@ -119,7 +176,10 @@ function RequestsPage() {
                     {trade ? <TradeMark id={trade.id} icon={trade.icon} /> : null}
                     <div className="min-w-0 flex-1">
                       <h2 className="font-bold">{trade?.name ?? "حرفة"}</h2>
-                      <p className="text-sm text-stone">{req.makerName ?? "طلب مفتوح"} · {city?.name}{req.area ? ` · ${req.area}` : ""}</p>
+                      <p className="flex items-center gap-2 text-sm text-stone">
+                        {req.makerPhoto ? <img src={req.makerPhoto} alt="" className="size-8 rounded-full object-cover" /> : null}
+                        <span>{req.makerName ?? "طلب مفتوح"}{city?.name ? ` · ${city.name}` : ""}</span>
+                      </p>
                     </div>
                   </div>
                   {(req.offer ?? 0) > 0 && (
@@ -135,17 +195,29 @@ function RequestsPage() {
                       شاهد الطريق على ويز
                     </a>
                   )}
-                  {(req.stage === "arrived" || req.status === "arrived") && !req.workAt && !req.entry && (
+                  {req.stage === "arrived" && !req.workAt && !req.entry && (
                     <ArriveNotice onYes={() => useApp.getState().allowEntry(req.id)} />
                   )}
+                  {req.status === "arrived" && !req.workAt && <ArrivalNote name={req.makerName || "الكابتن"} meter={rideMeter} />}
                   {req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived") && (
                     <div className="mt-3 grid gap-2">
-                      {req.workAt ? (
-                        <CraftCounters quote={req.quote ?? 0} unit={trade?.unit ?? "زيارة"} running startedAt={req.workAt ?? 0} pausedMs={req.pausedMs ?? 0} pausedAt={req.pausedAt ?? 0} cityId={req.cityId} />
-                      ) : agreed ? (
+                      {(rideMeter || timeMeter) && req.workAt ? (
+                        <>
+                          <WorkMeter
+                            banner={rideMeter ? "المستحق" : "وقت العمل"}
+                            startedAt={req.workAt}
+                            quote={req.quote ?? 0}
+                            unit={billUnit(trade?.unit ?? "", req.byTime)}
+                            pausedMs={req.pausedMs ?? 0}
+                            pausedAt={req.pausedAt ?? 0}
+                            cityId={req.cityId}
+                          />
+                          {!rideMeter && <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />}
+                        </>
+                      ) : agreed || !rideMeter ? (
                         <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
-                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">العداد يبدأ عندما يضغط الكابتن بدء العمل. {iqd(req.quote ?? 0)}</p>
+                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
                       )}
                       {validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">
@@ -169,16 +241,20 @@ function RequestsPage() {
                   )}
                   {req.closing && req.status !== "done" && !req.customerEnd && (
                     <div className="mt-3 grid gap-2">
+                      <p className="text-center text-sm font-bold">هل تم إنجاز الخدمة؟</p>
                       <button type="button" onClick={() => useApp.getState().agreeEnd(req.id)} className="h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white">
-                        نعم، انتهى العمل
+                        نعم، تم إنجاز العمل
                       </button>
                       <button type="button" onClick={() => useApp.getState().keepWorking(req.id)} className="h-12 rounded-xl bg-white text-sm font-bold ring-1 ring-line">
-                        لم ينتهِ بعد
+                        لا، العمل لم يكتمل
                       </button>
                     </div>
                   )}
+                  {req.life === "REVIEW" && req.status !== "done" && (
+                    <p className="mt-3 rounded-2xl bg-[#fff4e5] px-3 py-3 text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>
+                  )}
                   {req.status === "done" && req.earned != null && req.earned > 0 && (
-                    <p className="mt-2 text-sm font-bold">المبلغ المتفق: {iqd(req.earned)}</p>
+                    <p className="mt-2 text-sm font-bold">استحقاق الكابتن حسب الوقت: {iqd(req.earned)}</p>
                   )}
                   {req.status === "done" && !req.customerRating && (
                     <RateCaptain requestId={req.id} name={req.makerName || ""} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
@@ -222,9 +298,26 @@ function RequestsPage() {
                       طمئن العائلة عبر واتساب
                     </a>
                   )}
-                  {!refused && req.status !== "done" && req.status !== "working" && (
-                    <button type="button" onClick={() => breakDeal(req.id)} className="mt-2 h-11 w-full rounded-xl bg-[#9f1d1d]/10 text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
-                      إلغاء الطلب
+                  {canCancel && (
+                    confirmId === req.id ? (
+                      <div className="mt-2 grid gap-2">
+                        <p className="text-sm font-bold text-[#9f1d1d]">متأكد تريد تلغي الطلب؟</p>
+                        <button type="button" onClick={() => void confirmCancel(req.id)} className="h-11 w-full rounded-xl bg-[#9f1d1d] text-sm font-bold text-white">
+                          إلغاء الطلب
+                        </button>
+                        <button type="button" onClick={() => setConfirmId(null)} className="h-11 w-full rounded-xl bg-white text-sm font-bold ring-1 ring-line">
+                          رجوع
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => askCancel(req.id)} className="mt-2 h-11 w-full rounded-xl bg-[#9f1d1d]/10 text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
+                        إلغاء الطلب
+                      </button>
+                    )
+                  )}
+                  {terminal && (
+                    <button type="button" onClick={() => removeRequest(req.id)} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line">
+                      حذف
                     </button>
                   )}
                 </div>
@@ -269,7 +362,7 @@ function CustomerPrice({ orderId, quote }: { orderId: string; quote: number }) {
       <button type="button" onClick={() => setOpen((value) => !value)} className="h-12 rounded-xl bg-[#123a66] text-sm font-bold text-white">اقتراح جديد</button>
       {open && (
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 8))} placeholder="مبلغك بالدينار" className="h-12 rounded-xl bg-sand px-3" />
+          <input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))} placeholder="مبلغك بالدينار" className="h-12 rounded-xl bg-sand px-3" />
           <button type="button" disabled={Number(amount) < 1000} onClick={() => send("rebid", Number(amount))} className="h-12 rounded-xl bg-copper px-4 text-sm font-bold text-on-copper">إرسال</button>
         </div>
       )}
@@ -279,16 +372,23 @@ function CustomerPrice({ orderId, quote }: { orderId: string; quote: number }) {
 
 function ArriveNotice({ onYes }: { onYes: () => void }) {
   useEffect(() => {
-    speakLine("لقد وصل الكابتن. أعطِ تأكيدك");
+    speakLine("لقد وصل الكابتن إلى موقعك");
   }, []);
   return (
     <div className="mt-3 grid gap-2">
-      <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن. أعطِ تأكيدك</p>
+      <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن إلى موقعك</p>
       <button type="button" onClick={onYes} className="h-12 rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
-        تأكيد
+        أؤكد وصول الكابتن
       </button>
     </div>
   );
+}
+
+function ArrivalNote({ name, meter }: { name: string; meter: boolean }) {
+  useEffect(() => {
+    speakLine(`لقد وصل الكابتن ${name} مع عدته وفريقه`);
+  }, [name]);
+  return <p className="mt-3 rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن {name} مع عدته وفريقه.{meter ? " العداد يفتح الآن." : ""}</p>;
 }
 
 function CustomerFail({ requestId }: { requestId: string }) {

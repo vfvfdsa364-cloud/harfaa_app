@@ -35,7 +35,7 @@ function settleShare(html: string) {
     return tag;
   });
   const bits = [
-    kept ? "" : '<meta property="og:image" content="https://www.harfaa.com/og.jpg">',
+    kept ? "" : '<meta property="og:image" content="https://harfaa.com/og-image.png">',
     /property=["']og:url["']/i.test(next) ? "" : '<meta property="og:url" content="https://harfaa.com/">',
     /name=["']twitter:card["']/i.test(next) ? "" : '<meta name="twitter:card" content="summary_large_image">',
   ].filter(Boolean);

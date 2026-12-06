@@ -1,12 +1,10 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Bell, Languages, LogOut, Pencil, Phone, Share2, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
+import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { VehiclePapers } from "@/components/vehicle-papers";
 import { CaptainRegister } from "@/captain/register";
 import { Shell } from "@/components/shell";
 import { SafetyCard } from "@/components/safety";
-import { tradeById, TRADES } from "@/data/catalog";
-import { yearsLabel } from "@/lib/format";
 import { isIraqiPhone } from "@/lib/phone";
 import { APP_RELEASES, APP_VERSION } from "@/lib/app-admin";
 import { iqd } from "@/lib/format";
@@ -17,10 +15,11 @@ import { useApp, type Lang, type ThemeMode } from "@/lib/store";
 import { deviceKey, forgetEdition } from "@/lib/device-key";
 import { lockAccount } from "@/lib/access";
 import { listNotices } from "@/lib/notices";
-import { primeAudio, silence, stopAlarm } from "@/lib/chime";
+import { stopAlarm } from "@/lib/chime";
 import { dailyGuide } from "@/lib/guides";
 import { AppMark } from "@/lib/brand";
 import { RadarSwitches } from "@/components/match-desk";
+import { ProfileFile } from "@/components/profile-file";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
 
@@ -60,7 +59,6 @@ function SettingsPage() {
   const setAway = useApp((s) => s.setAway);
   const registered = isIraqiPhone(phone);
   const captain = useApp((s) => s.captain);
-  const captainTrade = captain ? tradeById(captain.tradeId) : undefined;
   const setCaptain = useApp((s) => s.setCaptain);
   const setAvailable = useApp((s) => s.setAvailable);
   const role = useApp((s) => s.role);
@@ -68,7 +66,6 @@ function SettingsPage() {
   const [deviceNote, setDeviceNote] = useState("");
   const [lockNote, setLockNote] = useState("");
   const [captainForm, setCaptainForm] = useState(false);
-  const [tradeNote, setTradeNote] = useState("");
   const t = useT();
   const captainMode = role === "captain";
   const langs: { id: Lang; label: string }[] = [
@@ -109,12 +106,7 @@ function SettingsPage() {
           type="button"
           role="switch"
           aria-checked={sounds}
-          onClick={() => {
-            const next = !sounds;
-            setSounds(next);
-            if (next) void primeAudio();
-            else silence();
-          }}
+          onClick={() => setSounds(!sounds)}
           className={cn("h-8 w-14 rounded-full p-1", sounds ? "bg-[#146c36]" : "bg-[#c62828]")}
         >
           <span className={cn("block size-6 rounded-full bg-paper shadow", sounds ? "ms-auto" : "me-auto")} />
@@ -171,6 +163,7 @@ function SettingsPage() {
             </button>
           )}
         </div>
+        <ProfileFile role="customer" />
       </div>
       <div className="border-t border-line/50 px-4 py-3.5">
         <span className="flex items-center gap-3">
@@ -244,57 +237,24 @@ function SettingsPage() {
   );
 
   const captainBlock = (
-    <Group title="حساب الكابتن" open={captainMode}>
-      <div className="flex items-center gap-3 px-4 py-3.5">
-        <AppMark captain className="size-14 rounded-2xl object-cover ring-2 ring-[#1a4f86]" />
-        <div className="min-w-0">
-          <h2 className="font-bold">{captain ? captain.name : "نسخة الكابتن"}</h2>
-          <p className="text-sm text-stone">
-            {captain
-              ? `${captainTrade?.name ?? "حرفة"} · ${yearsLabel(captain.years)}`
-              : "سجّل رقمك، حرفتك، خبرتك، وعنوانك."}
-          </p>
-          {captain && (
-            <p className="text-sm font-semibold" dir="ltr">
-              {captain.phone}
-            </p>
-          )}
-        </div>
-      </div>
+    <Group title="حساب الكابتن">
       {captain && (
-        <Link to="/captain/earn" className="mx-4 mb-1 flex items-center gap-3 rounded-2xl bg-[#123a66] px-3 py-3 text-white">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#f0c014] text-[#1c1712]">
-            <Wallet className="size-6" />
-          </span>
-          <span className="min-w-0">
-            <span className="block font-bold">المستحقات والأرباح</span>
-            <span className="block text-sm text-white/75">صافي الأجر والعمولة والرصيد. إحداثيات بيت الزبون تُحذف بعد ١٠ أيام.</span>
-          </span>
+        <div className="px-4 pt-3">
+          <ProfileFile role="captain" />
+        </div>
+      )}
+      {captain && (
+        <Link to="/captain/earn" className="mx-4 mt-3 flex h-12 items-center justify-between rounded-2xl bg-[#123a66] px-3 text-sm font-bold text-white">
+          <span>المستحقات والأرباح</span>
+          <Wallet className="size-5 text-[#f0c014]" />
         </Link>
       )}
       {captain && (
         <div className="grid min-w-0 gap-3 border-t border-line/50 px-4 py-3.5">
-          <label className="grid gap-1.5 text-sm font-medium">
-            غيّر الحرفة
-            <select
-              value={captain.tradeId}
-              onChange={(e) => {
-                const tradeId = e.target.value;
-                if (!tradeId || tradeId === captain.tradeId) return;
-                setCaptain({ ...captain, tradeId });
-                setTradeNote("تم تغيير الحرفة. الطلبات القادمة تصل لهذه الحرفة.");
-              }}
-              className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink"
-            >
-              {TRADES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <span className="text-xs font-normal text-stone">{tradeNote || "اختر الحرفة من القائمة، ويُحفظ التغيير فوراً."}</span>
-          </label>
-          <VehiclePapers captain={captain} />
+          <details className="rounded-2xl bg-white ring-1 ring-line">
+            <summary className="cursor-pointer list-none px-3 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">المستمسكات والصورة الرسمية</summary>
+            <div className="px-2 pb-2"><VehiclePapers captain={captain} /></div>
+          </details>
           <RadarSwitches />
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -321,18 +281,11 @@ function SettingsPage() {
         </div>
       )}
       <div className="border-t border-line/50 px-4 py-3.5">
-        {captainForm ? (
-          <CaptainRegister />
-        ) : captain ? (
-          <button type="button" onClick={() => setCaptainForm(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#123a66] font-semibold text-white">
-            <Pencil className="size-4" />
-            تعديل أو تحديث المعلومات
-          </button>
-        ) : (
+        {!captain && (captainForm ? <CaptainRegister /> : (
           <button type="button" onClick={() => setCaptainForm(true)} className="h-12 w-full rounded-xl bg-[#146c36] font-semibold text-white">
             تسجيل الكابتن
           </button>
-        )}
+        ))}
         {captain && (
           <button
             type="button"
@@ -455,21 +408,26 @@ function SettingsPage() {
           </Fold>
         </>
       )}
+      {!captainMode && (
+      <>
       <Fold title="الأمان">
         <p className="text-sm leading-6 text-stone">الرقم السري يُفحص على الخادم فقط، ويُقفل مؤقتاً بعد المحاولات الخاطئة ويزيد القفل كلما تكررت. الرسائل تُنظَّف من الرموز الضارة. لا يُحفظ رقم البطاقة داخل التطبيق. استخدم التطبيق من الرابط الرسمي فقط.</p>
       </Fold>
       <Fold title="تثبيت على آيفون">
         <p className="text-sm leading-6 text-stone">من سفاري افتح الرابط ثم المشاركة ثم «إضافة إلى الشاشة الرئيسية». www.harfaa.com تثبت نسخة الزبون. www.harfaa.com/captain تثبت نسخة الكابتن. كل أيقونة تبقى على نسختها.</p>
       </Fold>
+      </>
+      )}
 
-      <Group title="تنبيهات FCM" open>
+      {!captainMode && (
+      <Group title="تنبيهات FCM">
         <FcmSwitch phone={phone} captain={captainMode && captain ? captain : null} />
       </Group>
+      )}
       {captainMode ? (
         <>
           {captainBlock}
           {look}
-          {account}
         </>
       ) : (
         <>
@@ -477,9 +435,11 @@ function SettingsPage() {
           {look}
         </>
       )}
+      {!captainMode && (
       <Fold title="الأمان والمساعدة">
-        <SafetyCard role={captainMode ? "captain" : "customer"} />
+        <SafetyCard role="customer" />
       </Fold>
+      )}
       {pay}
       {about}
       <div className="mt-6 grid gap-2 pb-4">

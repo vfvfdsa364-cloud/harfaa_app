@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { decodeJwt, jwtVerify } from "jose";
 import { getRequest, setResponseStatus } from "@tanstack/react-start/server";
 import { consumeRate, type RateBucket } from "@/lib/security";
@@ -12,6 +15,7 @@ import {
   gatewayLanguage,
   isGatewayRedirect,
   isUuid,
+  officialGatewayHost,
   publicMessage,
   readInit,
   readInquiry,
@@ -28,6 +32,32 @@ const SANDBOX_ORDER_IQD = 1000;
 
 const OWNER_ID = "owner";
 const hits = new Map<string, RateBucket>();
+
+function loadZaincashFile() {
+  const paths = [
+    resolve(process.cwd(), ".env"),
+    resolve(dirname(fileURLToPath(import.meta.url)), "../../.env"),
+  ];
+  for (const path of paths) {
+    try {
+      if (!existsSync(path)) continue;
+      for (const line of readFileSync(path, "utf8").split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const cut = trimmed.indexOf("=");
+        if (cut < 1) continue;
+        const key = trimmed.slice(0, cut).trim();
+        if (!key.startsWith("ZAINCASH_") || process.env[key]) continue;
+        process.env[key] = trimmed.slice(cut + 1).trim().replace(/^["']|["']$/g, "");
+      }
+      return;
+    } catch {
+      /* جرّب المسار التالي */
+    }
+  }
+}
+
+loadZaincashFile();
 
 type TokenCache = { accessToken: string; expiresAt: number };
 const cache = globalThis as typeof globalThis & { __zaincashToken?: TokenCache };
@@ -49,14 +79,24 @@ function envValue(name: string) {
 }
 
 export function zaincashConfig() {
-  const mode = envValue("ZAINCASH_MODE") || liveMerchant.mode;
+  loadZaincashFile();
+  const explicit = envValue("ZAINCASH_MODE");
+  const baseUrl = (envValue("ZAINCASH_BASE_URL") || liveMerchant.baseUrl).replace(/\/+$/, "");
+  const clientId = envValue("ZAINCASH_CLIENT_ID") || liveMerchant.clientId;
+  const clientSecret = envValue("ZAINCASH_CLIENT_SECRET") || liveMerchant.client_secret;
+  const hasKeys = Boolean(baseUrl && clientId && clientSecret);
+  const mode = explicit === "test" || explicit === "live" || explicit === "off"
+    ? explicit
+    : hasKeys
+      ? "live"
+      : "off";
   return {
-    baseUrl: (envValue("ZAINCASH_BASE_URL") || liveMerchant.baseUrl).replace(/\/+$/, ""),
-    clientId: envValue("ZAINCASH_CLIENT_ID") || liveMerchant.clientId,
-    clientSecret: envValue("ZAINCASH_CLIENT_SECRET") || liveMerchant.client_secret,
+    baseUrl,
+    clientId,
+    clientSecret,
     apiKey: envValue("ZAINCASH_API_KEY") || liveMerchant.api_key,
     msisdn: envValue("ZAINCASH_MSISDN") || liveMerchant.msisdn,
-    mode: mode === "test" || mode === "live" ? mode : "off",
+    mode,
     language: gatewayLanguage(envValue("ZAINCASH_LANGUAGE") || "ar"),
     serviceType: (envValue("ZAINCASH_SERVICE_TYPE") || "HARFAA").slice(0, 64),
   };
@@ -76,7 +116,7 @@ export function testButtonVisible() {
 
 function assertConfigured() {
   const config = zaincashConfig();
-  if (config.mode === "off" || !config.baseUrl || !config.clientId || !config.clientSecret) {
+  if (config.mode === "off" || !config.baseUrl || !config.clientId || !config.clientSecret || !officialGatewayHost(config.baseUrl)) {
     throw new Error("تعذر إتمام الدفع");
   }
   if (/[+,]/.test(config.serviceType)) throw new Error("تعذر إتمام الدفع");
@@ -438,26 +478,60 @@ export async function confirmPayment(input: { orderId: string; transactionId: st
 
 const TOPUP_AMOUNTS = [5000, 10000, 15000, 20000, 25000];
 
+async function payableCaptain(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, session: string, handset: string) {
+  const phone = session.replace(/\s/g, "");
+  const asked = handset.replace(/\s/g, "");
+  if (!/^07\d{9}$/.test(phone)) return "";
+  if (asked && asked !== phone) return "";
+  const phones = [phone];
+  for (const phone of phones) {
+    const rows = await sql<{ role: string; trashed_at: number | null }>`select role, trashed_at from members where phone = ${phone} limit 1`;
+    const role = rows[0]?.role;
+    if (rows[0] && !rows[0].trashed_at && (role === "captain" || role === "owner")) return phone;
+  }
+  for (const phone of phones) {
+    let desk: { phone: string }[] = [];
+    try {
+      desk = await sql<{ phone: string }>`
+        select phone from desk_codes
+        where phone = ${phone} and purpose = ${"captain"}
+          and coalesce(approved_at, 0) > 0
+          and coalesce(rejected_at, 0) <= 0
+        limit 1
+      `;
+    } catch {
+      desk = [];
+    }
+    if (!desk[0]) continue;
+    const now = Date.now();
+    await sql`
+      insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
+      values (${phone}, ${""}, ${"captain"}, ${""}, ${""}, ${""}, ${null}, ${""}, ${""}, ${now}, ${now}, null)
+      on conflict (phone) do update set
+        role = case when members.role = 'owner' then members.role else 'captain' end,
+        trashed_at = null,
+        updated_at = ${now}
+    `;
+    return phone;
+  }
+  return "";
+}
+
 export function walletTopupGate() {
   const config = zaincashConfig();
-  const ready = config.mode !== "off" && Boolean(config.baseUrl && config.clientId && config.clientSecret);
+  const ready = config.mode !== "off" && officialGatewayHost(config.baseUrl) && Boolean(config.clientId && config.clientSecret);
   return { ready, test: config.mode === "test" };
 }
 
 export async function startWalletTopup(amount: number, deviceKey = "", handset = "") {
-  if (deviceKey && !/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
+  void deviceKey;
   const { accountPhone } = await import("@/lib/account-session.server");
   const session = await accountPhone();
   const clean = handset.replace(/\s/g, "");
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
-  let phone = /^07\d{9}$/.test(session) ? session : "";
-  if (!phone && /^07\d{9}$/.test(clean)) {
-    const rows = await sql<{ role: string }>`select role from members where phone = ${clean} limit 1`;
-    const role = rows[0]?.role;
-    if (role === "captain" || role === "owner") phone = clean;
-  }
-  if (!/^07\d{9}$/.test(phone)) throw new Error("سجّل دخول الكابتن أولاً");
+  const phone = await payableCaptain(sql, session, clean);
+  if (!phone) throw new Error("سجّل دخول الكابتن أولاً");
   if (!TOPUP_AMOUNTS.includes(amount)) throw new Error("الفئة غير معتمدة");
   limitPayer(phone);
   const config = assertConfigured();
@@ -524,7 +598,7 @@ async function settleWalletPayment(sql: Awaited<ReturnType<typeof import("@/lib/
     set status = ${status}, transaction_id = ${txn}, updated_at = ${now}
     where id = ${row.id} and user_id = ${phone}
   `;
-  if (status === "SUCCESS") await creditOwnerTopup(sql, phone, Number(row.amount), txn, row.id, row.order_id);
+  if (status === "SUCCESS") await creditWalletOnce(sql, phone, Number(row.amount), txn);
   return outcome(status);
 }
 
@@ -686,7 +760,7 @@ export async function verifyForOwner(id: string) {
     set status = ${status}, transaction_id = ${txn}, updated_at = ${Date.now()}
     where id = ${row.id}
   `;
-  if (status === "SUCCESS") await creditOwnerTopup(sql, row.user_id, Number(row.amount), txn, row.id, row.order_id);
+  if (status === "SUCCESS" && /^07\d{9}$/.test(row.user_id)) await creditWalletOnce(sql, row.user_id, Number(row.amount), txn);
   return { status, message: publicMessage(status) };
 }
 
@@ -711,59 +785,8 @@ async function settleOwnerPayment(sql: Awaited<ReturnType<typeof import("@/lib/d
     set status = ${status}, transaction_id = ${txn}, updated_at = ${Date.now()}
     where id = ${row.id} and user_id = ${phone}
   `;
-  if (status === "SUCCESS") await creditOwnerTopup(sql, phone, Number(row.amount), txn, row.id, row.order_id);
+  if (status === "SUCCESS") await creditWalletOnce(sql, phone, Number(row.amount), txn);
   return outcome(status);
-}
-
-async function creditOwnerTopup(
-  sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
-  fromPhone: string,
-  amount: number,
-  transactionId: string,
-  paymentId: string,
-  orderId: string,
-) {
-  const owner = ownerHandset();
-  if (!/^07\d{9}$/.test(owner)) return;
-  const reference = `zc-${transactionId}`;
-  await sql`
-    create table if not exists wallet_logs (
-      id text primary key,
-      phone text not null,
-      amount integer not null,
-      kind text not null,
-      reference text not null unique,
-      created_at bigint not null
-    )
-  `;
-  const used = await sql<{ phone: string; amount: number }>`select phone, amount from wallet_logs where reference = ${reference} limit 1`;
-  const now = Date.now();
-  if (!used[0]) {
-    await sql`
-      insert into captain_wallet (phone, balance, updated_at)
-      values (${owner}, ${0}, ${now})
-      on conflict (phone) do nothing
-    `;
-    await sql`
-      insert into wallet_logs (id, phone, amount, kind, reference, created_at)
-      values (${reference}, ${owner}, ${amount}, ${"TOPUP"}, ${reference}, ${now})
-    `;
-    await sql`update captain_wallet set balance = balance + ${amount}, updated_at = ${now} where phone = ${owner}`;
-  } else if (used[0].phone !== owner) {
-    const moved = Number(used[0].amount) || amount;
-    await sql`update captain_wallet set balance = greatest(balance - ${moved}, 0), updated_at = ${now} where phone = ${used[0].phone}`;
-    await sql`
-      insert into captain_wallet (phone, balance, updated_at)
-      values (${owner}, ${0}, ${now})
-      on conflict (phone) do nothing
-    `;
-    await sql`update captain_wallet set balance = balance + ${moved}, updated_at = ${now} where phone = ${owner}`;
-    await sql`update wallet_logs set phone = ${owner} where reference = ${reference}`;
-  }
-  if (fromPhone !== owner) {
-    await sql`update zaincash_payments set user_id = ${owner}, updated_at = ${now} where id = ${paymentId}`;
-    await sql`update zaincash_orders set user_id = ${owner} where id = ${orderId}`;
-  }
 }
 
 export async function creditWalletOnce(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, phone: string, amount: number, transactionId: string) {

@@ -1,14 +1,15 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { GateExit } from "@/components/exit-mark";
-import { useEffect, useState, type FormEvent } from "react";
-import { CITIES } from "@/data/catalog";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { TRIAL_NOTICE, TRIAL_UNTIL_NOTE, noticeVisible } from "@/lib/app-admin";
 import { confirmAccess, deskStatus, requestAccessCode } from "@/lib/access";
 import { deviceKey } from "@/lib/device-key";
+import { readCustomerDraft, writeCustomerDraft } from "@/lib/form-keep";
 import { isIraqiPhone, rememberedCaptainPhone, toIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 import { notice } from "@/lib/notice";
+import { FormAlert } from "@/components/form-alert";
 
 export function useRegistered() {
   const phone = useApp((s) => s.phone);
@@ -30,28 +31,43 @@ export function RegisterDialog() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [cityId, setCityId] = useState("baghdad");
-  const [area, setArea] = useState(CITIES[0]?.areas[0] ?? "");
   const [error, setError] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [sending, setSending] = useState(false);
   const [againAt, setAgainAt] = useState(0);
   const [, setClock] = useState(0);
-  const areas = CITIES.find((city) => city.id === cityId)?.areas ?? [];
+  const draftArmed = useRef(false);
+  const customerFields = useRef({ name, phone, email, accepted });
+  customerFields.current = { name, phone, email, accepted };
 
   useEffect(() => {
-    if (!open) return;
-    setName(savedName);
-    setPhone("");
-    setEmail("");
-    setCityId(useApp.getState().cityId || "baghdad");
-    setArea(CITIES.find((city) => city.id === (useApp.getState().cityId || "baghdad"))?.areas[0] ?? "");
+    if (!open) {
+      draftArmed.current = false;
+      return;
+    }
+    const draft = readCustomerDraft();
+    setName(savedName || draft?.name || "");
+    setPhone(draft?.phone ?? "");
+    setEmail(draft?.email ?? "");
+    setAccepted(Boolean(draft?.accepted));
     setError("");
-    setAccepted(false);
     setWaiting(false);
     setAgainAt(0);
   }, [open, savedName]);
+
+  useEffect(() => {
+    if (!open) return;
+    const flush = () => writeCustomerDraft(customerFields.current);
+    if (!draftArmed.current) {
+      draftArmed.current = true;
+      window.addEventListener("pagehide", flush);
+      return () => window.removeEventListener("pagehide", flush);
+    }
+    writeCustomerDraft({ name, phone, email, accepted });
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [open, name, phone, email, accepted]);
 
   async function finish(token: string) {
     const customerName = name.trim();
@@ -72,10 +88,6 @@ export function RegisterDialog() {
       setError("البريد غير صحيح، أو اتركه فارغاً.");
       return;
     }
-    if (!areas.includes(area)) {
-      setError("اختر المحافظة والحي.");
-      return;
-    }
     if (!accepted) {
       setError("وافق على شروط الاستخدام أولاً.");
       return;
@@ -90,8 +102,8 @@ export function RegisterDialog() {
       setError(reason instanceof Error ? reason.message : "تعذر إتمام التحقق.");
       return;
     }
-    register(customerName, clean, `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area} · ${email.trim().toLowerCase()}`);
-    useApp.getState().setCity(cityId);
+    register(customerName, clean, `العراق · بغداد · ${email.trim().toLowerCase()}`);
+    useApp.getState().setCity("baghdad");
     notice("تمت الموافقة على انضمامك لعائلة حرفة بنجاح", "ok");
     if (pendingTrade) {
       void navigate({ to: "/c/$id", params: { id: pendingTrade } });
@@ -117,15 +129,11 @@ export function RegisterDialog() {
       setError("البريد غير صحيح، أو اتركه فارغاً.");
       return;
     }
-    if (!areas.includes(area)) {
-      setError("اختر المحافظة والحي.");
-      return;
-    }
     if (!accepted) {
       setError("وافق على شروط الاستخدام أولاً.");
       return;
     }
-    const place = `${CITIES.find((city) => city.id === cityId)?.name ?? ""} · ${area}`;
+    const place = "العراق · بغداد";
     setError("");
     setSending(true);
     setWaiting(true);
@@ -174,7 +182,7 @@ export function RegisterDialog() {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [open, waiting, phone, name, email, accepted, area, cityId]);
+  }, [open, waiting, phone, name, email, accepted]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -233,28 +241,7 @@ export function RegisterDialog() {
                 className="h-12 rounded-xl bg-sand px-3 font-normal outline-none ring-1 ring-line"
               />
             </label>
-            <label className="grid gap-1.5 text-sm font-medium">
-              العنوان
-              <select
-                value={cityId}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setCityId(next);
-                  setArea(CITIES.find((city) => city.id === next)?.areas[0] ?? "");
-                }}
-                className="h-12 rounded-xl bg-sand px-3 font-normal"
-                aria-label="المحافظة"
-              >
-                {CITIES.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
-              </select>
-              <select value={areas.includes(area) ? area : (areas[0] ?? "")} onChange={(e) => setArea(e.target.value)} className="h-12 rounded-xl bg-sand px-3 font-normal" aria-label="الحي">
-                {areas.map((item) => (
-                  <option key={item} value={item}>{item}</option>
-                ))}
-              </select>
-            </label>
+            <p className="text-xs leading-5 text-[#3d6b52]">النطاق العراق. لا يُطلب حي أو مدينة. الطلب يصل بموقع الهاتف ورقمه.</p>
             <TermsNote />
             <label className="flex items-center gap-2 text-sm font-bold leading-6">
               <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="size-5 shrink-0" />
@@ -262,7 +249,7 @@ export function RegisterDialog() {
                 أوافق على جميع <Link to="/terms" className="text-[#123a66] underline">شروط الاستخدام</Link>
               </span>
             </label>
-            {error && <p role="alert" className="text-sm font-medium text-copper-deep">{error}</p>}
+            <FormAlert text={error} />
             <button
               type="submit"
               className="h-12 rounded-xl bg-[#123a66] font-semibold text-white disabled:opacity-70"

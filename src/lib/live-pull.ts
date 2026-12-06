@@ -14,26 +14,26 @@ export function livePullSql(
       }),
     );
   };
-  const fresh = "(status in ('new', 'accepted') or updated_at > ?)";
+  const fresh = "(status in ('new', 'accepted') or updated_at > ?::bigint)";
   if (data.phone) {
     add(
-      `select payload, updated_at from live_jobs where phone = ? and (? = 0 or updated_at > ?) and ${fresh}`,
+      `select payload, updated_at from live_jobs where phone = ? and (?::bigint = 0 or updated_at > ?::bigint) and ${fresh}`,
       [data.phone, data.since, data.since, cutoff],
     );
     add(
-      `select payload, updated_at from live_jobs where owner_phone = ? and owner_phone <> phone and (? = 0 or updated_at > ?) and ${fresh}`,
+      `select payload, updated_at from live_jobs where owner_phone = ? and owner_phone <> phone and (?::bigint = 0 or updated_at > ?::bigint) and ${fresh}`,
       [data.phone, data.since, data.since, cutoff],
     );
   }
   if (data.tradeId) {
     if (data.wide === "1") {
       add(
-        `select payload, updated_at from live_jobs where trade_id = ? and (? = 0 or updated_at > ?) and ${fresh}`,
+        `select payload, updated_at from live_jobs where trade_id = ? and (?::bigint = 0 or updated_at > ?::bigint) and ${fresh}`,
         [data.tradeId, data.since, data.since, cutoff],
       );
     } else {
       add(
-        `select payload, updated_at from live_jobs where trade_id = ? and city_id = ? and (? = 0 or updated_at > ?) and ${fresh}`,
+        `select payload, updated_at from live_jobs where trade_id = ? and city_id = ? and (?::bigint = 0 or updated_at > ?::bigint) and ${fresh}`,
         [data.tradeId, data.cityId, data.since, data.since, cutoff],
       );
     }

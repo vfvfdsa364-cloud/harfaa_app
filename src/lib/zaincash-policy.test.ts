@@ -5,6 +5,7 @@ import {
   decideSettlement,
   gatewayLanguage,
   isGatewayRedirect,
+  officialGatewayHost,
   parseConfirm,
   parseOrderId,
   publicMessage,
@@ -89,8 +90,15 @@ test("webhook reads the nested production payload", () => {
   assert.equal(claims.amount, 10000);
 });
 
+test("gateway stays on the official ZainCash host", () => {
+  assert.equal(officialGatewayHost("https://pg-api.zaincash.iq"), true);
+  assert.equal(officialGatewayHost("https://evil.example/pg-api.zaincash.iq"), false);
+  assert.equal(officialGatewayHost("http://pg-api.zaincash.iq"), false);
+  assert.equal(officialGatewayHost("https://merchant.example"), false);
+});
 test("secrets stay in the server config", () => {
   const server = readFileSync(new URL("./zaincash.server.ts", import.meta.url), "utf8");
   assert.match(server, /envValue\("ZAINCASH_CLIENT_ID"\)/);
   assert.match(server, /envValue\("ZAINCASH_CLIENT_SECRET"\)/);
+  assert.match(server, /asked && asked !== phone/);
 });

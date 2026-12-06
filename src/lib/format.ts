@@ -5,8 +5,16 @@ export function arNum(n: number, digits = 0) {
   }).format(n);
 }
 
+/** سعر انحفظ بثلاثة أصفار زيادة، مثل 50,000,000 بدل 50,000. */
+export function asDinar(n: number) {
+  const value = Math.round(Number(n) || 0);
+  if (!Number.isFinite(value) || value < 0) return 0;
+  if (value >= 10_000_000 && value % 1000 === 0) return Math.round(value / 1000);
+  return value;
+}
+
 export function iqd(n: number) {
-  const digits = new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(Math.round(n));
+  const digits = new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(asDinar(n));
   return `${digits} د.ع`;
 }
 

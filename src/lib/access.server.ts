@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { lockoutMs } from "@/lib/security";
+import { readOpenDeskRows } from "@/lib/desk-rows";
 import { toIraqiPhone } from "@/lib/phone";
 
 const SESSION_COOKIE = "harfaa-account";
@@ -232,6 +233,32 @@ export async function readActor() {
   return { phone: row.phone, role, userId: row.user_id || row.phone, deviceHash: row.device_hash };
 }
 
+async function reviveApproved(sql: Awaited<ReturnType<typeof db>>, phone: string, keyHash: string) {
+  await deskReady(sql);
+  const rows = await sql<{ purpose: string; name: string }>`
+    select purpose, name from desk_codes
+    where phone = ${phone}
+      and coalesce(approved_at, 0) > 0
+      and coalesce(rejected_at, 0) <= 0
+    limit 1
+  `.catch(() => []);
+  const row = rows[0];
+  if (!row) return null;
+  const now = Date.now();
+  const role: Role = row.purpose === "captain" ? "captain" : "customer";
+  const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  await sql`
+    insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
+    values (${phone}, ${name}, ${role}, ${""}, ${""}, ${""}, ${null}, ${""}, ${""}, ${now}, ${now}, null)
+    on conflict (phone) do update set
+      role = case when members.role = 'owner' then members.role else excluded.role end,
+      name = case when excluded.name <> '' then excluded.name else members.name end,
+      trashed_at = null,
+      updated_at = ${now}
+  `;
+  return adoptMemberDevice(sql, phone, keyHash);
+}
+
 export async function requireActor(deviceKey: string, phone?: string) {
   const { readAppOpen } = await import("@/lib/app-power.server");
   if (!(await readAppOpen())) throw new Error("التطبيق مغلق بأمر فريق حرفة.");
@@ -244,10 +271,20 @@ export async function requireActor(deviceKey: string, phone?: string) {
   const wanted = phone ? cleanPhone(phone) : "";
   let bound = wanted ? known.find((row) => row.phone === wanted)?.phone ?? "" : known.length === 1 ? known[0]?.phone ?? "" : "";
   if (!bound && wanted) {
-    const adopted = await adoptMemberDevice(sql, wanted, keyHash);
+    const adopted = (await adoptMemberDevice(sql, wanted, keyHash)) ?? (await reviveApproved(sql, wanted, keyHash));
     if (adopted) bound = adopted.phone;
   }
-  if (!bound) throw new Error(wanted ? "هذه العملية لصاحب الحساب فقط." : "سجل الدخول أولاً.");
+  if (!bound) {
+    if (wanted) {
+      const pending = await sql<{ phone: string }>`
+        select phone from desk_codes
+        where phone = ${wanted} and coalesce(approved_at, 0) <= 0 and coalesce(rejected_at, 0) <= 0
+        limit 1
+      `.catch(() => []);
+      if (pending[0]) throw new Error("حسابك قيد المراجعة");
+    }
+    throw new Error(wanted ? "هذه العملية لصاحب الحساب فقط." : "سجل الدخول أولاً.");
+  }
   const members = await sql<{ role: string }>`select role from members where phone = ${bound} limit 1`;
   const role = (members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : "customer") as Role;
   return { phone: bound, role, userId: bound, deviceHash: keyHash };
@@ -270,7 +307,16 @@ async function openPhone(phone: string, deviceKey: string, kind: Role) {
   const members = await sql<{ role: string; trashed_at: number | null }>`
     select role, trashed_at from members where phone = ${clean} limit 1
   `;
-  const member = members[0];
+  let member = members[0];
+  if (!member || member.trashed_at) {
+    const revived = await reviveApproved(sql, clean, keyHash);
+    if (revived) {
+      const again = await sql<{ role: string; trashed_at: number | null }>`
+        select role, trashed_at from members where phone = ${clean} limit 1
+      `;
+      member = again[0];
+    }
+  }
   if (!member || member.trashed_at) {
     const held = await accountHold(sql, clean, kind === "captain" ? "captain" : "customer");
     throw new Error(held ? "حسابك قيد المراجعة" : "الحساب غير مفعّل. انتظر موافقة فريق حرفة.");
@@ -341,17 +387,18 @@ export async function deskReady(sql: Awaited<ReturnType<typeof db>>) {
       primary key (phone, purpose)
     )
   `;
-  await sql`alter table desk_codes add column if not exists email text not null default ''`.catch(() => undefined);
-  await sql`alter table desk_codes add column if not exists address text not null default ''`.catch(() => undefined);
-  await sql`alter table desk_codes add column if not exists rejected_at bigint`.catch(() => undefined);
+  await sql`alter table desk_codes add column if not exists email text not null default ''`;
+  await sql`alter table desk_codes add column if not exists address text not null default ''`;
+  await sql`alter table desk_codes add column if not exists rejected_at bigint`;
 }
 
 export async function accountHold(sql: Awaited<ReturnType<typeof db>>, phone: string, purpose: "customer" | "captain") {
+  await deskReady(sql);
   const pending = await sql<{ phone: string }>`
     select phone from desk_codes
     where phone = ${phone} and purpose = ${purpose} and approved_at is null and rejected_at is null
     limit 1
-  `.catch(() => []);
+  `;
   if (!pending[0]) return false;
   const role = purpose === "captain" ? "captain" : "customer";
   const members = await sql<{ role: string; trashed_at: number | null }>`
@@ -369,11 +416,12 @@ export async function heldDevice(sql: Awaited<ReturnType<typeof db>>, deviceKey:
   } catch {
     return false;
   }
+  await deskReady(sql);
   const rows = await sql<{ phone: string }>`
     select phone from desk_codes
     where purpose = ${purpose} and device_hash = ${hash} and approved_at is null and rejected_at is null
     limit 1
-  `.catch(() => []);
+  `;
   if (!rows[0]) return false;
   return accountHold(sql, rows[0].phone, purpose);
 }
@@ -383,6 +431,7 @@ async function saveDesk(
   data: { phone: string; purpose: string; name?: string; deviceKey?: string; email?: string; address?: string },
   code: string,
   now: number,
+  keepApproval = false,
 ) {
   await deskReady(sql);
   const name = String(data.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -404,8 +453,8 @@ async function saveDesk(
       code = excluded.code,
       device_hash = excluded.device_hash,
       created_at = excluded.created_at,
-      approved_at = null,
-      rejected_at = null,
+      approved_at = case when ${keepApproval} then desk_codes.approved_at else null end,
+      rejected_at = case when ${keepApproval} then desk_codes.rejected_at else null end,
       email = excluded.email,
       address = excluded.address
   `;
@@ -452,26 +501,78 @@ export async function readDeskByDevice(data: { deviceKey: string; purpose: "cust
   return { state: "approved" as const, phone, name, address, code: row.code || "000000" };
 }
 
+async function captainFacts(address: string, stored?: { tradeId?: string; cityId?: string; age?: number | null }) {
+  const { readCaptainFacts } = await import("@/lib/captain-form");
+  const { TRADES, CITIES } = await import("@/data/catalog");
+  return readCaptainFacts(address, TRADES, CITIES, stored);
+}
+
+async function refuseCaptainForm(sql: Awaited<ReturnType<typeof db>>, phone: string, gaps: string[]) {
+  const now = Date.now();
+  await sql`update desk_codes set approved_at = null, rejected_at = ${now} where phone = ${phone} and purpose = 'captain'`;
+  await sql`update captain_settings set radar_enabled = false where captain_id = ${phone}`.catch(() => undefined);
+  const body = `رُفضت استمارة الكابتن لأنها ناقصة: ${gaps.join(" و")}. أكملها وأعد الإرسال.`;
+  await sql`
+    insert into admin_notices (id, phone, title, body, created_at)
+    values (${`join-gap-${phone}`.slice(0, 80)}, ${phone}, ${"إدارة فريق حرفة"}, ${body}, ${now})
+    on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
+  `.catch(() => undefined);
+  return body;
+}
+
+/** ينسخ الحرفة والمحافظة والعمر إلى بطاقة اللوحة، ويرفض الاستمارة إذا بقي نقص. */
+export async function settleCaptainForms(sql: Awaited<ReturnType<typeof db>>) {
+  await deskReady(sql);
+  const rows = await sql<{ phone: string; name: string; address: string; trade_id: string; city_id: string; age: number | null }>`
+    select d.phone, d.name, coalesce(d.address, '') as address,
+           coalesce(m.trade_id, '') as trade_id,
+           coalesce(m.city_id, '') as city_id,
+           m.age
+    from desk_codes d
+    left join members m on m.phone = d.phone and m.trashed_at is null
+    where d.purpose = 'captain'
+      and coalesce(d.approved_at, 0) > 0
+      and coalesce(d.rejected_at, 0) <= 0
+  `.catch(() => []);
+  const now = Date.now();
+  for (const row of rows) {
+    const phone = String(row.phone ?? "").replace(/\s/g, "");
+    if (!/^07\d{9}$/.test(phone)) {
+      await refuseCaptainForm(sql, row.phone, ["الهاتف"]);
+      continue;
+    }
+    const facts = await captainFacts(row.address, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
+    if (facts.gaps.length) {
+      await refuseCaptainForm(sql, row.phone, facts.gaps);
+      continue;
+    }
+    const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    await sql`
+      insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
+      values (${row.phone}, ${name}, ${"captain"}, ${facts.tradeId}, ${facts.cityId}, ${row.address}, ${facts.age}, ${""}, ${""}, ${now}, ${now}, null)
+      on conflict (phone) do update set
+        role = case when members.role = 'owner' then members.role else 'captain' end,
+        name = case when members.name <> '' then members.name else excluded.name end,
+        trade_id = case when coalesce(members.trade_id, '') = '' then excluded.trade_id else members.trade_id end,
+        city_id = case when coalesce(members.city_id, '') = '' then excluded.city_id else members.city_id end,
+        age = case when members.age is null or members.age < 18 then excluded.age else members.age end,
+        address = case when coalesce(members.address, '') = '' then excluded.address else members.address end,
+        trashed_at = null,
+        updated_at = ${now}
+    `;
+  }
+}
+
 function deskOpen(approved: unknown, rejected: unknown) {
   return !(Number(approved) > 0) && !(Number(rejected) > 0);
 }
 
 export async function openDeskRows(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
-  const rows = await sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
-    select phone, purpose, name, code, created_at, approved_at, rejected_at
-    from desk_codes
-    order by created_at desc
-    limit 80
-  `.catch(() => sql<{ phone: string; purpose: string; name: string; code: string; created_at: number; approved_at: number | null; rejected_at: number | null }>`
-    select phone, purpose, name, code, created_at, null as approved_at, null as rejected_at
-    from desk_codes
-    order by created_at desc
-    limit 80
-  `);
+  const rows = await readOpenDeskRows(sql);
   const detail = await sql<{ phone: string; purpose: string; email: string; address: string }>`
     select phone, purpose, email, address from desk_codes
-  `.catch(() => []);
+  `;
   const extra = new Map(detail.map((row) => [`${row.purpose}:${row.phone}`, row]));
   return rows.filter((row) => deskOpen(row.approved_at, row.rejected_at)).map((row) => {
     const more = extra.get(`${row.purpose}:${row.phone}`);
@@ -508,14 +609,29 @@ async function sealRegistration(
   const role: Role = data.purpose === "captain" ? "captain" : "customer";
   const name = String(form.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   const address = [form.address, form.email].map((part) => String(part ?? "").trim()).filter(Boolean).join(" · ").slice(0, 120);
-  const prior = await sql<{ role: string }>`select role from members where phone = ${data.phone} limit 1`.catch(() => []);
+  const prior = await sql<{ role: string; trade_id: string; city_id: string; age: number | null }>`
+    select role, trade_id, city_id, age from members where phone = ${data.phone} limit 1
+  `.catch(() => []);
   const stored: Role = prior[0]?.role === "owner" ? "owner" : role;
+  const tradeBits = role === "captain"
+    ? await captainFacts(String(form.address ?? ""), { tradeId: prior[0]?.trade_id, cityId: prior[0]?.city_id, age: prior[0]?.age })
+    : null;
+  if (role === "captain" && tradeBits && tradeBits.gaps.length) {
+    const body = await refuseCaptainForm(sql, data.phone, tradeBits.gaps);
+    throw new Error(body);
+  }
+  const tradeId = tradeBits?.tradeId ?? "";
+  const cityId = tradeBits?.cityId ?? "";
+  const age = tradeBits?.age ?? null;
   await sql`
     insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
-    values (${data.phone}, ${name}, ${stored}, ${""}, ${""}, ${address}, ${null}, ${""}, ${""}, ${now}, ${now}, null)
+    values (${data.phone}, ${name}, ${stored}, ${tradeId}, ${cityId}, ${address}, ${age}, ${""}, ${""}, ${now}, ${now}, null)
     on conflict (phone) do update set
       role = case when members.role = 'owner' then members.role else excluded.role end,
       name = case when excluded.name <> '' then excluded.name else members.name end,
+      trade_id = case when excluded.trade_id <> '' then excluded.trade_id else members.trade_id end,
+      city_id = case when excluded.city_id <> '' then excluded.city_id else members.city_id end,
+      age = case when excluded.age is not null then excluded.age else members.age end,
       address = case when excluded.address <> '' then excluded.address else members.address end,
       trashed_at = null,
       updated_at = ${now}
@@ -599,6 +715,12 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     const sql = await db();
     const given = String(data.name ?? "").replace(/\s+/g, " ").trim();
     if (given.length < 2) throw new Error(data.purpose === "captain" ? "اكتب اسم الكابتن." : "اكتب الاسم أو الكنية.");
+    if (data.purpose === "captain") {
+      const { assertRealPersonName } = await import("@/lib/real-name");
+      assertRealPersonName(given);
+      const facts = await captainFacts(String(data.address ?? ""));
+      if (facts.gaps.length) throw new Error(`الاستمارة ناقصة: ${facts.gaps.join(" و")}. أكملها قبل الإرسال.`);
+    }
     const now = Date.now();
     await deskReady(sql);
     const members = await sql<{ role: string; trashed_at: number | null }>`
@@ -607,7 +729,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     const member = members[0];
     const open = await sql<{ created_at: number; approved_at: number | null; rejected_at: number | null; device_hash: string; code: string }>`
       select created_at, approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
-    `.catch(() => []);
+    `;
     const desk = open[0];
     if (!data.revise && member && !member.trashed_at && desk && Number(desk.approved_at) > 0 && !(Number(desk.rejected_at) > 0)) {
       return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
@@ -639,9 +761,13 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
         locked_until = 0,
         sent_at = excluded.sent_at
     `.catch(() => undefined);
-    await saveDesk(sql, data, remind ? String(desk?.code ?? code) : code, now);
-    const visible = (await openDeskRows(sql)).some((row) => row.phone === data.phone && row.purpose === data.purpose);
-    if (!visible) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
+    await saveDesk(sql, data, remind ? String(desk?.code ?? code) : code, now, Boolean(data.revise));
+    if (data.revise) {
+      await sql`update members set name = ${given}, updated_at = ${now} where phone = ${data.phone}`.catch(() => undefined);
+    } else {
+      const visible = (await openDeskRows(sql)).some((row) => row.phone === data.phone && row.purpose === data.purpose);
+      if (!visible) throw new Error("لم تصل الاستمارة إلى لوحة فريق حرفة. أعد الإرسال.");
+    }
     const who = given || "بدون اسم";
     const captain = data.purpose === "captain";
     void import("@/lib/push-server")
@@ -660,7 +786,7 @@ export async function confirmAccessCode(data: { phone: string; code: string; dev
     await deskReady(sql);
     const desk = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string }>`
       select approved_at, rejected_at, device_hash from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
-    `.catch(() => []);
+    `;
     if (desk[0]?.rejected_at) throw new Error("رفض فريق حرفة هذه الاستمارة. صحّح البيانات وأعد الإرسال.");
     if (!desk[0]?.approved_at) throw new Error("حسابك قيد المراجعة");
     const keyHash = hashValue(validKey(data.deviceKey));

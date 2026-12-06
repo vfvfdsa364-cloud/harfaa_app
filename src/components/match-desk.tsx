@@ -10,10 +10,13 @@ import { playMatchSound } from "@/lib/match-sound";
 import { watchMatch } from "@/lib/match-live";
 import { saveOrderNotice } from "@/lib/notices";
 import { reportFault } from "@/lib/faults";
+import { formWarn } from "@/lib/form-warn";
+import { useBoardCopy } from "@/lib/board-copy";
 import { requestsClosed } from "@/lib/credit";
+import { duePull } from "@/lib/delivery-rules";
 import { RADAR_KM, searchStale } from "@/lib/match";
 import { orderStatusLabel } from "@/lib/order-status";
-import { useApp, type CaptainJob } from "@/lib/store";
+import { replayCustomerRequest, useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
 
 function left(expiresAt: number, now: number) {
@@ -30,22 +33,37 @@ function useMatchPulse(pull: () => void, orderId?: string) {
   const pullRef = useRef(pull);
   pullRef.current = pull;
   useEffect(() => {
-    const poll = window.setInterval(() => pullRef.current(), 1000);
+    let last = 0;
+    const run = () => {
+      const now = Date.now();
+      if (!duePull(now, last, 800)) return;
+      last = now;
+      pullRef.current();
+    };
+    const poll = window.setInterval(run, 1000);
     const stop = watchMatch({
       orderId,
-      onPing: () => pullRef.current(),
-      onOpen: () => pullRef.current(),
-      onDown: () => pullRef.current(),
+      onPing: run,
+      onOpen: () => undefined,
+      onDown: () => undefined,
     });
-    pullRef.current();
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      run();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     const onPush = (event: MessageEvent) => {
       const kind = event.data?.type;
-      if (kind === "harfaa-pull" || kind === "harfaa-open") pullRef.current();
+      if (kind === "harfaa-pull" || kind === "harfaa-open") run();
     };
     navigator.serviceWorker?.addEventListener("message", onPush);
+    run();
     return () => {
       stop();
       window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
   }, [orderId]);
@@ -75,7 +93,7 @@ function blame(reason: unknown, path: string) {
 function MatchError({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
     <div className="mb-4 rounded-2xl bg-[#9f1d1d] px-4 py-3 text-white">
-      <p className="text-sm font-bold">{text}</p>
+      <p className="text-sm font-bold">{formWarn(text) || text}</p>
       <button type="button" onClick={onRetry} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">
         أعد المحاولة
       </button>
@@ -140,23 +158,24 @@ function PriceChoice({
   quote: number | null;
   onRun: (action: "agree" | "counter" | "decline", amount?: number) => void;
 }) {
+  const copy = useBoardCopy();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   return (
     <div className="mt-4 grid gap-2">
       <button type="button" disabled={busy || !quote} onClick={() => onRun("agree")} className="h-12 rounded-xl bg-[#146c36] font-bold text-white">
-        أوافق على سعر الزبون
+        {copy.agree}
       </button>
       <button type="button" disabled={busy} onClick={() => setOpen((value) => !value)} className="h-12 rounded-xl bg-[#123a66] font-bold text-white">
-        أقترح سعراً بديلاً
+        {copy.counter}
       </button>
       {open && (
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <input
             inputMode="numeric"
             value={amount}
-            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 8))}
-            placeholder="المبلغ بالدينار"
+            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+            placeholder={copy.amount}
             className="h-12 rounded-xl bg-sand px-3"
           />
           <button
@@ -165,12 +184,12 @@ function PriceChoice({
             onClick={() => onRun("counter", Number(amount))}
             className="h-12 rounded-xl bg-copper px-4 font-bold text-on-copper"
           >
-            إرسال
+            {copy.send}
           </button>
         </div>
       )}
       <button type="button" disabled={busy} onClick={() => onRun("decline")} className="h-12 rounded-xl bg-[#9f1d1d] font-bold text-white">
-        أعتذر عن تنفيذ الطلب
+        {copy.decline}
       </button>
     </div>
   );
@@ -178,8 +197,9 @@ function PriceChoice({
 
 export function CaptainMatch() {
   const here = useApp((s) => s.here);
-  const closedIds = useApp((s) => s.captainJobs.filter((job) => job.status === "done" || job.status === "cancelled" || job.status === "declined").map((job) => job.requestId || job.id));
   const captainPhone = useApp((s) => s.captain?.phone ?? "");
+  const takenJobs = useApp((s) => s.captainJobs);
+  const copy = useBoardCopy();
   const keyRef = useRef("");
   const [view, setView] = useState<CaptainMatchView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -247,21 +267,27 @@ export function CaptainMatch() {
   useMatchPulse(pull);
 
   useEffect(() => {
-    if (!view?.radarEnabled || here?.lat == null || here?.lng == null) return;
+    if (!captainPhone || here?.lat == null || here?.lng == null) return;
     const send = () => {
       const key = keyRef.current || deviceKey();
-      void heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } }).catch((reason) => setError(blame(reason, "/captain")));
+      void heartbeat({ data: { lat: here.lat, lng: here.lng, accuracy: useApp.getState().hereAccuracy, tradeId: useApp.getState().captain?.tradeId || "", deviceKey: key } }).catch((reason) => setError(blame(reason, "/captain")));
     };
+    if (!view?.radarEnabled) {
+      const key = keyRef.current || deviceKey();
+      void setRadar({ data: { radarEnabled: true, smartAlertsEnabled: true, deviceKey: key } })
+        .then(() => pull())
+        .catch(() => undefined);
+    }
     send();
-    const timer = window.setInterval(send, 2500);
+    const timer = window.setInterval(send, 2000);
     return () => window.clearInterval(timer);
-  }, [view?.radarEnabled, here?.lat, here?.lng]);
+  }, [captainPhone, view?.radarEnabled, here?.lat, here?.lng]);
 
   useEffect(() => {
     if (view?.phase !== "offer" || !view.offer) return;
     playMatchSound("found");
     const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
-    bridge?.incoming?.("طلب حرفة", `${view.offer.tradeName}${view.offer.area ? ` · ${view.offer.area}` : ""}`.slice(0, 140));
+    bridge?.incoming?.("طلب حرفة", view.offer.tradeName.slice(0, 140));
   }, [view?.phase, view?.offer?.id, view?.offer?.tradeName, view?.offer?.area]);
 
   if (error && !view) return <MatchError text={error} onRetry={pull} />;
@@ -269,7 +295,7 @@ export function CaptainMatch() {
     return (
       <>
         {error && <MatchError text={error} onRetry={pull} />}
-        <p className="mt-3 rounded-2xl bg-sand px-4 py-3 text-sm font-bold">شغّل الرادار والإشعارات الذكية من الإعدادات ليصلك أقرب طلب.</p>
+        <p className="mt-3 rounded-2xl bg-sand px-4 py-3 text-sm font-bold">{copy.radarOff}</p>
       </>
     );
   }
@@ -286,61 +312,55 @@ export function CaptainMatch() {
       </>
     );
   }
-  const offers = (view.offers ?? []).filter((row) => !row.revealed);
-  if (view.phase === "searching" || offers.length === 0) {
-    if (view.offer?.revealed) {
-      const offer = view.offer;
-      const closed = closedIds.some((id) => id === offer.orderId || id === `j${offer.orderId}`);
-      if (closed) {
-        return (
-          <div className="mt-3">
-            {error && <MatchError text={error} onRetry={pull} />}
-            <JobRadar found={false} caption="جارِ البحث عن أقرب طلب حرفة على موقعك" />
-          </div>
-        );
-      }
-      const saved = offer.stage === "ask" || offer.stage === "fee" || offer.stage === "go" || offer.stage === "arrived" || offer.stage === "pay" || offer.stage === "work";
-      return (
-        <div>
-          {error && <MatchError text={error} onRetry={pull} />}
-          <article className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-            <p className="text-sm font-bold text-[#146c36]">{saved ? "تم حفظ الاتفاق" : "بانتظار الزبون"}</p>
-            <h2 className="mt-1 text-xl font-bold">{offer.fullName}</h2>
-            <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
-            <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
-            <p className="mt-2 text-sm text-stone">{offer.area} · {distanceLabel(offer.km)}</p>
-            <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
-            {offer.quote ? <p className="mt-2 text-sm font-bold">السعر {iqd(offer.quote)}</p> : null}
-            {saved && (
-              <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
-                متابعة التنفيذ
-              </Link>
-            )}
-          </article>
-        </div>
-      );
-    }
+  const offers = (view.offers ?? []).filter((row) => !row.revealed && !takenOrder(takenJobs, row.orderId));
+  const offer = view.offer && !takenOrder(takenJobs, view.offer.orderId) ? view.offer : null;
+  const agreeMs = 5 * 60 * 1000;
+  const alive = Boolean(offer?.revealed) && (!offer?.agreedAt || now - offer.agreedAt <= agreeMs);
+  if ((view.phase === "searching" || offers.length === 0) && !(offer?.revealed && alive)) {
     return (
       <div className="mt-3">
         {error && <MatchError text={error} onRetry={pull} />}
-        <JobRadar found={false} caption="جارِ البحث عن أقرب طلب حرفة على موقعك" />
+        <JobRadar found={false} caption={copy.searching} />
+      </div>
+    );
+  }
+  if (offer?.revealed && alive && offers.length === 0) {
+    const saved = offer.stage === "ask" || offer.stage === "fee" || offer.stage === "go" || offer.stage === "arrived" || offer.stage === "pay" || offer.stage === "work";
+    return (
+      <div>
+        {error && <MatchError text={error} onRetry={pull} />}
+        <article className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
+          <p className="text-sm font-bold text-[#146c36]">{saved ? copy.saved : copy.waiting}</p>
+          <h2 className="mt-1 text-xl font-bold">{offer.fullName}</h2>
+          <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
+          <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
+          <p className="mt-2 text-sm text-stone">{distanceLabel(offer.km)}</p>
+          <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
+          {offer.quote ? <p className="mt-2 text-sm font-bold">{copy.price} {iqd(offer.quote)}</p> : null}
+          {saved && (
+            <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
+              {copy.follow}
+            </Link>
+          )}
+        </article>
       </div>
     );
   }
   return (
     <div>
       {error && <MatchError text={error} onRetry={pull} />}
-      <p className="mt-3 text-sm font-bold">{offers.length === 1 ? "طلب واحد في حرفتك" : `${offers.length} طلبات في حرفتك`}</p>
+      <p className="mt-3 text-sm font-bold">{offers.length === 1 ? copy.one : `${offers.length} ${copy.many}`}</p>
       {offers.map((offer) => {
         const seconds = offer.expiresAt ? leftLabel(offer.expiresAt, now) : "";
         return (
           <article key={offer.id} className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-            <p className="text-sm font-bold text-[#146c36]">{offer.mode === "open" ? "طلب مفتوح" : "عرض لحظي"} · {seconds}</p>
+            <p className="text-sm font-bold text-[#146c36]">{offer.mode === "open" ? copy.open : copy.instant} · {seconds}</p>
+            {offer.mode === "open" && <p className="mt-1 text-xs leading-5 text-stone">موافقتك تحوّله إلى طلب سريع. يبقى في طلباتي ضمن حصتك ٥ دقائق، والمحادثة تكمل حتى يصير شغلاً.</p>}
             <h2 className="mt-1 text-xl font-bold">{offer.firstName}</h2>
             <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
             <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
-            <p className="mt-2 text-sm text-stone">{offer.area}{offer.km > 0 ? ` · ${distanceLabel(offer.km)}` : ""}</p>
-            <p className="mt-2 text-sm font-bold">{offer.quote ? `سعر الزبون ${iqd(offer.quote)}` : "الزبون لم يحدد سعراً"}</p>
+            <p className="mt-2 text-sm text-stone">{offer.km >= 0 ? distanceLabel(offer.km) : "موقع الهاتف"}</p>
+            <p className="mt-2 text-sm font-bold">{offer.quote ? `${copy.customerPrice} ${iqd(offer.quote)}` : copy.noPrice}</p>
             {offer.id && (
               <PriceChoice
                 busy={busy}
@@ -361,6 +381,10 @@ export function CaptainMatch() {
       })}
     </div>
   );
+}
+
+function takenOrder(jobs: CaptainJob[], orderId: string) {
+  return jobs.some((job) => job.requestId === orderId && (job.status === "accepted" || job.status === "done"));
 }
 
 function FoundCard({
@@ -390,7 +414,7 @@ function FoundCard({
           useApp.setState((state) => ({
             requests: state.requests.map((item) =>
               item.id === orderId
-                ? { ...item, status: "accepted", stage: "offer", quote: row.quote, makerName: row.captain?.name ?? item.makerName, makerPhone: row.captain?.phone ?? item.makerPhone }
+                ? { ...item, status: "accepted", stage: "offer", quote: row.quote, makerName: row.captain?.name ?? item.makerName, makerPhone: row.captain?.phone ?? item.makerPhone, makerPhoto: row.captain?.photo ?? item.makerPhoto }
                 : item,
             ),
           }));
@@ -403,8 +427,13 @@ function FoundCard({
   return (
     <article className="mb-4 rounded-3xl bg-[#146c36] p-4 text-start text-white">
       <p className="text-base font-bold">تم العثور على الكابتن المناسب</p>
-      <h3 className="mt-2 text-xl font-bold">{captain.name}</h3>
-      <p className="mt-1 text-sm">{captain.tradeName} · {captain.years > 0 ? yearsLabel(captain.years) : `${captain.jobs} عمل`} · {captain.rating.toFixed(1)} ★ · {captain.reviews} تقييم</p>
+      <div className="mt-3 flex items-center gap-3">
+        {captain.photo ? <img src={captain.photo} alt="" className="size-16 rounded-full object-cover ring-2 ring-white" /> : null}
+        <div>
+          <h3 className="text-xl font-bold">{captain.name}</h3>
+          <p className="mt-1 text-sm">{captain.tradeName} · {captain.years > 0 ? yearsLabel(captain.years) : `${captain.jobs} عمل`} · {captain.rating.toFixed(1)} ★ · {captain.reviews} تقييم</p>
+        </div>
+      </div>
       <p className="mt-1 text-sm">{captain.jobs} عمل · {distanceLabel(captain.km)}</p>
       {error && <p className="mt-2 text-sm font-bold">{error}</p>}
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -456,26 +485,29 @@ export function CustomerMatch({ orderId, createdAt, status }: { orderId: string;
   const now = useNow();
 
   function pull() {
-    void customerWatch({ data: { orderId, deviceKey: deviceKey(), phone: customerPhone() } })
-      .then((row) => {
-        setError("");
-        if (row.phase === "idle" && !started.current && !searchRunning(orderId)) {
-          started.current = true;
-          holdSearch(orderId);
-          return startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
-            .then(setView)
-            .finally(() => releaseSearch(orderId));
-        }
-        setView(row);
-      })
-      .catch((reason) => setError(blame(reason, "/requests")));
+    void replayCustomerRequest(orderId).finally(() => {
+      void customerWatch({ data: { orderId, deviceKey: deviceKey(), phone: customerPhone() } })
+        .then((row) => {
+          setError("");
+          if (row.phase === "idle" && !started.current && !searchRunning(orderId)) {
+            started.current = true;
+            holdSearch(orderId);
+            return startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
+              .then(setView)
+              .finally(() => releaseSearch(orderId));
+          }
+          setView(row);
+        })
+        .catch((reason) => setError(blame(reason, "/requests")));
+    });
   }
 
   function retry() {
     started.current = true;
     setError("");
     holdSearch(orderId);
-    void startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } })
+    void replayCustomerRequest(orderId)
+      .then(() => startSearch({ data: { orderId, deviceKey: deviceKey(), clientKey: orderId, phone: customerPhone() } }))
       .then(setView)
       .catch((reason) => setError(blame(reason, "/requests")))
       .finally(() => releaseSearch(orderId));
@@ -543,10 +575,10 @@ export function EndedSearch({ orderId }: { orderId: string }) {
   }
   return (
     <div className="rounded-2xl bg-[#9f1d1d] px-4 py-3 text-white">
-      <p className="text-sm font-bold">انتهى البحث</p>
-      {error && <p className="mt-1 text-sm">{error}</p>}
+      <p className="text-sm font-bold">⚠️ انتهى البحث</p>
+      {error && <p className="mt-1 text-sm">{formWarn(error)}</p>}
       <button type="button" onClick={retry} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">
-        أعد المحاولة
+        أعد البحث
       </button>
     </div>
   );

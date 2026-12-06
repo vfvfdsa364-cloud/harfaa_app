@@ -1,10 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { TRADES, sameTrade, tradeById } from "@/data/catalog";
+import { sameTrade, tradeById, tradeFromDossier, tradeOf } from "@/data/catalog";
 import type { Sql } from "@/lib/db";
 import { kmBetween, validPoint } from "@/lib/geo";
 import type { LiveJob } from "@/lib/live-jobs";
-import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, RADAR_KM, captainReachable, offerWave, nextRejection } from "@/lib/match";
+import { CAPTAIN_SLOTS, MATCH_KM, MATCH_OFFER_MS, MATCH_OPEN_MS, MATCH_SWAP_KM, RADAR_KM, captainReachable, offerWave, nextRejection, proximityRank } from "@/lib/match";
+import { insertPendingOffer, syncOfferPush } from "@/lib/offer-guard";
+import { subscriptionFingerprint } from "@/lib/push-record";
 import type { CaptainMatchView, CustomerMatchView, MatchCaptainCard, MatchOfferCard } from "@/lib/match-types";
+import { asDinar } from "@/lib/format";
 import { consumeRate, type RateBucket } from "@/lib/security";
 
 function tell(phone: string, kind: "captain" | "customer", orderId?: string) {
@@ -33,6 +36,7 @@ type Settings = {
   last_lat: number | null;
   last_lng: number | null;
   last_seen_at: number | null;
+  last_accuracy: number | null;
   craft_id: string;
   is_visible: boolean;
 };
@@ -74,6 +78,7 @@ async function tables(sql: Sql) {
     )
   `;
   await sql`create index if not exists captain_settings_geo on captain_settings (last_lat, last_lng)`;
+  await sql`alter table captain_settings add column if not exists last_accuracy double precision`.catch(() => undefined);
   const { ensureDuty } = await import("@/lib/captain-duty.server");
   await ensureDuty(sql);
   await sql`
@@ -148,7 +153,8 @@ function firstName(name: string) {
 async function readJob(sql: Sql, id: string) {
   const rows = await sql<{ payload: string }>`select payload from live_jobs where id = ${id} limit 1`;
   if (!rows[0]) throw new Error("الطلب غير موجود.");
-  return JSON.parse(rows[0].payload) as LiveJob;
+  const job = JSON.parse(rows[0].payload) as LiveJob;
+  return { ...job, quote: job.quote == null ? null : asDinar(job.quote) };
 }
 
 async function writeJob(sql: Sql, job: LiveJob) {
@@ -193,52 +199,45 @@ function customerPoint(job: LiveJob) {
 type Clock = { mode: string; expires_at: number | null; accepted_captain: string; status: string };
 
 async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
-  const place = customerPoint(job);
   if (!job.tradeId) {
     traceMatch(job.id, { result: "none", customer: job.phone, tradeId: job.tradeId, reason: "لا اختصاص للطلب" });
     return [];
   }
-  if (!place) {
-    traceMatch(job.id, { result: "none", customer: job.phone, tradeId: job.tradeId, reason: "لا موقع للطلب" });
-    return [];
-  }
+  const place = customerPoint(job);
   const { releaseFinished } = await import("@/lib/captain-duty.server");
   await releaseFinished(sql);
+  const { deskReady, settleCaptainForms } = await import("@/lib/access.server");
+  await deskReady(sql);
+  await settleCaptainForms(sql).catch(() => undefined);
   const limit = job.pinned ? MATCH_KM : RADAR_KM;
   const now = Date.now();
   const banned = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
   const blocked = new Set(banned.map((row) => row.phone.replace(/\s/g, "")));
   const skip = new Set(skipped);
-  const rows = await sql<Settings & { city_id: string; settings_craft: string }>`
-    select m.phone as captain_id,
+  const rows = await sql<Settings & { city_id: string; settings_craft: string; dossier: string }>`
+    select d.phone as captain_id,
            coalesce(cs.radar_enabled, false) as radar_enabled,
            coalesce(cs.smart_alerts_enabled, true) as smart_alerts_enabled,
-           cs.last_lat, cs.last_lng, cs.last_seen_at,
-           coalesce(nullif(m.trade_id, ''), cs.craft_id, '') as craft_id,
+           cs.last_lat, cs.last_lng, cs.last_seen_at, cs.last_accuracy,
+           coalesce(nullif(m.trade_id, ''), nullif(cs.craft_id, ''), '') as craft_id,
            coalesce(cs.craft_id, '') as settings_craft,
            coalesce(m.city_id, '') as city_id,
-           coalesce(cs.is_visible, true) as is_visible
-    from members m
-    left join captain_settings cs on cs.captain_id = m.phone
-    where m.role = 'captain' and m.trashed_at is null
-      and coalesce(cs.radar_enabled, false) = true
-      and coalesce(cs.availability, 'AVAILABLE') = 'AVAILABLE'
+           coalesce(cs.is_visible, true) as is_visible,
+           coalesce(d.address, '') as dossier
+    from desk_codes d
+    left join members m on m.phone = d.phone and m.trashed_at is null
+    left join captain_settings cs on cs.captain_id = d.phone
+    where d.purpose = 'captain'
+      and coalesce(d.approved_at, 0) > 0
+      and (coalesce(d.rejected_at, 0) <= 0 or coalesce(d.approved_at, 0) >= coalesce(d.rejected_at, 0))
       and coalesce(cs.active_order_id, '') = ''
       and not exists (
-        select 1 from user_bans b where replace(b.phone, ' ', '') = replace(m.phone, ' ', '')
-      )
-      and not exists (
-        select 1 from desk_codes d
-        where d.phone = m.phone and d.purpose = 'captain'
-          and (
-            coalesce(d.approved_at, 0) <= 0
-            or (coalesce(d.rejected_at, 0) > 0 and coalesce(d.approved_at, 0) < coalesce(d.rejected_at, 0))
-          )
+        select 1 from user_bans b where replace(b.phone, ' ', '') = replace(d.phone, ' ', '')
       )
   `;
   const blocks = await sql<{ captain_id: string; blocked_until: number | null }>`select captain_id, blocked_until from captain_rejections`.catch(() => []);
   const blockedUntil = new Map(blocks.map((row) => [row.captain_id, Number(row.blocked_until ?? 0)]));
-  const ready: Array<Settings & { km: number; rating: number; pending: number }> = [];
+  const ready: Array<Settings & { km: number; rating: number; pending: number; rank: number }> = [];
   const dropped: Array<{ captainId: string; reason: string }> = [];
   for (const row of rows) {
     if (skip.has(row.captain_id)) {
@@ -249,29 +248,42 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
       dropped.push({ captainId: row.captain_id, reason: "محظور" });
       continue;
     }
-    if (!on(row.radar_enabled)) {
-      dropped.push({ captainId: row.captain_id, reason: "غير نشط" });
-      continue;
-    }
+    if (!/^07\d{9}$/.test(String(row.captain_id).replace(/\s/g, ""))) continue;
     if ((blockedUntil.get(row.captain_id) ?? 0) > now) {
       dropped.push({ captainId: row.captain_id, reason: "موقوف عن الاستلام" });
       continue;
     }
-    const craft = row.craft_id || row.settings_craft;
-    if (!sameTrade(craft, job.tradeId) && !(row.settings_craft && sameTrade(row.settings_craft, job.tradeId))) {
+    let craft = row.craft_id || row.settings_craft;
+    if (!sameTrade(craft, job.tradeId)) {
+      const fromDesk = tradeFromDossier(row.dossier || "");
+      if (fromDesk && sameTrade(fromDesk, job.tradeId)) craft = fromDesk;
+    }
+    if (!sameTrade(craft, job.tradeId)) {
       dropped.push({ captainId: row.captain_id, reason: "اختصاص مختلف" });
       continue;
     }
-    const spot = validPoint(row.last_lat, row.last_lng);
-    const km = spot ? kmBetween(place, spot) : null;
+    if (!row.craft_id && craft) {
+      await sql`update members set trade_id = ${craft} where phone = ${row.captain_id} and coalesce(trade_id, '') = ''`.catch(() => undefined);
+    }
+    const seenAt = Number(row.last_seen_at ?? 0);
+    const fresh = seenAt > 0 && now - seenAt < 10 * 60 * 1000;
+    const spot = fresh ? validPoint(row.last_lat, row.last_lng) : null;
+    const km = place && spot ? kmBetween(place, spot) : null;
     const sameCity = Boolean(job.cityId) && row.city_id === job.cityId;
-    if (!captainReachable(km, sameCity, limit)) {
-      dropped.push({ captainId: row.captain_id, reason: spot ? "خارج نطاق الطلب" : "لا موقع ولا نفس المحافظة" });
+    if (place && spot && !captainReachable(km, sameCity, limit)) {
+      dropped.push({ captainId: row.captain_id, reason: "خارج نطاق الطلب" });
       continue;
     }
-    ready.push({ ...row, km: km ?? -1, rating: 0, pending: 0 });
+    const accuracy = Number(row.last_accuracy);
+    ready.push({
+      ...row,
+      km: km ?? -1,
+      rating: 0,
+      pending: 0,
+      rank: proximityRank(km ?? -1, Number.isFinite(accuracy) ? accuracy : 80, seenAt > 0 ? now - seenAt : 10 * 60 * 1000),
+    });
   }
-  ready.sort((a, b) => (a.km < 0 ? 1_000_000 : a.km) - (b.km < 0 ? 1_000_000 : b.km));
+  ready.sort((a, b) => a.rank - b.rank);
   if (ready.length === 0) {
     traceMatch(job.id, {
       result: "none",
@@ -343,26 +355,35 @@ async function rollClock(sql: Sql, job: LiveJob) {
   return clock;
 }
 
-async function noteOffer(sql: Sql, job: LiveJob, captainId: string, open: boolean) {
-  const now = Date.now();
-  const prior = await sql<{ n: number }>`
-    select count(*)::int as n from match_notices where order_id = ${job.id} and captain_id = ${captainId}
-  `;
-  const attempt = Number(prior[0]?.n ?? 0) + 1;
-  const id = `n${now.toString(36)}${randomBytes(2).toString("hex")}`;
-  await sql`
-    insert into match_notices (id, order_id, captain_id, attempt, created_at, ok)
-    values (${id}, ${job.id}, ${captainId}, ${attempt}, ${now}, ${true})
-  `;
-  void import("@/lib/push-server")
-    .then(({ alertPhones }) =>
-      alertPhones([captainId], {
-        title: open ? "طلب مفتوح قريب منك" : "طلب قريب منك",
-        body: open ? "الطلب مفتوح. أول قبول يغلقه أمام البقية." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
+async function pushOffer(
+  sql: Sql,
+  input: { offerId: string; orderId: string; captainId: string; now: number; open: boolean },
+) {
+  const subs = await sql<{ endpoint: string }>`
+    select endpoint from push_subs where phone = ${input.captainId}
+  `.catch(() => []);
+  const fingerprint = subscriptionFingerprint(subs.map((row) => row.endpoint));
+  const id = `n${input.now.toString(36)}${randomBytes(2).toString("hex")}`;
+  await syncOfferPush(
+    sql,
+    { ...input, id, fingerprint },
+    async () => {
+      const { alertPhones } = await import("@/lib/push-server");
+      const sent = await alertPhones([input.captainId], {
+        title: input.open ? "طلب مفتوح قريب منك" : "طلب قريب منك",
+        body: input.open ? "الطلب مفتوح. أول قبول يغلقه أمام البقية." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
         url: "/captain",
-      }),
-    )
-    .catch(() => undefined);
+        tag: `harfaa-${input.offerId.replace(/[^a-z0-9-]/gi, "").slice(0, 40)}`,
+      });
+      const row = sent[0];
+      if (!row) return { state: "no-subscription" as const, detail: "no-subscription" };
+      return { state: row.state, detail: row.detail };
+    },
+  );
+}
+
+async function noteOffer(sql: Sql, job: LiveJob, captainId: string, open: boolean, offerId: string) {
+  await pushOffer(sql, { offerId, orderId: job.id, captainId, now: Date.now(), open });
   tell(captainId, "captain", job.id);
 }
 
@@ -393,9 +414,9 @@ async function displaceFarthest(
 }
 
 async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace = true) {
-  if (job.status === "matched" || job.status === "accepted" || job.status === "done" || job.status === "cancelled" || job.status === "declined") return;
   const clock = await rollClock(sql, job);
   if (!clock || clock.accepted_captain) return;
+  if (["cancelled", "done", "declined", "accepted", "matched"].includes(clock.status) || ["cancelled", "done", "declined"].includes(job.status)) return;
   const state = await stateOf(sql, job.id);
   if (state?.missed) return;
   const expires = Number(clock.expires_at ?? 0);
@@ -416,10 +437,14 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
     if (seen.has(row.captain_id)) continue;
     const now = Date.now();
     const id = `o${now.toString(36)}${randomBytes(3).toString("hex")}`;
-    await sql`
-      insert into match_offers (id, order_id, captain_id, status, created_at, expires_at)
-      values (${id}, ${job.id}, ${row.captain_id}, ${"pending"}, ${now}, ${expires})
-    `;
+    const inserted = await insertPendingOffer(sql, {
+      id,
+      orderId: job.id,
+      captainId: row.captain_id,
+      now,
+      expires,
+    });
+    if (!inserted) continue;
     seen.add(row.captain_id);
     made += 1;
     traceMatch(job.id, {
@@ -434,10 +459,10 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
       meters: Math.round(row.km * 1000),
       offerId: id,
     });
-    void noteOffer(sql, job, row.captain_id, open).catch(() => undefined);
+    void noteOffer(sql, job, row.captain_id, open, inserted).catch(() => undefined);
   }
   await saveState(sql, { orderId: job.id, status: made || already.some((row) => row.status === "pending") ? "offered" : "searching", skipped, missed: false });
-  if (job.status === "searching" || job.status === "offered") await writeJob(sql, { ...job, status: "new" });
+  if (job.status === "searching" || job.status === "offered" || job.status === "matched") await writeJob(sql, { ...job, status: "new" });
   tell(job.phone, "customer", job.id);
   if (!allowDisplace) return;
 }
@@ -472,8 +497,34 @@ async function expireOffers(sql: Sql) {
   }
 }
 
+async function sweepPath(sql: Sql) {
+  await expireOffers(sql);
+  const { releaseFinished, markFree } = await import("@/lib/captain-duty.server");
+  await releaseFinished(sql);
+  const now = Date.now();
+  const stale = await sql<{ id: string; payload: string }>`
+    select id, payload from live_jobs
+    where status in ('accepted', 'matched')
+      and stage in ('confirm', 'offer', 'ask', 'fee')
+      and updated_at > 0
+      and updated_at <= ${now - MATCH_OPEN_MS}
+    limit 30
+  `.catch(() => []);
+  for (const row of stale) {
+    const job = JSON.parse(row.payload) as LiveJob;
+    if (job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work") continue;
+    const captain = String(job.makerId ?? "").replace(/\s/g, "");
+    if (captain) await markFree(sql, captain, job.id);
+    await writeJob(sql, { ...job, status: "declined", failReason: "انتهى وقت الاتفاق" });
+    await sql`update match_state set status = 'closed', missed = false, updated_at = ${now} where order_id = ${job.id}`.catch(() => undefined);
+    await sql`update match_offers set status = 'expired' where order_id = ${job.id} and status = 'pending'`.catch(() => undefined);
+    tell(job.phone, "customer", job.id);
+    if (captain) tell(captain, "captain", job.id);
+  }
+}
+
 async function captainCard(sql: Sql, captainId: string, km: number, reveal: boolean): Promise<MatchCaptainCard> {
-  const member = await sql<{ name: string; trade_id: string }>`select name, trade_id from members where phone = ${captainId} limit 1`;
+  const member = await sql<{ name: string; trade_id: string; photo: string | null }>`select name, trade_id, photo from members where phone = ${captainId} limit 1`;
   const rank = await sql<{ score: number; reviews: number }>`select score, reviews from captain_rank where phone = ${captainId} limit 1`.catch(() => []);
   const done = await sql<{ n: number }>`
     select count(*) as n from live_jobs
@@ -483,6 +534,7 @@ async function captainCard(sql: Sql, captainId: string, km: number, reveal: bool
     select last_lat, last_lng from captain_settings where captain_id = ${captainId} limit 1
   `;
   const tradeId = member[0]?.trade_id ?? "";
+  const photo = String(member[0]?.photo ?? "");
   return {
     name: member[0]?.name || "الكابتن",
     tradeId,
@@ -494,6 +546,7 @@ async function captainCard(sql: Sql, captainId: string, km: number, reveal: bool
     km,
     lat: spot[0]?.last_lat == null ? null : Number(spot[0].last_lat),
     lng: spot[0]?.last_lng == null ? null : Number(spot[0].last_lng),
+    ...(photo.startsWith("data:image/jpeg") && photo.length < 90_000 ? { photo } : {}),
     ...(reveal ? { phone: captainId } : {}),
   };
 }
@@ -511,14 +564,16 @@ export async function setRadar(data: { radarEnabled: boolean; smartAlertsEnabled
     if (who.role !== "owner") await assertCaptainApproved(sql, who.phone);
     await tables(sql);
     const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
+    const dossier = await sql<{ address: string }>`select address from desk_codes where phone = ${who.phone} and purpose = 'captain' limit 1`.catch(() => []);
+    const craft = member[0]?.trade_id || tradeFromDossier(dossier[0]?.address ?? "");
     const visible = data.radarEnabled && data.smartAlertsEnabled;
     await sql`
       insert into captain_settings (captain_id, radar_enabled, smart_alerts_enabled, last_lat, last_lng, last_seen_at, craft_id, is_visible)
-      values (${who.phone}, ${data.radarEnabled}, ${data.smartAlertsEnabled}, null, null, null, ${member[0]?.trade_id ?? ""}, ${visible})
+      values (${who.phone}, ${data.radarEnabled}, ${data.smartAlertsEnabled}, null, null, null, ${craft}, ${visible})
       on conflict (captain_id) do update set
         radar_enabled = ${data.radarEnabled},
         smart_alerts_enabled = ${data.smartAlertsEnabled},
-        craft_id = ${member[0]?.trade_id ?? ""},
+        craft_id = case when ${craft} <> '' then ${craft} else captain_settings.craft_id end,
         is_visible = ${visible}
     `;
     return { radarEnabled: data.radarEnabled, smartAlertsEnabled: data.smartAlertsEnabled, isVisible: visible };
@@ -527,38 +582,68 @@ export async function setRadar(data: { radarEnabled: boolean; smartAlertsEnabled
   if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
   await tables(sql);
   const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
+  const dossier = await sql<{ address: string }>`select address from desk_codes where phone = ${who.phone} and purpose = 'captain' limit 1`.catch(() => []);
+  const craft = member[0]?.trade_id || tradeFromDossier(dossier[0]?.address ?? "");
   await sql`
     insert into captain_settings (captain_id, radar_enabled, smart_alerts_enabled, last_lat, last_lng, last_seen_at, craft_id, is_visible)
-    values (${who.phone}, ${false}, ${data.smartAlertsEnabled}, null, null, null, ${member[0]?.trade_id ?? ""}, ${false})
+    values (${who.phone}, ${false}, ${data.smartAlertsEnabled}, null, null, null, ${craft}, ${false})
     on conflict (captain_id) do update set
       radar_enabled = ${false},
       smart_alerts_enabled = ${data.smartAlertsEnabled},
-      craft_id = ${member[0]?.trade_id ?? ""},
+      craft_id = case when ${craft} <> '' then ${craft} else captain_settings.craft_id end,
       is_visible = ${false}
   `;
   return { radarEnabled: false, smartAlertsEnabled: data.smartAlertsEnabled, isVisible: false };
 }
 
-export async function heartbeat(data: { lat: number; lng: number; deviceKey: string }) {
+export async function relinkByPhones(orderId: string) {
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  await tables(sql);
+  const job = await readJob(sql, orderId).catch(() => null);
+  if (!job) return;
+  if (job.status === "cancelled" || job.status === "done" || job.status === "declined" || job.status === "accepted") return;
+  const clock = await jobClock(sql, job.id);
+  if (!clock || clock.accepted_captain) return;
+  if (Number(clock.expires_at ?? 0) <= Date.now()) return;
+  const state = await stateOf(sql, job.id);
+  if (state?.missed || state?.status === "matched") return;
+  await fillWave(sql, job, skippedOf(state?.skipped ?? "[]"), false);
+}
+
+export async function heartbeat(data: { lat: number; lng: number; accuracy?: number | null; tradeId?: string; deviceKey: string }) {
   const who = await actor(data.deviceKey);
   if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
-  limit(`beat:${who.phone}`, 30, 60_000);
+  const gate = consumeRate(hits, `beat:${who.phone}`, 90, 60_000, Date.now());
+  if (!gate.ok) return { ok: false as const };
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await tables(sql);
   const now = Date.now();
   const rows = await sql<{ radar_enabled: boolean }>`select radar_enabled from captain_settings where captain_id = ${who.phone} limit 1`;
-  if (!rows[0] || !on(rows[0].radar_enabled)) return { ok: false as const };
+  if (!rows[0]) {
+    await setRadar({ radarEnabled: true, smartAlertsEnabled: true, deviceKey: data.deviceKey });
+  }
   const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
-  const craft = member[0]?.trade_id || "";
+  const dossier = await sql<{ address: string }>`
+    select coalesce(nullif(address, ''), '') as address from desk_codes where phone = ${who.phone} and purpose = 'captain' limit 1
+  `.catch(() => []);
+  const sent = tradeOf(data.tradeId || "")?.id || tradeFromDossier(data.tradeId || "");
+  const craft = sent || member[0]?.trade_id || tradeFromDossier(dossier[0]?.address ?? "");
+  const accuracy = Number(data.accuracy);
+  const known = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 5000;
   await sql`
     update captain_settings set
       last_lat = ${data.lat},
       last_lng = ${data.lng},
       last_seen_at = ${now},
-      craft_id = case when ${craft} <> '' then ${craft} else craft_id end
+      last_accuracy = case when ${known} then ${known ? accuracy : 0} else last_accuracy end,
+      craft_id = case when ${craft} <> '' then ${craft} else captain_settings.craft_id end
     where captain_id = ${who.phone}
   `;
+  if (craft) {
+    await sql`update members set trade_id = ${craft} where phone = ${who.phone} and coalesce(trade_id, '') = ''`.catch(() => undefined);
+  }
   await pullOpen(sql, 40);
   return { ok: true as const };
 }
@@ -601,7 +686,7 @@ async function runSearch(data: { orderId: string; deviceKey: string; clientKey?:
   await tables(sql);
   const { accountHold } = await import("@/lib/access.server");
   if (who.role !== "owner" && await accountHold(sql, who.phone, "customer")) throw new Error("حسابك قيد المراجعة");
-  await expireOffers(sql);
+  await sweepPath(sql);
   const key = (data.clientKey || data.orderId).slice(0, 80);
   const prior = await sql<{ id: string }>`
     select id from live_jobs where phone = ${who.phone} and client_key = ${key} limit 1
@@ -660,19 +745,25 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     if (!offer) throw new Error("هذا العرض ليس لك.");
     if (offer.status === "accepted" || offer.status === "confirmed") return;
     if (offer.status === "closed") throw new Error("قُبل الطلب من كابتن آخر.");
-    if (offer.status !== "pending" || Number(offer.expires_at) <= Date.now()) throw new Error("انتهت مهلة هذا العرض.");
-    const locked = await tx<{ status: string; expires_at: number | null; accepted_captain: string }>`
-      select status, expires_at, accepted_captain from live_jobs where id = ${offer.order_id} for update
+    const locked = await tx<{ status: string; expires_at: number | null; accepted_captain: string; mode: string | null }>`
+      select status, expires_at, accepted_captain, mode from live_jobs where id = ${offer.order_id} for update
     `;
     const row = locked[0];
     if (!row) throw new Error("الطلب غير موجود.");
     if (row.status === "cancelled" || row.status === "declined" || row.status === "done") throw new Error("هذا الطلب مغلق.");
     if (row.accepted_captain && row.accepted_captain !== who.phone) throw new Error("قُبل الطلب من كابتن آخر.");
     if (row.accepted_captain === who.phone) return;
+    const openLate = row.mode === "open" && offer.status === "expired" && Number(row.expires_at ?? 0) > Date.now();
+    if (!openLate && (offer.status !== "pending" || Number(offer.expires_at) <= Date.now())) throw new Error("انتهت مهلة هذا العرض.");
     if (Number(row.expires_at ?? 0) <= Date.now()) throw new Error("انتهت مهلة الطلب.");
+    const holdUntil = Date.now() + MATCH_OPEN_MS;
     const won = await tx<{ id: string }>`
       update live_jobs
-      set accepted_captain = ${who.phone}, status = 'matched', updated_at = ${Date.now()}
+      set accepted_captain = ${who.phone},
+          status = 'matched',
+          updated_at = ${Date.now()},
+          mode = case when mode = 'open' then 'instant' else mode end,
+          expires_at = case when mode = 'open' then ${holdUntil} else expires_at end
       where id = ${offer.order_id} and accepted_captain = '' and expires_at > ${Date.now()}
         and status not in ('cancelled', 'done', 'declined', 'accepted')
       returning id
@@ -687,7 +778,7 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     await markBusy(tx, who.phone, offer.order_id);
     const taken = await tx`
       update match_offers set status = 'accepted'
-      where id = ${offer.id} and captain_id = ${who.phone} and status = 'pending'
+      where id = ${offer.id} and captain_id = ${who.phone} and status = ${openLate ? "expired" : "pending"}
       returning id
     `;
     if (!taken[0]) throw new Error("انتهت مهلة هذا العرض.");
@@ -832,7 +923,7 @@ export async function customerWatch(orderId: string, deviceKey: string, phone?: 
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await tables(sql);
-  await expireOffers(sql);
+  await sweepPath(sql);
   const job = await readJob(sql, orderId);
   if (who.phone !== job.phone.replace(/\s/g, "") && who.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
   const state = await stateOf(sql, orderId);
@@ -874,41 +965,100 @@ export async function rosterPulse() {
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await tables(sql);
-  const captains = await sql<{ trade_id: string; city_id: string; phone: string; radar_enabled: boolean | null; last_seen_at: number | null }>`
-    select coalesce(nullif(m.trade_id, ''), cs.craft_id, '') as trade_id, coalesce(m.city_id, '') as city_id, m.phone, cs.radar_enabled, cs.last_seen_at
-    from members m
-    left join captain_settings cs on cs.captain_id = m.phone
-    where m.role = 'captain' and m.trashed_at is null
+  const { settleCaptainForms } = await import("@/lib/access.server");
+  await settleCaptainForms(sql).catch(() => undefined);
+  const captains = await sql<{ trade_id: string; city_id: string; phone: string; dossier: string; age: number | null }>`
+    select d.phone,
+           coalesce(nullif(m.trade_id, ''), nullif(cs.craft_id, ''), '') as trade_id,
+           coalesce(m.city_id, '') as city_id,
+           m.age as age,
+           coalesce(d.address, '') as dossier
+    from desk_codes d
+    left join members m on m.phone = d.phone and m.trashed_at is null
+    left join captain_settings cs on cs.captain_id = d.phone
+    where d.purpose = 'captain'
+      and coalesce(d.approved_at, 0) > 0
+      and (coalesce(d.rejected_at, 0) <= 0 or coalesce(d.approved_at, 0) >= coalesce(d.rejected_at, 0))
   `.catch(() => []);
   const customers = await sql<{ n: number }>`
     select count(*)::int as n from members where coalesce(role, 'customer') <> 'captain' and trashed_at is null
   `.catch(() => [{ n: 0 }]);
+  const { readCaptainFacts } = await import("@/lib/captain-form");
+  const { TRADES, CITIES } = await import("@/data/catalog");
   const trades = new Map<string, { n: number; ready: number }>();
   const cities = new Map<string, { n: number; ready: number }>();
   let ready = 0;
   for (const row of captains) {
-    const named = TRADES.find((trade) => trade.name === row.trade_id);
-    const id = tradeById(row.trade_id)?.id || named?.id || row.trade_id || "";
+    const phone = String(row.phone ?? "").replace(/\s/g, "");
+    if (!/^07\d{9}$/.test(phone)) continue;
+    const facts = readCaptainFacts(row.dossier || "", TRADES, CITIES, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
+    if (facts.gaps.length || !tradeById(facts.tradeId)) continue;
+    const id = facts.tradeId;
     const slot = trades.get(id) ?? { n: 0, ready: 0 };
     slot.n += 1;
-    const cityId = row.city_id || "";
-    const city = cities.get(cityId) ?? { n: 0, ready: 0 };
+    slot.ready += 1;
+    const city = cities.get(facts.cityId) ?? { n: 0, ready: 0 };
     city.n += 1;
-    if (row.radar_enabled) {
-      slot.ready += 1;
-      city.ready += 1;
-      ready += 1;
-    }
+    city.ready += 1;
+    ready += 1;
     trades.set(id, slot);
-    if (cityId) cities.set(cityId, city);
+    cities.set(facts.cityId, city);
   }
   return {
-    captains: captains.length,
+    captains: ready,
     customers: Number(customers[0]?.n ?? 0),
     ready,
     trades: [...trades.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
     cities: [...cities.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
   };
+}
+
+async function missedOpenOffers(
+  sql: Sql,
+  phone: string,
+  settings: { last_lat: number | null; last_lng: number | null } | undefined,
+): Promise<MatchOfferCard[]> {
+  const now = Date.now();
+  const rows = await sql<{ id: string; order_id: string; expires_at: number | null }>`
+    select o.id, o.order_id, j.expires_at
+    from match_offers o
+    join live_jobs j on j.id = o.order_id
+    where o.captain_id = ${phone}
+      and o.status = 'expired'
+      and coalesce(j.accepted_captain, '') = ''
+      and j.mode = 'open'
+      and j.expires_at > ${now}
+      and j.status not in ('cancelled', 'done', 'declined', 'accepted', 'matched')
+    order by o.created_at desc
+    limit ${CAPTAIN_SLOTS}
+  `.catch(() => []);
+  const offers: MatchOfferCard[] = [];
+  for (const row of rows) {
+    const job = await readJob(sql, row.order_id).catch(() => null);
+    if (!job) continue;
+    const place = customerPoint(job);
+    const km = place && settings?.last_lat != null && settings?.last_lng != null
+      ? kmBetween(place, { lat: Number(settings.last_lat), lng: Number(settings.last_lng) })
+      : 0;
+    offers.push({
+      id: row.id,
+      orderId: job.id,
+      expiresAt: Number(row.expires_at ?? 0),
+      firstName: firstName(job.customerName),
+      tradeName: tradeById(job.tradeId)?.name ?? "حرفة",
+      note: job.note,
+      area: job.area,
+      km,
+      phone: "",
+      fullName: "",
+      lat: null,
+      lng: null,
+      revealed: false,
+      mode: "open",
+      quote: job.quote ?? null,
+    });
+  }
+  return offers;
 }
 
 export async function captainWatch(deviceKey: string): Promise<CaptainMatchView> {
@@ -917,7 +1067,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await tables(sql);
-  await expireOffers(sql);
+  await sweepPath(sql);
   const settings = await sql<Settings>`
     select captain_id, radar_enabled, smart_alerts_enabled, last_lat, last_lng, last_seen_at, craft_id, is_visible
     from captain_settings where captain_id = ${who.phone} limit 1
@@ -943,7 +1093,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
     const offers: MatchOfferCard[] = [];
     for (const row of pending) {
       const job = await readJob(sql, row.order_id).catch(() => null);
-      if (!job) continue;
+      if (!job || job.status === "cancelled" || job.status === "done" || job.status === "declined") continue;
       const clock = await jobClock(sql, job.id);
       const place = customerPoint(job);
       const km = place && settings[0]?.last_lat != null && settings[0]?.last_lng != null
@@ -966,37 +1116,57 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
         mode: clock?.mode === "open" ? "open" : "instant",
         quote: job.quote ?? null,
       });
+      void pushOffer(sql, {
+        offerId: row.id,
+        orderId: job.id,
+        captainId: who.phone,
+        now: Date.now(),
+        open: clock?.mode === "open",
+      }).catch(() => undefined);
+    }
+    if (offers.length < CAPTAIN_SLOTS) {
+      const missed = await missedOpenOffers(sql, who.phone, settings[0]);
+      const seen = new Set(offers.map((row) => row.orderId));
+      for (const row of missed) {
+        if (offers.length >= CAPTAIN_SLOTS || seen.has(row.orderId)) continue;
+        offers.push(row);
+      }
     }
     if (offers.length) {
       offers.sort((a, b) => a.km - b.km);
       return { ...base, phase: "offer", offer: offers[0], offers };
     }
   }
-  const waiting = await sql<{ order_id: string }>`
-    select order_id from match_state
+  const missed = await missedOpenOffers(sql, who.phone, settings[0]);
+  if (missed.length) return { ...base, phase: "offer", offer: missed[0], offers: missed.slice(0, CAPTAIN_SLOTS) };
+  const waiting = await sql<{ order_id: string; updated_at: number }>`
+    select order_id, updated_at from match_state
     where captain_id = ${who.phone} and status = 'matched'
     order by updated_at desc limit 1
   `;
   if (waiting[0]) {
     const job = await readJob(sql, waiting[0].order_id).catch(() => null);
-    if (!job || job.status === "done" || job.status === "cancelled" || job.status === "declined") {
-      const closed = job?.status === "cancelled" || job?.status === "declined" ? job.status : "done";
-      await sql`update match_state set status = ${closed}, updated_at = ${Date.now()} where order_id = ${waiting[0].order_id} and status = 'matched'`;
-    } else if (job.status === "matched" || job.status === "accepted") {
+    const agreedAt = Number(waiting[0].updated_at || 0);
+    const stage = job && (job.stage === "confirm" || job.stage === "offer" || job.stage === "ask" || job.stage === "fee" || job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work")
+      ? job.stage
+      : "ask";
+    const preTrip = stage === "confirm" || stage === "offer" || stage === "ask" || stage === "fee";
+    if (job && preTrip && agreedAt > 0 && Date.now() - agreedAt > MATCH_OPEN_MS) {
+      const { markFree } = await import("@/lib/captain-duty.server");
+      await markFree(sql, who.phone, job.id);
+      await sql`update match_state set status = 'closed', updated_at = ${Date.now()} where order_id = ${job.id}`;
+    } else if (job && (job.status === "matched" || job.status === "accepted")) {
       const place = customerPoint(job);
       const km = place && settings[0]?.last_lat != null && settings[0]?.last_lng != null
         ? kmBetween(place, { lat: Number(settings[0].last_lat), lng: Number(settings[0].last_lng) })
         : 0;
-      const stage = job.stage === "confirm" || job.stage === "offer" || job.stage === "ask" || job.stage === "fee" || job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work"
-        ? job.stage
-        : "ask";
       return {
         ...base,
         phase: "waiting",
         offer: {
           id: "",
           orderId: job.id,
-          expiresAt: 0,
+          expiresAt: agreedAt > 0 ? agreedAt + MATCH_OPEN_MS : 0,
           firstName: firstName(job.customerName),
           tradeName: tradeById(job.tradeId)?.name ?? "حرفة",
           note: job.note,
@@ -1010,6 +1180,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
           mode: "open",
           quote: job.quote ?? null,
           stage,
+          agreedAt,
         },
         offers: [],
       };

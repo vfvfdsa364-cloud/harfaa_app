@@ -1,9 +1,8 @@
-/* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { approveCaptainFile, banUser, dropCaptainFile, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { approveCaptainFile, banUser, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -321,7 +320,7 @@ function OwnerPage() {
         }
       }
       previous.current = row;
-      const captainsNow = (row.members ?? []).filter((member) => member.role === "كابتن").length;
+      const captainsNow = (row.members ?? []).filter((member) => member.role === "كابتن" && member.trade && member.city && Number(member.age) >= 18).length;
       if (captainSeen.current >= 0 && captainsNow > captainSeen.current) {
         const fresh = (row.members ?? []).find((member) => member.role === "كابتن");
         const who = fresh?.name || "حرفي جديد";
@@ -435,12 +434,12 @@ function OwnerPage() {
     ...(brief?.faults ?? []),
   ].filter((item) => !item.includes("Failed to fetch")))];
   const pendingPay = topUps.filter((row) => row.status === "PENDING" && !marks[row.id]).length + cardOrders.filter((row) => row.status === "PENDING").length;
-  const roster = brief?.roster;
-  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: roster?.captains ?? 0, customers: roster?.customers ?? 0 };
+  const captains = (brief?.members ?? []).filter((row) => row.role === "كابتن" && row.trade && row.city && Number(row.age) >= 18).map((row) => ({ ...row, key: row.phone }));
+  const customers = (brief?.members ?? []).filter((row) => row.role !== "كابتن").map((row) => ({ ...row, key: row.phone }));
+  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: captains.length, customers: customers.length };
   const badgeTone = (id) => {
-    if (id === "captains" && (roster?.ready ?? 0) > 0) return "bg-[#146c36] animate-pulse";
-    if (id === "captains" && (roster?.captains ?? 0) > 0) return "bg-[#c62828]";
-    if (id === "customers" && (roster?.customers ?? 0) > 0) return "bg-[#146c36]";
+    if (id === "captains" && captains.length > 0) return "bg-[#146c36] animate-pulse";
+    if (id === "customers" && customers.length > 0) return "bg-[#146c36]";
     return "bg-copper";
   };
   const names = useMemo(() => {
@@ -450,8 +449,6 @@ function OwnerPage() {
     return map;
   }, [brief]);
   const jobs = (brief?.jobs ?? []).filter((job) => !gone.includes(job.id)).map((job) => ({ ...job, key: `${job.id}-${job.at}` }));
-  const captains = (brief?.members ?? []).filter((row) => row.role === "كابتن").map((row) => ({ ...row, key: row.phone }));
-  const customers = (brief?.members ?? []).filter((row) => row.role !== "كابتن").map((row) => ({ ...row, key: row.phone }));
   const statusFacet = { id: "status", label: "كل الحالات", get: (row) => row.status, options: Object.entries(STATUS).map(([id, label]) => ({ id, label })) };
   const cityFacet = { id: "city", label: "كل المحافظات", get: (row) => row.city, options: [...new Set(jobs.map((job) => job.city))].map((id) => ({ id, label: cityName(id) })) };
   const tradeFacet = { id: "trade", label: "كل الحرف", get: (row) => row.trade, options: [...new Set([...(jobs.map((job) => job.trade)), ...captains.map((row) => row.trade)].filter(Boolean))].map((id) => ({ id, label: tradeName(id) })) };
@@ -490,15 +487,14 @@ function OwnerPage() {
     });
   }
   function confirmTrash(phone) {
-    const label = trashDays === 7 ? "أسبوع" : trashDays === 60 ? "شهرين" : "شهر";
     setAsk({
-      title: "نقل إلى السلة",
-      body: `يختفي هذا السجل من اللوحة الآن، ويُحذف نهائياً بعد ${label}. سجل الأموال والطلبات يبقى.`,
+      title: "حذف الحساب",
+      body: `يُمسح ${phone} من الحرفيين أو الزبائن نهائياً: الاستمارة والحساب والجلسات. لا يعود إلا بتسجيل جديد.`,
       run: () => {
         setAsk(null);
         void trashMember({ data: { phone, days: trashDays } })
-          .then(() => { act(`نُقل ${phone} إلى السلة`); flash("دخل السلة"); return load(true); })
-          .catch((reason) => flash(reason instanceof Error ? reason.message : "ما انتقل للسلة", true));
+          .then(() => { act(`حُذف حساب ${phone}`); flash("حُذف الحساب"); return load(true); })
+          .catch((reason) => flash(reason instanceof Error ? reason.message : "تعذر حذف الحساب", true));
       },
     });
   }
@@ -621,7 +617,7 @@ function OwnerPage() {
           empty="لا يوجد حرفي مسجّل. لا تُضاف أسماء وهمية. انتظر الاستمارة ثم وافق عليها."
           facets={[tradeFacet, { id: "city", label: "كل المحافظات", get: (row) => row.city, options: [...new Set(captains.map((row) => row.city))].filter(Boolean).map((id) => ({ id, label: cityName(id) })) }]}
           columns={[
-            { id: "name", label: "الاسم", value: (row) => row.name, node: (row) => <button type="button" className="font-bold text-sand underline" onClick={() => setPerson(row.phone)}>{row.name}{row.fitness === "بانتظار الموافقة" ? " · بانتظار الموافقة" : ""}</button> },
+            { id: "name", label: "الاسم", value: (row) => row.name, node: (row) => <button type="button" className="font-bold text-sand underline" onClick={() => setPerson(row.phone)}>{row.name}{row.fitness === "بانتظار الموافقة" ? " · بانتظار الموافقة" : row.fitness === "ظاهر للزبائن" ? " · ظاهر" : ""}</button> },
             { id: "phone", label: "الهاتف", value: (row) => row.phone },
             { id: "trade", label: "الحرفة", value: (row) => tradeName(row.trade) },
             { id: "city", label: "المحافظة", value: (row) => cityName(row.city) },
@@ -849,6 +845,7 @@ function OwnerPage() {
               <p key={`${file.plate}-${file.phone}`} className="border-b border-line py-2 text-sm last:border-0">{file.kind} {file.model} · {file.plate}<span dir="ltr" className="mt-1 block text-xs">{file.phone}</span></p>
             ))}
           </section>
+          <FactoryReset />
           <p className="px-1 text-xs leading-5 text-white/70">حرفة {brief.version} · {brief.trialOpen ? "التجربة مفتوحة" : "الدفع مفتوح"}</p>
         </div>
       )}
@@ -952,6 +949,80 @@ function OwnerPage() {
       <Confirm ask={ask} onClose={() => setAsk(null)} />
       <Toast kind={fault ? "bad" : "ok"} text={toast} onClose={() => setToast("")} />
     </main>
+  );
+}
+
+function FactoryReset() {
+  const [open, setOpen] = useState(false);
+  const [phrase, setPhrase] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  async function wipeScope(scope: "captain" | "customer") {
+    const label = scope === "captain" ? "كل الحرفيين" : "كل الزبائن";
+    if (!window.confirm(`يمسح ${label} من اللوحة والتطبيق. حساب المالك يبقى.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const done = await factoryReset({ data: { scope } });
+      setResult(scope === "captain" ? `تم مسح الحرفيين: ${done.removed}` : `تم مسح الزبائن: ${done.removed}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر المسح");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function run() {
+    setBusy(true);
+    setError("");
+    setResult("");
+    try {
+      const backup = await factoryBackup({ data: { pin, phrase } });
+      const blob = new Blob([backup.json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `harfaa-backup-${backup.id}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      const wiped = await factoryWipe({ data: { pin, phrase, backupId: backup.id } });
+      const lines = Object.entries(wiped.counts).map(([label, count]) => `${label}: ${count}`);
+      setResult(lines.join("\n"));
+      setOpen(false);
+      setPhrase("");
+      setPin("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر إتمام المسح");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="rounded-3xl bg-[#9f1d1d] p-4 text-white ring-1 ring-[#9f1d1d]">
+      <h2 className="text-sm font-bold">إعادة ضبط المصنع</h2>
+      <p className="mt-1 text-xs leading-6">مسح الحرفيين أو الزبائن يحذفهم من اللوحة والتطبيق. حساب المالك يبقى. الضبط الكامل يمسح الطلبات والأرصدة أيضاً.</p>
+      {result && <p className="mt-2 whitespace-pre-line text-sm font-bold">{result}</p>}
+      {error && <p className="mt-2 text-sm font-bold">{error}</p>}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" disabled={busy} onClick={() => void wipeScope("captain")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الحرفيين</button>
+        <button type="button" disabled={busy} onClick={() => void wipeScope("customer")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الزبائن</button>
+      </div>
+      {!open ? (
+        <button type="button" onClick={() => { setError(""); setOpen(true); }} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">إعادة ضبط المصنع</button>
+      ) : (
+        <div className="mt-3 grid gap-2">
+          <p className="text-sm font-bold">هذا يمسح كل بيانات حرفة نهائياً ولا يمكن التراجع</p>
+          <input value={phrase} onChange={(event) => setPhrase(event.target.value)} placeholder="اكتب: امسح كل شي" className="h-12 rounded-xl bg-white px-3 text-ink outline-none" />
+          <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="current-password" placeholder="رمز المالك" className="h-12 rounded-xl bg-white px-3 text-ink outline-none" />
+          {error && <p className="text-sm font-bold">{error}</p>}
+          <button type="button" disabled={busy || phrase !== "امسح كل شي" || pin.length !== 6} onClick={() => void run()} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">{busy ? "جارٍ حفظ النسخة ثم المسح…" : "تنزيل النسخة ثم المسح"}</button>
+          <button type="button" onClick={() => setOpen(false)} className="h-11 rounded-xl bg-transparent text-sm font-bold text-white ring-1 ring-white">رجوع</button>
+        </div>
+      )}
+    </section>
   );
 }
 

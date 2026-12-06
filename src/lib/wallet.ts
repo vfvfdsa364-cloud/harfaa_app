@@ -98,8 +98,8 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;
   if (held[0]) return null;
   const wallet = await walletRow(sql, phone);
-  const hold = Math.min(fee, Math.max(0, Math.floor(wallet.balance)));
-  if (hold <= 0) return wallet;
+  if (wallet.balance < fee) throw new Error("رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل.");
+  const hold = fee;
   const now = Date.now();
   await sql`
     update captain_wallet
@@ -413,12 +413,18 @@ export const holdCredit = createServerFn({ method: "POST" })
     return { id, phone, tradeId: String(row.tradeId ?? "").slice(0, 40), quote: Math.max(0, Math.round(Number(row.quote) || 0)), deviceKey: deviceOf(input) };
   })
   .handler(async ({ data }) => {
-    const { withTransaction } = await import("@/lib/db");
+    const { withTransaction, getSql } = await import("@/lib/db");
+    const probe = await getSql();
+    const open = await trialOpen(probe);
+    if (open) {
+      const rows = await probe<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
+      return { trial: true, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
+    }
     return withTransaction(async (sql) => {
       await ownWallet(data.phone, data.deviceKey);
       await chargeJob(sql, { ...data, stage: "work", status: "accepted" }, "");
       const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
-      return { balance: Number(rows[0]?.balance ?? WELCOME_CREDIT), pending: Number(rows[0]?.pending ?? 0) };
+      return { trial: false, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     });
   });
 

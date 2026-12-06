@@ -487,15 +487,9 @@ function TradeLink({
     <>
       <span className="relative w-full">
         <TradePicture id={trade.id} className={equal ? "h-16" : large ? "h-24" : "h-20"} />
-        {count != null && (
-          <span className="absolute top-1 start-1 flex min-w-9 items-center justify-center rounded-full bg-[#f0c014] px-1.5 py-0.5 text-xl font-black leading-none text-[#1c1712] ring-2 ring-white">
-            {arNum(count)}
-          </span>
-        )}
-        {live && live.n > 0 && (
-          <span className={cn("absolute bottom-1 start-1 z-10 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-black text-white ring-2 ring-white", live.ready > 0 ? "bg-[#146c36]" : "bg-[#c62828]")}>
-            <span className={cn("size-2 rounded-full bg-white", live.ready > 0 && "animate-pulse")} />
-            {arNum(live.ready > 0 ? live.ready : live.n)}
+        {count != null && count > 0 && (
+          <span className={cn("absolute top-1 start-1 z-10 flex min-w-9 items-center justify-center rounded-full px-1.5 py-0.5 text-xl font-black leading-none ring-2 ring-white", live && live.n > 0 ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]")}>
+            {arNum(live && live.n > 0 ? live.n : count)}
           </span>
         )}
         {isBookingTrade(trade.id) && (

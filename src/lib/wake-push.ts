@@ -1,5 +1,17 @@
 import { savePushSub, vapidPublic } from "@/lib/push-server";
 
+function workerFor(kind: "captain" | "customer" | "owner") {
+  if (kind === "captain") return { script: "/captain/sw.js", scope: "/captain" };
+  if (kind === "owner") return { script: "/owner/sw.js", scope: "/owner" };
+  return { script: "/sw.js", scope: "/" };
+}
+
+function kindOf(who: { tradeId?: string }, explicit?: "captain" | "customer" | "owner") {
+  if (explicit) return explicit;
+  if (typeof location !== "undefined" && location.pathname.startsWith("/owner")) return "owner" as const;
+  if (who.tradeId || (typeof location !== "undefined" && location.pathname.startsWith("/captain"))) return "captain" as const;
+  return "customer" as const;
+}
 function keyBytes(value: string) {
   const pad = "=".repeat((4 - (value.length % 4)) % 4);
   const raw = atob(value.replace(/-/g, "+").replace(/_/g, "/") + pad);
@@ -11,6 +23,7 @@ function keyBytes(value: string) {
 export async function enableLivePush(
   who: { phone: string; tradeId?: string; cityId?: string },
   quiet = false,
+  kind?: "captain" | "customer" | "owner",
 ) {
   if (typeof window === "undefined" || !("Notification" in window)) return "هذا المتصفح ما يدعم تنبيه الشاشة المقفلة.";
   const iphone = /iPhone|iPad/.test(navigator.userAgent);
@@ -22,13 +35,15 @@ export async function enableLivePush(
   const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
   if (permission !== "granted") return "ما انسمح بالإشعارات. فعّلها من إعدادات الهاتف للتطبيق.";
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    const target = workerFor(kindOf(who, kind));
+    const reg = await navigator.serviceWorker.register(target.script, { scope: target.scope, updateViaCache: "none" });
     await navigator.serviceWorker.ready;
+    const owned = (await navigator.serviceWorker.getRegistration(target.scope)) ?? reg;
     const { publicKey } = await vapidPublic();
-    const current = await reg.pushManager.getSubscription();
+    const current = await owned.pushManager.getSubscription();
     const sub =
       current ??
-      (await reg.pushManager.subscribe({
+      (await owned.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: keyBytes(publicKey),
       }));
@@ -63,14 +78,17 @@ export async function enableLivePush(
 }
 
 export async function enableCaptainPush(captain: { phone: string; tradeId: string; cityId: string }, quiet = false) {
-  return enableLivePush(captain, quiet);
+  return enableLivePush(captain, quiet, "captain");
 }
 
 export async function showJobNotice(title: string, body: string, tag: string) {
   if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") return;
   if (!("serviceWorker" in navigator)) return;
   const safe = /^harfaa-[a-z0-9-]{1,48}$/i.test(tag) ? tag : "harfaa-job";
-  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }));
+  const captain = typeof location !== "undefined" && location.pathname.startsWith("/captain");
+  const scope = captain ? "/captain" : "/";
+  const script = captain ? "/captain/sw.js" : "/sw.js";
+  const reg = (await navigator.serviceWorker.getRegistration(scope)) ?? (await navigator.serviceWorker.register(script, { scope, updateViaCache: "none" }));
   await reg.showNotification(title.slice(0, 80), {
     body: body.replace(/[<>]/g, "").slice(0, 180),
     icon: "/icon-192.png",

@@ -28,10 +28,10 @@ export const startZaincashPayment = createServerFn({ method: "POST" })
 export const startWalletTopup = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const amount = Number((input as { amount?: unknown } | null)?.amount);
-    const deviceKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
+    const rawKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
+    const deviceKey = /^[A-Za-z0-9_-]{43,128}$/.test(rawKey) ? rawKey : "";
     const phone = String((input as { phone?: unknown } | null)?.phone ?? "").replace(/\s/g, "");
     if (![5000, 10000, 15000, 20000, 25000].includes(amount)) throw new Error("الفئة غير معتمدة");
-    if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
     if (phone && !/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
     return { amount, deviceKey, phone };
   })

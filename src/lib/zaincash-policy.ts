@@ -111,6 +111,17 @@ export function readInit(payload: unknown) {
   };
 }
 
+export function officialGatewayHost(baseUrl: string) {
+  try {
+    const parsed = new URL(baseUrl);
+    const host = parsed.hostname.toLowerCase();
+    const official = host === "pg-api.zaincash.iq" || host === "test.zaincash.iq" || host === "pg-api-test.zaincash.iq";
+    return parsed.protocol === "https:" && official;
+  } catch {
+    return false;
+  }
+}
+
 export function isGatewayRedirect(url: string) {
   try {
     const parsed = new URL(url);

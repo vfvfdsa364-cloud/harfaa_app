@@ -42,8 +42,8 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
         </div>
         <p className="mt-0.5 text-sm font-medium">{job.customerName}</p>
         <p className="mt-1 text-sm text-stone">
-          {job.area}
-          {city ? `، ${city.name}` : ""}
+          {job.status !== "new" && job.phone ? <span dir="ltr">{job.phone}</span> : "موقع الهاتف"}
+          {city ? ` · ${city.name}` : ""}
           {when ? ` · ${when}` : ""}
         </p>
         <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>

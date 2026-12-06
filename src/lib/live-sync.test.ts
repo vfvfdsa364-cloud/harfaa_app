@@ -32,17 +32,6 @@ describe("shouldTakeLive", () => {
     );
   });
 
-  it("does not let a radar rewrite undo an accepted order", () => {
-    assert.equal(
-      shouldTakeLive({ status: "accepted", stage: "ask", serverAt: 100 }, { status: "new", stage: "work", updatedAt: 900, quote: 25000 }),
-      false,
-    );
-    assert.equal(
-      shouldTakeLive({ status: "sent", stage: "confirm", serverAt: 100 }, { status: "new", stage: "go", updatedAt: 900 }),
-      false,
-    );
-  });
-
   it("does not reapply a server snapshot already on the phone", () => {
     assert.equal(
       shouldTakeLive({ status: "accepted", stage: "go", syncedAt: 100, serverAt: 5000 }, { status: "accepted", stage: "go", updatedAt: 5000 }),

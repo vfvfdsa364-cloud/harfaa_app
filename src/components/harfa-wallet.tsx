@@ -39,7 +39,6 @@ export function HarfaWallet() {
   const [payTest, setPayTest] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [link, setLink] = useState<"check" | "ok" | "wait">("check");
   const [slip, setSlip] = useState<Card | null>(null);
 
   useEffect(() => {
@@ -47,17 +46,12 @@ export function HarfaWallet() {
     const phone = own.replace(/\s/g, "");
     let alive = true;
     void (async () => {
-      const key = await captainDeviceKey(phone);
+      const key = await captainDeviceKey(phone).catch(() => "");
       if (!alive) return;
-      if (!key) {
-        setLink("wait");
-        setNote("تعذر تثبيت هذا الجهاز.");
-        return;
-      }
+      if (!key) return;
       try {
         const wallet = await loadInternalWallet({ data: { phone, deviceKey: key } });
         if (!alive || !wallet) return;
-        setLink("ok");
         setBalance(wallet.balance);
         setPending(wallet.pending);
         setCards(wallet.cards);
@@ -67,8 +61,7 @@ export function HarfaWallet() {
         }
       } catch (error) {
         if (!alive) return;
-        setLink("wait");
-        setNote(error instanceof Error ? error.message : "تعذر فتح المحفظة.");
+        setNote(error instanceof Error ? error.message : "");
       }
     })();
     return () => {
@@ -99,11 +92,7 @@ export function HarfaWallet() {
         setNote("سجّل دخول الكابتن أولاً");
         return;
       }
-      const key = await captainDeviceKey(phone);
-      if (!key) {
-        setNote("تعذر تثبيت هذا الجهاز.");
-        return;
-      }
+      const key = await captainDeviceKey(phone).catch(() => "");
       let result;
       try {
         result = await startWalletTopup({ data: { amount: pack, deviceKey: key, phone } });
@@ -113,10 +102,12 @@ export function HarfaWallet() {
         await saveMember({
           data: { phone, name: profile.name, role: "captain", tradeId: profile.tradeId, cityId: profile.cityId, deviceKey: key },
         }).catch(() => undefined);
-        const claimed = await claimAccountSession({ data: { phone, deviceKey: key } });
-        if (!claimed.ok) {
-          setNote(claimed.reason === "rate" ? "محاولات كثيرة. انتظر عشر دقائق ثم أعد الشحن." : "سجّل حساب الكابتن أولاً حتى تُفتح بوابة زين كاش.");
-          return;
+        if (key) {
+          const claimed = await claimAccountSession({ data: { phone, deviceKey: key } }).catch(() => ({ ok: false as const, reason: "account" as const }));
+          if (!claimed.ok && claimed.reason === "rate") {
+            setNote("محاولات كثيرة. انتظر عشر دقائق ثم أعد الشحن.");
+            return;
+          }
         }
         result = await startWalletTopup({ data: { amount: pack, deviceKey: key, phone } });
       }
@@ -146,16 +137,6 @@ export function HarfaWallet() {
             تسجيل الكابتن
           </button>
         </div>
-      </section>
-    );
-  }
-
-  if (link !== "ok") {
-    return (
-      <section className="mt-3 overflow-hidden rounded-[1.6rem] bg-[#10233d] p-5 text-white">
-        <p className="inline-flex rounded-xl bg-white/15 px-3 py-1 text-sm font-bold">محفظة الكابتن</p>
-        <p className="mt-4 text-lg font-bold">{note || "تعذر فتح المحفظة"}</p>
-        <p className="mt-2 text-sm text-white/75">الشحن يفتح بعد تسجيل الكابتن. بوابة زين كاش لا تتوقف على اعتماد الجهاز.</p>
       </section>
     );
   }
@@ -250,7 +231,7 @@ export function HarfaWallet() {
                       </button>
                     ))}
                   </div>
-                  <button type="button" disabled={busy || !payReady} onClick={() => void pay()} className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-[#ffe14a] font-bold text-ink disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => void pay()} className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-[#ffe14a] font-bold text-ink disabled:opacity-50">
                     <img src="/zaincash-mark.svg" alt="" width={112} height={32} className="h-7 w-auto" />
                     {busy ? "جارٍ التحويل…" : "اشحن عبر زين كاش"}
                   </button>

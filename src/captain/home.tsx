@@ -7,6 +7,7 @@ import { CaptainRegister } from "@/captain/register";
 import { CardShop } from "@/captain/credit";
 import { AppMark } from "@/lib/brand";
 import { DayNote } from "@/components/day-note";
+import { FormAlert } from "@/components/form-alert";
 import { Shell } from "@/components/shell";
 import { cityPoint, sameTrade, tradeById } from "@/data/catalog";
 import { cn } from "@/lib/cn";
@@ -14,7 +15,9 @@ import { arNum, iqd, yearsLabel } from "@/lib/format";
 import { droppedName, useApp, type CaptainProfile } from "@/lib/store";
 import { shopVisit } from "@/lib/visit";
 import { enableCaptainPush } from "@/lib/wake-push";
+import { useBoardCopy } from "@/lib/board-copy";
 import { wazeNav } from "@/lib/geo";
+import { captainFormWarn } from "@/lib/form-warn";
 
 export function CaptainHome() {
   const captain = useApp((s) => s.captain);
@@ -109,6 +112,7 @@ function WakeSwitch({ captain }: { captain: CaptainProfile }) {
   const [wake, setWake] = useState("");
   const [waking, setWaking] = useState(false);
   const armed = wake === "on" || (smartNotify && typeof Notification !== "undefined" && Notification.permission === "granted");
+  const copy = useBoardCopy();
 
   useEffect(() => {
     if (!armed) return;
@@ -131,7 +135,7 @@ function WakeSwitch({ captain }: { captain: CaptainProfile }) {
         }}
         className={cn("mt-3 w-full rounded-2xl px-4 py-3 text-start text-sm font-semibold text-white", armed ? "bg-[#146c36]" : "bg-[#1c1712]")}
       >
-        {waking ? "جاري تفعيل التنبيه…" : armed ? "التنبيه شغّال ويصل الطلب والشاشة مقفلة" : "فعّل التنبيه ليصلك الطلب والشاشة مقفلة"}
+        {waking ? copy.waking : armed ? copy.wakeOn : copy.wakeOff}
       </button>
       {wake && wake !== "on" && <p className="mt-2 text-sm font-semibold text-[#9f1d1d]">{wake}</p>}
     </>
@@ -143,6 +147,7 @@ function Board({ captain }: { captain: CaptainProfile }) {
   const hidden = useApp((s) => s.hidden);
   const setAvailable = useApp((s) => s.setAvailable);
   const trade = tradeById(captain.tradeId);
+  const copy = useBoardCopy();
   const visible = jobs.filter((job) => job.status !== "done" && !hidden.includes(job.id) && !droppedName(job.customerName));
   const accepted = visible.filter((job) => job.status === "accepted");
   const trip = accepted.find((job) => (job.stage ?? "confirm") === "go");
@@ -152,13 +157,18 @@ function Board({ captain }: { captain: CaptainProfile }) {
   return (
     <Shell>
       <DayNote role="captain" />
+      <FormAlert text={captainFormWarn(captain)} />
       <CaptainReadiness />
       <section className="overflow-hidden rounded-[1.75rem] bg-[#1c1712] text-[#fff8f4]">
         <div className="flex items-center gap-3 p-4">
-          <AppMark captain className="size-14 shrink-0 rounded-2xl object-cover" />
+          {captain.photo?.startsWith("data:image/") ? (
+            <img src={captain.photo} alt="" className="size-14 shrink-0 rounded-2xl object-cover" />
+          ) : (
+            <AppMark captain className="size-14 shrink-0 rounded-2xl object-cover" />
+          )}
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight">{captain.name}</h1>
-            <p className="truncate text-sm text-white/70">{trade?.name ?? "حرفة"}</p>
+            <p className="truncate text-sm text-white/70">{trade?.name ?? copy.trade}</p>
           </div>
         </div>
         <button
@@ -168,8 +178,8 @@ function Board({ captain }: { captain: CaptainProfile }) {
           onClick={() => setAvailable(!captain.available)}
           className={cn("flex h-12 w-full items-center justify-between px-4 text-sm font-bold", captain.available ? "bg-[#146c36]" : "bg-black")}
         >
-          <span>{captain.available ? "ظاهر للزبائن" : "متوقف عن الاستقبال"}</span>
-          <span>{captain.available ? "تشغيل" : "إطفاء"}</span>
+          <span>{captain.available ? copy.visible : copy.stopped}</span>
+          <span>{captain.available ? copy.on : copy.off}</span>
         </button>
       </section>
       <WakeSwitch captain={captain} />
@@ -183,13 +193,13 @@ function Board({ captain }: { captain: CaptainProfile }) {
       {trip && tripPlace && !tripShop && (
         <a href={wazeNav(tripPlace)} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-[#146c36] px-4 py-3 text-white">
           <span>
-            <span className="block text-sm font-bold">نعم 👍 تم الاتفاق</span>
-            <span className="block text-xs text-white/80">المبلغ مؤكد · افتح ويز</span>
+            <span className="block text-sm font-bold">{copy.agreed}</span>
+            <span className="block text-xs text-white/80">{copy.waze}</span>
           </span>
           <Navigation className="size-5 shrink-0" />
         </a>
       )}
-      {trip && tripShop && <p className="mt-3 rounded-2xl bg-[#146c36] px-4 py-3 text-sm font-bold text-white">نعم 👍 الزبون في طريقه إلى محلك. ابقَ في الموقع.</p>}
+      {trip && tripShop && <p className="mt-3 rounded-2xl bg-[#146c36] px-4 py-3 text-sm font-bold text-white">{copy.shop}</p>}
     </Shell>
   );
 }

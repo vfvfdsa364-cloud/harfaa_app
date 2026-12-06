@@ -16,6 +16,8 @@ import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
 import { getControl, getRelease } from "@/lib/control";
 import { applyFactoryWipe } from "@/lib/factory-wipe";
 import { APP_VERSION } from "@/lib/app-admin";
+import { formWarn } from "@/lib/form-warn";
+import { deviceKey } from "@/lib/device-key";
 import { useT } from "@/lib/i18n";
 import { droppedName, useApp } from "@/lib/store";
 
@@ -158,7 +160,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   const customerOnTrip = useApp(
     (s) => s.role === "customer" && s.requests.some((req) => req.status === "accepted" || req.status === "arrived" || req.status === "working"),
   );
-  const needGps = tracking || customerOnTrip;
+  const needGps = tracking || customerOnTrip || role === "captain";
 
   useEffect(() => {
     if (useApp.persist.hasHydrated()) setReady(true);
@@ -221,7 +223,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   }, [captainMode, brand]);
 
   useEffect(() => {
-    document.documentElement.lang = lang === "en" ? "en" : lang;
+    document.documentElement.lang = lang === "en" ? "en" : lang === "ckb" ? "ckb" : "ar";
     document.documentElement.dir = lang === "en" ? "ltr" : "rtl";
   }, [lang]);
 
@@ -253,7 +255,8 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       window.clearTimeout(timer);
       if (document.visibilityState === "hidden") return;
       once();
-      timer = window.setTimeout(loop, 12000);
+      const hunting = useApp.getState().requests.some((item) => !item.status || item.status === "sent");
+      timer = window.setTimeout(loop, role === "captain" ? 2000 : hunting ? 3000 : 12000);
     };
     loop();
     document.addEventListener("visibilitychange", loop);
@@ -262,7 +265,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", loop);
     };
-  }, [ready, needGps, away]);
+  }, [ready, needGps, away, role]);
 
   useEffect(() => {
     if (!ready || !role || away) return;
@@ -280,6 +283,14 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       }
       busy = true;
       const state = useApp.getState();
+      const actorPhone = (state.role === "captain" ? state.captain?.phone : state.phone) ?? "";
+      if (!/^07\d{9}$/.test(actorPhone.replace(/\s/g, ""))) {
+        const current = useApp.getState().liveError;
+        if (current.includes("تثبيت هذا الجهاز")) useApp.setState({ liveError: "" });
+        busy = false;
+        return;
+      }
+      const key = deviceKey(state.role === "captain" ? "captain" : "customer");
       const slow = window.setTimeout(() => {
         busy = false;
       }, 8000);
@@ -293,12 +304,15 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                   wide: true,
                   captainPhone: state.captain?.phone ?? "",
                   since,
+                  deviceKey: key,
                 },
               })
-            : pullLiveJobs({ data: { phone: state.phone, since } }),
+            : pullLiveJobs({ data: { phone: state.phone, since, deviceKey: key } }),
           new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("slow")), 7000)),
         ]);
         if (stop) return;
+        const current = useApp.getState().liveError;
+        if (current.startsWith("⚠️") && !current.includes("اشحن")) useApp.setState({ liveError: "" });
         if (rows.length) {
           useApp.getState().ingestLive(rows);
           const newest = rows.reduce((max, row) => Math.max(max, row.updatedAt || 0), 0);
@@ -312,7 +326,12 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
           state.role === "captain" ||
           state.requests.some((job) => job.status === "sent" || job.status === "accepted" || job.status === "arrived" || job.status === "working");
         delay = waiting ? 1000 : 2500;
-      } catch {
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : "";
+        if (message && message !== "slow") {
+          const shown = formWarn(message);
+          if (shown) useApp.setState({ liveError: shown });
+        }
         delay = Math.min(2000, Math.max(700, delay + 300));
       } finally {
         window.clearTimeout(slow);
@@ -399,7 +418,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   ) : null;
   if (away) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-sand px-6 text-center text-ink">
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#fbfaf6] px-6 text-center text-[#123524]">
         <p className="text-2xl font-bold">تم الخروج</p>
         <p className="mt-2 max-w-xs text-sm text-stone">حسابك محفوظ. الرجوع يفتح نسختك ويحدّث موقعك.</p>
         <button
@@ -420,8 +439,17 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
     <div className={cn("phone-fit mx-auto w-full max-w-full overflow-x-hidden min-h-dvh", docked ? "pb-dock" : "pb-nav")}>
       {update}
       <CaptainAlarm active={captainMode} />
-      {liveError && <p className="bg-[#9f1d1d] px-4 py-2 text-center text-sm font-semibold text-white">{liveError}</p>}
-      <header className="sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b border-line bg-sand/90 pt-[env(safe-area-inset-top,0px)] backdrop-blur">
+      {liveError && (
+        <div className="bg-[#9f1d1d] px-4 py-2 text-center text-sm font-semibold text-white">
+          <p>{liveError.startsWith("⚠️") ? liveError : `⚠️ ${liveError}`}</p>
+          {liveError.includes("اشحن رصيدك") && (
+            <Link to="/captain/earn" className="mt-2 inline-flex h-10 items-center rounded-xl bg-white px-4 font-bold text-[#9f1d1d]">
+              اشحن رصيدك
+            </Link>
+          )}
+        </div>
+      )}
+      <header className="sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b border-[#d7e8dc] bg-white/95 pt-[env(safe-area-inset-top,0px)] text-[#123524] backdrop-blur">
         <div className="mx-auto flex w-full min-w-0 max-w-6xl items-center justify-between gap-2 px-3 py-2">
           <Link
             to={captainMode ? "/captain" : "/"}
@@ -438,7 +466,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
               <span className="block leading-none">
                 <span className="text-xl font-bold">حرفة</span>
               </span>
-              <span className="block truncate text-[11px] text-stone">{captainMode ? t("edition.captain") : t("edition.customer")} · {APP_VERSION}</span>
+              <span className="block truncate text-[11px] text-[#3d6b52]">{captainMode ? t("edition.captain") : t("edition.customer")} · {APP_VERSION}</span>
             </span>
           </Link>
           <div className="flex min-w-0 items-center gap-1 overflow-hidden">

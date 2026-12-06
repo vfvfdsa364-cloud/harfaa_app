@@ -29,11 +29,19 @@ export const setRadar = createServerFn({ method: "POST" })
 
 export const heartbeat = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const row = (input ?? {}) as { lat?: number; lng?: number };
+    const row = (input ?? {}) as { lat?: number; lng?: number; accuracy?: number; tradeId?: string };
     const lat = Number(row.lat);
     const lng = Number(row.lng);
+    const accuracy = Number(row.accuracy);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error("الموقع غير معروف.");
-    return { lat, lng, deviceKey: deviceOf(input) };
+    const tradeId = String(row.tradeId ?? "").trim().slice(0, 40);
+    return {
+      lat,
+      lng,
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 5000 ? accuracy : null,
+      tradeId,
+      deviceKey: deviceOf(input),
+    };
   })
   .handler(async ({ data }) => {
     const { heartbeat: run } = await import("@/lib/match-desk.server");

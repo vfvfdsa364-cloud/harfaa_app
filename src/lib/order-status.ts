@@ -1,4 +1,7 @@
 import { tradeById } from "@/data/catalog";
+import { canFinishStage } from "@/lib/finish-stage";
+
+export { canFinishStage };
 
 export const ORDER_STATUS = {
   IDLE: "IDLE",

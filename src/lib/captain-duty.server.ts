@@ -16,7 +16,8 @@ export async function releaseFinished(sql: Sql) {
       and not exists (
         select 1 from live_jobs j
         where j.id = captain_settings.active_order_id
-          and j.status not in ('done', 'cancelled', 'declined')
+          and j.status in ('accepted', 'matched')
+          and j.stage in ('go', 'arrived', 'pay', 'work')
       )
   `;
 }

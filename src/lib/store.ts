@@ -5,10 +5,11 @@ import { CITIES, TRADES, cityPoint, sameTrade } from "@/data/catalog";
 import { APP_FEE_RATE, appFeeSplit } from "@/lib/app-admin";
 import { LOW_WALLET_MESSAGE, cashCommission, requestsClosed } from "@/lib/credit";
 import { pulseLive, pushLiveJob, saveCaptainScore, type LiveJob } from "@/lib/live-jobs";
+import { finishWork, confirmWork } from "@/lib/order-life-api";
 import { resumeAccess } from "@/lib/access";
 import { deviceKey, forgetEdition } from "@/lib/device-key";
+import { forgetKept, readKeptCaptain, readKeptCustomer, rememberPersist } from "@/lib/form-keep";
 import { holdCredit, settleCash } from "@/lib/wallet";
-import { arrivalKeepsClock, arrivedPatch, workStartPatch } from "@/lib/work-clock";
 import { shouldTakeLive } from "@/lib/live-sync";
 import { billUnit, meterDue } from "@/lib/format";
 import { saveMember } from "@/lib/members";
@@ -18,7 +19,7 @@ import { pointsNear, RADAR_KM } from "@/lib/match";
 import { heartbeat, holdSearch, releaseSearch, setRadar, startSearch } from "@/lib/match-api";
 import { reportFault } from "@/lib/faults";
 import { type PriceBid } from "@/lib/deal";
-import { normalizeLiveStatus } from "@/lib/order-status";
+import { canFinishStage, normalizeLiveStatus } from "@/lib/order-status";
 
 export const WHEN_OPTIONS = [
   { id: "today", label: "اليوم" },
@@ -109,6 +110,7 @@ export type CaptainJob = {
   disputeReason?: string;
   disputeState?: "" | "open" | "agreed" | "admin";
   cue?: string;
+  life?: string;
   stage: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   status: "new" | "accepted" | "done" | "declined" | "cancelled";
   createdAt: number;
@@ -124,6 +126,7 @@ export type JobRequest = {
   makerId: string | null;
   makerName: string | null;
   makerPhone?: string | null;
+  makerPhoto?: string | null;
   tradeId: string;
   cityId: string;
   area: string;
@@ -163,6 +166,7 @@ export type JobRequest = {
   disputeReason?: string;
   disputeState?: "" | "open" | "agreed" | "admin";
   cue?: string;
+  life?: string;
   stage?: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   wayHeard?: boolean;
   urgent?: boolean;
@@ -314,6 +318,7 @@ type Store = {
   rateCustomer: (id: string, stars: number) => void;
   cancelJob: (id: string, reason: string) => void;
   breakDeal: (id: string) => void;
+  cancelRequest: (id: string) => Promise<void>;
   pingTrip: () => void;
   pingCustomer: () => void;
   setFix: (fix: { lat: number; lng: number; accuracy: number }) => void;
@@ -494,6 +499,12 @@ function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | 
   return sendLive(row);
 }
 
+export function replayCustomerRequest(id: string) {
+  const req = useApp.getState().requests.find((item) => item.id === id);
+  if (!req) return Promise.resolve();
+  return Promise.resolve(shareLive(requestAsJob(req)));
+}
+
 function faultText(reason: unknown) {
   if (reason instanceof Error && reason.message) return reason.message;
   if (typeof reason === "string") return reason;
@@ -524,9 +535,8 @@ async function sendLive(row: LiveJob) {
       }
     }
     const customer = useApp.getState().role !== "captain";
-    useApp.setState({
-      liveError: customer && /سجل الدخول|غير معروف/.test(message) ? "" : message && message.length < 160 ? message : "",
-    });
+    const shown = !message || message.length >= 160 ? "" : customer && /غير معروف/.test(message) ? "" : message;
+    useApp.setState({ liveError: shown });
   }
 }
 
@@ -686,7 +696,16 @@ export const useApp = create<Store>()(
       },
       setCaptain: (captain) => {
         if (!captain) {
+          forgetKept("captain");
+          const phone = (get().captain?.phone ?? "").replace(/\s/g, "");
           set({ captain: null, role: "customer", captainJobs: [] });
+          if (/^07\d{9}$/.test(phone)) {
+            void (async () => {
+              const { captainDeviceKey } = await import("@/lib/device-key");
+              const key = await captainDeviceKey(phone);
+              await setRadar({ data: { radarEnabled: false, smartAlertsEnabled: false, deviceKey: key } }).catch(() => undefined);
+            })();
+          }
           return;
         }
         const jobs = get().captainJobs.filter((job) => job.source !== "seed" && !job.id.startsWith("seed-"));
@@ -719,7 +738,7 @@ export const useApp = create<Store>()(
               });
               await setRadar({ data: { radarEnabled: true, smartAlertsEnabled: true, deviceKey: key } });
               const here = get().here;
-              if (here) await heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } });
+              if (here) await heartbeat({ data: { lat: here.lat, lng: here.lng, accuracy: get().hereAccuracy, tradeId: captain.tradeId, deviceKey: key } });
             } catch (reason) {
               const { fileCaptain } = await import("@/lib/members");
               await fileCaptain({
@@ -749,8 +768,12 @@ export const useApp = create<Store>()(
           const { captainDeviceKey } = await import("@/lib/device-key");
           const key = await captainDeviceKey(captain.phone);
           await setRadar({ data: { radarEnabled: available, smartAlertsEnabled: true, deviceKey: key } });
+          if (available) {
+            const { enableCaptainPush } = await import("@/lib/wake-push");
+            void enableCaptainPush(captain, true);
+          }
           const here = get().here;
-          if (available && here) await heartbeat({ data: { lat: here.lat, lng: here.lng, deviceKey: key } });
+          if (available && here) await heartbeat({ data: { lat: here.lat, lng: here.lng, accuracy: get().hereAccuracy, tradeId: captain.tradeId, deviceKey: key } });
         })().catch((reason) => {
           const message = faultText(reason) || "تعذر تشغيل الرادار.";
           void reportFault({ data: { message, path: "/captain" } });
@@ -834,13 +857,13 @@ export const useApp = create<Store>()(
       },
       signalArrival: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
-        if (!job || arrivalKeepsClock(job)) return;
+        if (!job) return;
         const syncedAt = Date.now();
-        const cue = "ك:لقد وصل الكابتن. أعطِ تأكيدك";
-        const next = { ...arrivedPatch(job), cue, syncedAt };
+        const cue = "ك:لقد وصل الكابتن إلى موقعك";
+        const next = { ...job, stage: "arrived" as const, cue, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === job.id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...arrivedPatch(req), cue, syncedAt } : req)),
+          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, stage: "arrived", cue, syncedAt } : req)),
         });
         shareLive(next);
       },
@@ -869,7 +892,18 @@ export const useApp = create<Store>()(
         shareLive(next);
       },
       markArrived: (id) => {
-        get().signalArrival(id);
+        const job = get().captainJobs.find((item) => item.id === id);
+        if (!job) return;
+        const syncedAt = Date.now();
+        const workAt = job.workAt ?? syncedAt;
+        const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
+        const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+        const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
+        set({
+          captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
+          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
+        });
+        shareLive(next);
       },
       pauseWork: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
@@ -892,17 +926,16 @@ export const useApp = create<Store>()(
       },
       allowEntry: (requestId) => {
         const req = get().requests.find((item) => item.id === requestId);
-        if (!req || arrivalKeepsClock(req)) return;
+        if (!req) return;
         const syncedAt = Date.now();
         const cue = "ز:أكّد الزبون وصولك";
-        const nextReq = { ...arrivedPatch(req), entry: true, cue, syncedAt };
+        const nextReq = { ...req, entry: true, status: "arrived" as const, stage: "arrived" as const, cue, syncedAt };
         const job = get().captainJobs.find((item) => item.requestId === requestId);
-        const nextJob = job && !arrivalKeepsClock(job) ? { ...arrivedPatch(job), entry: true, cue, syncedAt } : null;
         set({
           requests: get().requests.map((item) => (item.id === requestId ? nextReq : item)),
-          captainJobs: nextJob ? get().captainJobs.map((item) => (item.requestId === requestId ? nextJob : item)) : get().captainJobs,
+          captainJobs: job ? get().captainJobs.map((item) => (item.requestId === requestId ? { ...item, entry: true, cue, syncedAt } : item)) : get().captainJobs,
         });
-        shareLive({ ...(nextJob ?? requestAsJob(nextReq)), entry: true, stage: "arrived", status: "accepted", cue, syncedAt });
+        shareLive({ ...(job ?? requestAsJob(nextReq)), entry: true, stage: "arrived", status: "accepted", cue, syncedAt });
       },
       noteFail: (requestId, reason) => {
         const req = get().requests.find((item) => item.id === requestId);
@@ -930,20 +963,20 @@ export const useApp = create<Store>()(
       },
       payWorkFee: (id) => {
         const job = get().captainJobs.find((item) => item.id === id);
-        if (!job || job.status !== "accepted") return;
-        if (job.requestId && get().payments.some((pay) => pay.requestId === job.requestId)) return;
+        if (!job || job.status !== "accepted" || job.stage === "work") return;
         const quote = job.quote ?? 0;
         const begin = () => {
           const syncedAt = Date.now();
-          const started = workStartPatch(job, syncedAt);
-          const byTime = /ساعة|يوم/.test(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "");
-          const next = { ...job, ...started, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt };
+          const workAt = syncedAt;
+          const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
+          const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+          const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
           const captain = get().captain;
           const city = CITIES.find((item) => item.id === job.cityId);
           const payId = `DJIQ-${Date.now().toString(36).toUpperCase()}`;
           set({
             captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
-            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, ...workStartPatch(req, syncedAt), status: "working" as const, quote, byTime, pausedAt: job.pausedAt ?? null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
+            requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, status: "working", stage: "work", entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt } : req)),
             payments: [
               {
                 id: payId,
@@ -973,24 +1006,27 @@ export const useApp = create<Store>()(
           shareLive(next);
         };
         const captain = get().captain;
-        begin();
-        if (get().trialOpen === false && captain && job.requestId && quote > 0) {
-          void holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: deviceKey() } })
-            .then((row) => {
-              const current = get().captain;
-              set({
-                liveError: "",
-                captain: current ? { ...current, wallet: row.balance, pending: row.pending } : current,
-              });
-            })
-            .catch((error: unknown) => {
-              set({ liveError: error instanceof Error ? error.message : "رصيد حرفة لا يكفي." });
-            });
+        if (!captain?.phone || !job.requestId || quote <= 0) {
+          if (quote <= 0) begin();
+          else set({ liveError: "رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل." });
+          return;
         }
+        void holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: deviceKey() } })
+          .then((row) => {
+            begin();
+            const current = get().captain;
+            set({
+              liveError: "",
+              captain: current ? { ...current, wallet: row.balance, pending: row.pending } : current,
+            });
+          })
+          .catch((error: unknown) => {
+            set({ liveError: error instanceof Error ? error.message : "رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل." });
+          });
       },
       completeJob: (id) => {
         const job = get().captainJobs.find((item) => item.id === id);
-        if (!job || job.status !== "accepted" || job.stage !== "work") {
+        if (!job || job.status !== "accepted" || !canFinishStage(job.stage)) {
           set({ liveError: "الطلب غير صالح للإغلاق" });
           return;
         }
@@ -1055,45 +1091,57 @@ export const useApp = create<Store>()(
       },
       askClose: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
-        if (!job || job.status !== "accepted" || job.stage !== "work") return;
-        const now = Date.now();
-        const pausedAt = job.pausedAt ?? now;
-        const next = { ...job, closing: true, pausedAt, pausedMs: job.pausedMs ?? 0, syncedAt: now };
-        set({
-          captainJobs: get().captainJobs.map((item) => (item.id === job.id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, closing: true, pausedAt, pausedMs: job.pausedMs ?? 0, syncedAt: now } : req)),
-        });
-        shareLive(next);
+        const captain = get().captain;
+        if (!job || !captain || job.status !== "accepted" || job.stage !== "work" || !job.requestId) return;
+        if (job.life === "CAPTAIN_COMPLETED") return;
+        void finishWork({ data: { id: job.requestId, phone: captain.phone, deviceKey: deviceKey() } })
+          .then((row) => {
+            const syncedAt = Date.now();
+            set({
+              liveError: "",
+              captainJobs: get().captainJobs.map((item) => (item.id === job.id ? { ...item, closing: true, life: row.life, cue: row.cue, syncedAt } : item)),
+              requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, closing: true, life: row.life, cue: row.cue, syncedAt } : req)),
+            });
+          })
+          .catch((error: unknown) => {
+            set({ liveError: error instanceof Error ? error.message : "تعذر إنهاء العمل. تأكد من الإنترنت وأعد المحاولة." });
+          });
       },
       agreeEnd: (id) => {
         const req = get().requests.find((item) => item.id === id);
-        const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
-        const requestId = req?.id ?? job?.requestId;
-        if (!requestId) return;
-        const now = Date.now();
-        const base = job ?? (req ? requestAsJob(req) : null);
-        if (!base) return;
-        const next = { ...base, closing: true, customerEnd: true, syncedAt: now };
-        set({
-          requests: get().requests.map((item) => (item.id === requestId ? { ...item, closing: true, customerEnd: true, syncedAt: now } : item)),
-          captainJobs: job ? get().captainJobs.map((item) => (item.id === job.id ? next : item)) : get().captainJobs,
-        });
-        shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || next.phone);
+        if (!req) return;
+        void confirmWork({ data: { id: req.id, phone: req.phone, deviceKey: deviceKey(), yes: true } })
+          .then((row) => {
+            const local = get().captainJobs.find((item) => item.requestId === req.id && item.status === "accepted");
+            if (row.status === "done" && local) get().completeJob(local.id);
+            const syncedAt = Date.now();
+            set({
+              liveError: "",
+              requests: get().requests.map((item) => (item.id === req.id ? { ...item, closing: true, customerEnd: true, life: row.life, cue: row.cue, status: "done", syncedAt } : item)),
+            });
+          })
+          .catch((error: unknown) => {
+            set({ liveError: error instanceof Error ? error.message : "تعذر تأكيد الإنجاز. تأكد من الإنترنت وأعد المحاولة." });
+          });
       },
       keepWorking: (id) => {
         const req = get().requests.find((item) => item.id === id);
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
         const requestId = req?.id ?? job?.requestId;
-        const base = job ?? (req ? requestAsJob(req) : null);
-        if (!base || !requestId) return;
-        const now = Date.now();
-        const pausedMs = (base.pausedMs ?? 0) + (base.pausedAt ? Math.max(0, now - base.pausedAt) : 0);
-        const next = { ...base, closing: false, customerEnd: false, pausedAt: null, pausedMs, syncedAt: now };
-        set({
-          requests: get().requests.map((item) => (item.id === requestId ? { ...item, closing: false, customerEnd: false, pausedAt: null, pausedMs, syncedAt: now } : item)),
-          captainJobs: job ? get().captainJobs.map((item) => (item.id === job.id ? next : item)) : get().captainJobs,
-        });
-        shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || next.phone);
+        if (!requestId) return;
+        const phone = req?.phone || get().captain?.phone || "";
+        void confirmWork({ data: { id: requestId, phone, deviceKey: deviceKey(), yes: false } })
+          .then((row) => {
+            const syncedAt = Date.now();
+            set({
+              liveError: "",
+              requests: get().requests.map((item) => (item.id === requestId ? { ...item, closing: false, customerEnd: false, life: row.life, cue: row.cue, disputeState: "open", disputeBy: "customer", disputeReason: "العمل ما اكتمل", syncedAt } : item)),
+              captainJobs: get().captainJobs.map((item) => (item.requestId === requestId ? { ...item, closing: false, customerEnd: false, life: row.life, cue: row.cue, disputeState: "open", disputeBy: "customer", disputeReason: "العمل ما اكتمل", syncedAt } : item)),
+            });
+          })
+          .catch((error: unknown) => {
+            set({ liveError: error instanceof Error ? error.message : "تعذر إرسال الرفض. تأكد من الإنترنت وأعد المحاولة." });
+          });
       },
       openDispute: (id, reason, by) => {
         const clean = reason.trim().slice(0, 80);
@@ -1134,7 +1182,7 @@ export const useApp = create<Store>()(
         const syncedAt = Date.now();
         const req = get().requests.find((item) => item.id === requestId);
         const job = get().captainJobs.find((item) => item.requestId === requestId);
-        if (req?.customerRating || job?.rating) return;
+        if (req?.customerRating || job?.rating || (req?.status !== "done" && job?.status !== "done")) return;
         const base = job ?? (req ? requestAsJob(req) : null);
         if (!base) return;
         const next = { ...base, rating: score, prize, status: "done" as const, syncedAt };
@@ -1152,7 +1200,7 @@ export const useApp = create<Store>()(
         const prize = ratingPrize(score);
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
         const captain = get().captain;
-        if (!job || job.guestRating || !captain) return;
+        if (!job || job.guestRating || !captain || job.status !== "done") return;
         const syncedAt = Date.now();
         const next = { ...job, guestRating: score, prize, syncedAt };
         set({
@@ -1209,6 +1257,56 @@ export const useApp = create<Store>()(
           payments: requestId ? get().payments.filter((pay) => pay.requestId !== requestId) : get().payments,
         });
         shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || "");
+      },
+      cancelRequest: async (id) => {
+        const req = get().requests.find((item) => item.id === id);
+        if (!req || req.status === "done" || req.status === "cancelled" || req.status === "declined") return;
+        const syncedAt = Date.now();
+        await pushLiveJob({
+          data: {
+            id: req.id,
+            tradeId: req.tradeId,
+            cityId: req.cityId,
+            phone: req.phone,
+            ownerPhone: req.phone,
+            customerName: req.customerName,
+            area: req.area,
+            when: req.when,
+            note: req.note,
+            makerId: req.makerPhone ?? null,
+            makerName: req.makerName ?? null,
+            urgent: Boolean(req.urgent),
+            lat: req.lat,
+            lng: req.lng,
+            status: "cancelled",
+            stage: req.stage ?? "confirm",
+            quote: req.quote ?? null,
+            failReason: "الزبون: تم إلغاء الطلب",
+            rating: null,
+            touch: "customer",
+            createdAt: req.createdAt,
+            updatedAt: syncedAt,
+            deviceKey: deviceKey(),
+          },
+        });
+        const cleared = {
+          status: "cancelled" as const,
+          failReason: "الزبون: تم إلغاء الطلب",
+          rating: null,
+          phone: "",
+          area: "",
+          lat: null,
+          lng: null,
+          captainLat: null,
+          captainLng: null,
+          syncedAt,
+        };
+        set({
+          requests: get().requests.map((item) => (item.id === req.id ? { ...item, ...cleared } : item)),
+          captainJobs: get().captainJobs.map((item) =>
+            item.requestId === req.id || item.id === req.id ? { ...item, ...cleared, customerName: "", note: "" } : item,
+          ),
+        });
       },
       pingTrip: () => {
         const here = get().here;
@@ -1370,6 +1468,7 @@ export const useApp = create<Store>()(
                       disputeReason: row.disputeReason || item.disputeReason,
                       disputeState: row.disputeState || item.disputeState,
                       cue: row.cue || item.cue,
+                      life: row.life || item.life,
                       meet: meetOf(row.meet) ?? item.meet,
                       serverAt: row.updatedAt,
                     }
@@ -1421,6 +1520,7 @@ export const useApp = create<Store>()(
               disputeReason: row.disputeReason || existing.disputeReason,
               disputeState: row.disputeState || existing.disputeState,
               cue: row.cue || existing.cue,
+              life: row.life || existing.life,
               rating: row.rating,
               syncedAt: row.updatedAt,
               customerName: closed ? "" : existing.customerName,
@@ -1513,19 +1613,11 @@ export const useApp = create<Store>()(
               pausedMs: row.pausedMs ?? 0,
               syncedAt: row.updatedAt,
               serverAt: row.updatedAt,
+              life: row.life,
             };
             jobs = [created, ...jobs];
             jobByRequest.set(row.id, created);
             changed = true;
-          }
-        }
-        if (get().role === "captain") {
-          const pending = jobs.find((item) => item.closing && item.customerEnd && item.status === "accepted" && item.stage === "work");
-          if (pending) {
-            queueMicrotask(() => {
-              const now = get().captainJobs.find((item) => item.id === pending.id);
-              if (now && now.status === "accepted" && now.stage === "work" && now.closing && now.customerEnd) get().completeJob(now.id);
-            });
           }
         }
         const liveError = walletBlock ? LOW_WALLET_MESSAGE : get().liveError === LOW_WALLET_MESSAGE ? "" : get().liveError;
@@ -1568,6 +1660,7 @@ export const useApp = create<Store>()(
       register: (customerName, phone, address = "") => {
         const clean = phone.replace(/\s/g, "");
         if (!clean) {
+          forgetKept("customer");
           forgetEdition("customer");
           set({
             customerName: "",
@@ -1637,8 +1730,21 @@ export const useApp = create<Store>()(
         if ((captain.wallet ?? 0) < cost) return "low";
         return "low";
       },
-      setAway: (away) => set({ away }),
+      setAway: (away) => {
+        if (away) {
+          const phone = (get().captain?.phone ?? "").replace(/\s/g, "");
+          if (/^07\d{9}$/.test(phone)) {
+            void (async () => {
+              const { captainDeviceKey } = await import("@/lib/device-key");
+              const key = await captainDeviceKey(phone);
+              await setRadar({ data: { radarEnabled: false, smartAlertsEnabled: false, deviceKey: key } }).catch(() => undefined);
+            })();
+          }
+        }
+        set({ away });
+      },
       clearDevice: () => {
+        forgetKept("all");
         void import("@/lib/device-key").then(({ forgetEdition }) => {
           forgetEdition("customer");
           forgetEdition("captain");
@@ -1663,7 +1769,8 @@ export const useApp = create<Store>()(
           gateOpen: false,
         });
       },
-      eraseLocal: () =>
+      eraseLocal: () => {
+        forgetKept("all");
         set({
           customerName: "",
           phone: "",
@@ -1675,7 +1782,8 @@ export const useApp = create<Store>()(
           saved: [],
           role: "customer",
           gateOpen: false,
-        }),
+        });
+      },
       locate: async (force) => {
         const current = get().here;
         if (current && !force) return current;
@@ -1783,6 +1891,7 @@ export const useApp = create<Store>()(
         setItem: (name, value) => {
           try {
             localStorage.setItem(name, value);
+            rememberPersist(value);
           } catch {
             /* الذاكرة ممتلئة لا توقف التطبيق */
           }
@@ -1802,6 +1911,9 @@ export const useApp = create<Store>()(
           ? savedState.captainJobs.map((row) => withoutOldTrip(row)).filter((job) => job.source !== "seed" && !job.id.startsWith("seed-"))
           : undefined;
         const searchKm = RADAR_KM;
+        const keptCaptain = readKeptCaptain();
+        const keptCustomer = readKeptCustomer();
+        const saved = (persisted ?? {}) as { phone?: string; customerName?: string; captain?: unknown; registeredAt?: number | null; cityId?: string; homeLabel?: string; homePin?: { lat: number; lng: number } | null };
         return {
           ...current,
           ...(persisted as object),
@@ -1810,6 +1922,17 @@ export const useApp = create<Store>()(
           nationwide: false,
           ...(requests ? { requests } : {}),
           ...(captainJobs ? { captainJobs } : {}),
+          ...(!saved.captain && keptCaptain ? { captain: keptCaptain } : {}),
+          ...(!saved.phone && keptCustomer
+            ? {
+                phone: keptCustomer.phone,
+                customerName: saved.customerName || keptCustomer.name,
+                registeredAt: saved.registeredAt ?? keptCustomer.registeredAt,
+                cityId: saved.cityId || keptCustomer.cityId,
+                homeLabel: saved.homeLabel || keptCustomer.homeLabel,
+                homePin: saved.homePin ?? keptCustomer.homePin,
+              }
+            : {}),
         };
       },
       partialize: (s) => ({

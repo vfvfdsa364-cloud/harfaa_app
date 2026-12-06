@@ -1,13 +1,15 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { DealChat } from "@/components/deal-chat";
 import { RateCaptain } from "@/components/rate-captain";
+import { Dispute } from "@/components/dispute";
 import { GateExit } from "@/components/exit-mark";
 import { useNavigate } from "@tanstack/react-router";
 import { Map, MapPinned } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { briefsFor, briefText } from "@/data/briefs";
-import { cityById, cityPoint, CITIES, makerById, tradeById } from "@/data/catalog";
+import { cityPoint, makerById, tradeById } from "@/data/catalog";
 import { TradePicture } from "@/components/trade-picture";
+import { FormAlert } from "@/components/form-alert";
 import { CaptainMap } from "@/components/captain-map";
 import { cn } from "@/lib/cn";
 import { wazeNav } from "@/lib/geo";
@@ -43,11 +45,10 @@ type Props = {
 export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, makerName = null, urgent = false, meet = null, fromSub = false, receiverName = "", receiverPhone = "" }: Props) {
   const trade = tradeById(tradeId);
   const cityId = useApp((s) => s.cityId);
-  const setCity = useApp((s) => s.setCity);
   const addRequest = useApp((s) => s.addRequest);
+  const accountPhone = useApp((s) => s.phone);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [area, setArea] = useState("");
   const [note, setNote] = useState("");
   const [hostName, setHostName] = useState("");
   const [hostPhone, setHostPhone] = useState("");
@@ -69,6 +70,12 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const sentGuard = useRef("");
   const booking = customerVisits(tradeId);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!open) return;
+    const clean = accountPhone.replace(/\s/g, "");
+    if (/^07\d{9}$/.test(clean)) setPhone(clean);
+  }, [open, accountPhone]);
 
   useEffect(() => {
     if (open && meet) setWay(meet);
@@ -109,11 +116,9 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     const state = useApp.getState();
     const cleanPhone = state.phone.replace(/\s/g, "");
     const ready = fromSub && state.customerName.trim().length >= 2 && /^07\d{9}$/.test(cleanPhone);
-    const area = (makerId ? makerById(makerId)?.area : "") || cityById(state.cityId)?.areas[0] || "الموقع";
     const noteText = `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
     setName(state.customerName);
     setPhone(state.phone);
-    setArea(area);
     setNote(fromSub ? noteText : "");
     setPicks({});
     setWhen("today");
@@ -130,7 +135,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
         makerName,
         tradeId,
         cityId: state.cityId,
-        area,
+        area: "",
         when: "today",
         note: noteText,
         phone: cleanPhone,
@@ -169,17 +174,12 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       document.getElementById(`ask-${missing.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return null;
     }
-    const cleanArea = area.trim();
     if (customerName.length < 2) {
       setError("اكتب اسمك حتى يعرّفك الحرفي.");
       return null;
     }
     if (!/^07\d{9}$/.test(cleanPhone)) {
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
-      return null;
-    }
-    if (cleanArea.length < 2) {
-      setError("اكتب المنطقة حتى يعرف الحرفي أين يأتي.");
       return null;
     }
     const host = (fromSub ? receiverName : hostName).trim().slice(0, 80);
@@ -190,7 +190,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     }
     if (fromSub) {
       const cleanNote = (note.trim() || `طلب فرعي · ${trade?.name ?? "حرفة"} على الدبوس`).slice(0, 500);
-      return { customerName, cleanPhone, cleanNote, cleanArea, ask: trade?.base ?? 5000, host, hostTel };
+      return { customerName, cleanPhone, cleanNote, ask: trade?.base ?? 5000, host, hostTel };
     }
     if (booking && !way) {
       setError("اختر مجيء الكابتن أو مجيء الزبون إلى المحل.");
@@ -205,7 +205,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       setError("اكتب السعر الذي تستطيع دفعه، وأقله ألف دينار.");
       return null;
     }
-    return { customerName, cleanPhone, cleanNote, cleanArea, ask, host, hostTel };
+    return { customerName, cleanPhone, cleanNote, ask, host, hostTel };
   }
 
   function save(input: NonNullable<ReturnType<typeof fields>>) {
@@ -219,7 +219,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       makerName,
       tradeId,
       cityId,
-      area: input.cleanArea,
+      area: "",
       when,
       note: input.cleanNote,
       phone: input.cleanPhone,
@@ -242,7 +242,17 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     e.preventDefault();
     const input = fields();
     if (!input) return;
-    if (pinMode === "here" && !useApp.getState().here) void useApp.getState().locate(true);
+    if (!fromSub) {
+      const state = useApp.getState();
+      const picked = pinMode === "home" ? state.homePin ?? state.here : state.here ?? state.homePin;
+      if (!picked) {
+        const point = await state.locate(true);
+        if (!point) {
+          setError("اسمح بموقع الهاتف حتى يصل الطلب إلى الكابتن.");
+          return;
+        }
+      }
+    }
     if (!save(input)) return;
     void primeAudio();
     playSuccess();
@@ -259,8 +269,6 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     });
   }
 
-  const cityName = cityById(cityId)?.name ?? "";
-  const areas = cityById(cityId)?.areas ?? [];
   const maker = makerId ? makerById(makerId) : undefined;
 
   return (
@@ -299,8 +307,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             <div>
               <Dialog.Title className="text-lg font-bold">{makerName ? `طلب من ${makerName}` : "طلب مفتوح"}</Dialog.Title>
               <Dialog.Description className="text-sm text-stone">
-                {trade.name}
-                {cityName ? ` · ${cityName}` : ""} · الاتفاق والسعر مباشرة مع الكابتن
+                {trade.name} · الوجهة موقع هاتفك، والربط برقمك حتى التقييم
               </Dialog.Description>
             </div>
             <div className="flex items-center gap-2">
@@ -325,7 +332,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             <form onSubmit={submit} className="grid gap-3">
               <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
               <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
-              {error && <p role="alert" className="text-sm">{error}</p>}
+              <FormAlert text={error} />
               <button type="submit" className="h-14 rounded-2xl bg-copper text-base font-bold text-on-copper">أرسل الطلب</button>
             </form>
           ) : (
@@ -334,38 +341,6 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
               {maker && <CaptainMap maker={maker} />}
               <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
               <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
-              <label className="grid gap-1.5 text-sm font-medium">
-                المحافظة
-                <select
-                  value={cityId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setCity(next);
-                    setArea(cityById(next)?.areas[0] ?? "");
-                  }}
-                  className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink"
-                >
-                  {CITIES.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {areas.length > 0 ? (
-                <label className="grid gap-1.5 text-sm font-medium">
-                  {t("req.area")}
-                  <select value={area} onChange={(e) => setArea(e.target.value)} className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink">
-                    {areas.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <Field label={t("req.area")} value={area} onChange={setArea} placeholder="المنطقة" />
-              )}
               <section className="rounded-3xl bg-sand p-3 ring-1 ring-line">
                 <p className="px-1 text-sm font-bold text-ink">وجهة الكابتن</p>
                 <p className="mt-0.5 px-1 text-xs text-stone">إلى أين يصل الحرفي؟</p>
@@ -472,7 +447,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                 <input
                   inputMode="numeric"
                   value={price}
-                  onChange={(event) => setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 8))}
+                  onChange={(event) => setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
                   placeholder="مثال: 25000"
                   className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none"
                 />
@@ -487,13 +462,13 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                 />
               </label>
               <div className="sticky bottom-0 -mx-5 bg-paper px-5 pb-1 pt-3">
-                {error && <p role="alert" className="mb-2 text-sm">{error}</p>}
+                <FormAlert text={error} />
                 <button type="submit" className="h-14 w-full rounded-2xl bg-copper text-base font-bold text-on-copper">
                   أرسل الطلب
                 </button>
               </div>
               <p className="text-center text-xs text-stone">
-                {pinMode === "home" && homePin ? "موقعك تحدّث. الكابتن يتوجه إلى بيتك." : "اختر البيت ليصل الكابتن إليك، أو غيّر الدبوس على الخريطة."}
+                {pinMode === "home" && homePin ? "موقع هاتفك هو الوجهة. الكابتن يتوجه إليه بالرقم." : "اسمح بموقع الهاتف، أو حدّد دبوساً على الخريطة."}
               </p>
               <p className="text-center text-xs text-stone">رقمك يبقى على جهازك. الدفع للكابتن من صفحته ويطلع وصل.</p>
             </form>
@@ -507,6 +482,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefined; foundName: string; tradeId: string; fromSub: boolean }) {
   const lockDeal = useApp((s) => s.lockDeal);
   const breakDeal = useApp((s) => s.breakDeal);
+  const navigate = useNavigate();
   const [pick, setPick] = useState<number | null>(null);
   const quote = live?.quote ?? null;
   const stage = live?.stage;
@@ -533,12 +509,16 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
             تقييمك {trade?.group === "سائقو حافلات وسيارات" ? "للسائق" : "للكابتن"}: {"★".repeat(live.customerRating)} والمكافأة نزلت للطرفين.
           </p>
         ) : null}
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <Dialog.Close className="inline-flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">تم</Dialog.Close>
-          {live && (
-            <button type="button" onClick={() => breakDeal(live.id)} className="h-12 rounded-xl bg-[#9f1d1d] font-bold text-white">
-              لم يتم
+        <div className="mt-5 grid gap-2">
+          {live?.customerRating ? (
+            <button type="button" onClick={() => void navigate({ to: "/" })} className="inline-flex h-12 items-center justify-center rounded-xl bg-[#10233d] font-bold text-white">
+              العودة للرئيسية
             </button>
+          ) : (
+            <Dialog.Close className="inline-flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">تم</Dialog.Close>
+          )}
+          {live && (
+            <Dispute id={live.id} role="customer" status={live.status || "done"} by={live.disputeBy} reason={live.disputeReason} state={live.disputeState} startLabel="عندي مشكلة" />
           )}
         </div>
       </div>
@@ -567,7 +547,6 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
           stage={live.stage}
           tradeId={live.tradeId}
           syncedAt={live.serverAt || live.syncedAt}
-          area={live.area}
           onCancel={() => breakDeal(live.id)}
         />
       ) : (
@@ -647,7 +626,6 @@ function Ride({
   stage,
   tradeId,
   syncedAt,
-  area,
   onCancel,
 }: {
   name: string;
@@ -666,7 +644,6 @@ function Ride({
   stage?: string;
   tradeId?: string;
   syncedAt?: number;
-  area?: string;
   onCancel: () => void;
 }) {
   return (
@@ -693,7 +670,6 @@ function Ride({
       <a href={wazeNav(place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
         الوجهة على ويز
       </a>
-      {area ? <p className="text-sm font-bold">الوجهة: {area}</p> : null}
       <CaptainCard name={name} car={car} />
       {phone && telHref(phone) && (
         <a href={telHref(phone)} className="flex h-12 items-center justify-center rounded-xl bg-white font-bold text-[#146c36] ring-1 ring-[#146c36]">

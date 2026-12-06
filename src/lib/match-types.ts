@@ -10,6 +10,7 @@ export type MatchCaptainCard = {
   lat: number | null;
   lng: number | null;
   phone?: string;
+  photo?: string;
 };
 
 export type MatchOfferCard = {
@@ -29,6 +30,7 @@ export type MatchOfferCard = {
   mode: "instant" | "open";
   quote: number | null;
   stage?: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
+  agreedAt?: number;
 };
 
 export type CustomerMatchView = {

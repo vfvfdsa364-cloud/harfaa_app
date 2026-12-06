@@ -54,7 +54,15 @@ export function pointsNear(origin: Point | null, points: Array<Point | null | un
 export function matchScore(km: number, rating: number, pending: number) {
   const stars = Math.max(0, Math.min(5, Number(rating) || 0));
   const load = Math.max(0, Math.round(Number(pending) || 0));
-  return km + load * 0.35 - stars * 0.08;
+  return proximityRank(km) + load * 0.35 - stars * 0.08;
+}
+
+/** ترتيب القرب بين الهاتفين. خطأ GPS يُخصم، والموقع الأقدم يتأخر. بلا نقطة تبقى المسافة مجهولة. */
+export function proximityRank(km: number, accuracyM = 0, ageMs = 0) {
+  if (!(km >= 0) || !Number.isFinite(km)) return 1_000_000;
+  const blurKm = Math.min(0.4, Math.max(0, Number(accuracyM) || 0) / 1000);
+  const ageMin = Math.min(10, Math.max(0, Number(ageMs) || 0) / 60_000);
+  return km + blurKm + ageMin * 0.03;
 }
 
 export function nextRejection(count: number, now: number) {

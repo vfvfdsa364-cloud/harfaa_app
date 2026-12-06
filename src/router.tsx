@@ -5,7 +5,7 @@ import { routeTree } from "./routeTree.gen";
 
 function MissingPage() {
   return (
-    <main dir="rtl" className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-3 bg-[#f4efe4] px-6 text-center text-[#1c1712]">
+    <main dir="rtl" className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-3 bg-[#fbfaf6] px-6 text-center text-[#123524]">
       <h1 className="text-2xl font-bold">الصفحة غير موجودة</h1>
       <p className="text-sm">هذا الرابط لا يطابق صفحة في حرفة.</p>
       <Link to="/" className="font-bold text-[#a33b12]">العودة إلى الرئيسية</Link>
