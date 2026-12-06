@@ -114,13 +114,21 @@ test("a closed order frees the captain and stays out of the active list", async 
 test("order lifecycle chain stays intact from arrival confirmation to rating", () => {
   const store = readFileSync(new URL("./store.ts", import.meta.url), "utf8");
   const api = readFileSync(new URL("./order-life-api.ts", import.meta.url), "utf8");
+  const live = readFileSync(new URL("./live-jobs.ts", import.meta.url), "utf8");
   const jobUi = readFileSync(new URL("../captain/job.tsx", import.meta.url), "utf8");
+  const matchUi = readFileSync(new URL("../components/match-desk.tsx", import.meta.url), "utf8");
+  const dialogUi = readFileSync(new URL("../components/request-dialog.tsx", import.meta.url), "utf8");
   assert.match(store, /Boolean\(next\.entry\) !== Boolean\(existing\.entry\)/);
   assert.match(store, /\(next\.workAt \?\? 0\) !== \(existing\.workAt \?\? 0\)/);
   assert.match(store, /\(next\.life \|\| ""\) !== \(existing\.life \|\| ""\)/);
   assert.match(store, /\(next\.guestRating \?\? null\) !== \(existing\.guestRating \?\? null\)/);
   assert.match(store, /fallbackPhone = role !== "captain" \? state\.phone\.replace/);
   assert.match(api, /chargeJob/);
+  assert.match(live, /syncCaptainRank/);
+  assert.match(live, /prev\.entry !== row\.entry/);
   assert.match(jobUi, /بدء العمل/);
   assert.match(jobUi, /وصل الزبون وابدأ العمل/);
+  assert.match(matchUi, /serverAt: 0/);
+  assert.match(dialogUi, /allowEntry/);
+  assert.match(dialogUi, /agreeEnd/);
 });
