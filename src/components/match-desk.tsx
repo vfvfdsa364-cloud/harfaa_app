@@ -259,7 +259,7 @@ export function CaptainMatch() {
       createdAt: Date.now(),
       source: "customer",
       syncedAt: Date.now(),
-      serverAt: Date.now(),
+      serverAt: 0,
     };
     useApp.setState({ captainJobs: [saved, ...state.captainJobs] });
   }, [view?.offer?.orderId, view?.offer?.revealed, view?.offer?.stage]);

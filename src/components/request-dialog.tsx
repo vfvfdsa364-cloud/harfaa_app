@@ -14,7 +14,7 @@ import { CaptainMap } from "@/components/captain-map";
 import { cn } from "@/lib/cn";
 import { wazeNav } from "@/lib/geo";
 import { telHref } from "@/lib/phone";
-import { customerVisits, meetLabel, type MeetWay } from "@/lib/visit";
+import { customerVisits, meetLabel, shopVisit, type MeetWay } from "@/lib/visit";
 import { AppMark } from "@/lib/brand";
 import { WorkMeter } from "@/components/work-meter";
 import { dealChoices, iqd, billUnit, timedBill } from "@/lib/format";
@@ -546,6 +546,11 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
           status={live.status}
           stage={live.stage}
           tradeId={live.tradeId}
+          meet={live.meet}
+          entry={live.entry}
+          closing={live.closing}
+          customerEnd={live.customerEnd}
+          life={live.life}
           syncedAt={live.serverAt || live.syncedAt}
           onCancel={() => breakDeal(live.id)}
         />
@@ -625,6 +630,11 @@ function Ride({
   status,
   stage,
   tradeId,
+  meet,
+  entry,
+  closing,
+  customerEnd,
+  life,
   syncedAt,
   onCancel,
 }: {
@@ -643,12 +653,40 @@ function Ride({
   status?: string;
   stage?: string;
   tradeId?: string;
+  meet?: MeetWay;
+  entry?: boolean;
+  closing?: boolean;
+  customerEnd?: boolean;
+  life?: string;
   syncedAt?: number;
   onCancel: () => void;
 }) {
+  const showArriveConfirm = !passengerTrade(tradeId) && !shopVisit(tradeId ?? "", meet) && stage === "arrived" && !startedAt && !entry;
   return (
     <div className="grid gap-3">
       <LiveTrack tradeId={tradeId} status={status} stage={stage} captain={captain} place={place} updatedAt={syncedAt} />
+      {showArriveConfirm && (
+        <div className="grid gap-2">
+          <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن إلى موقعك</p>
+          <button type="button" onClick={() => useApp.getState().allowEntry(jobId)} className="h-12 rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
+            أؤكد وصول الكابتن
+          </button>
+        </div>
+      )}
+      {closing && status !== "done" && !customerEnd && (
+        <div className="grid gap-2">
+          <p className="text-center text-sm font-bold">هل تم إنجاز الخدمة؟</p>
+          <button type="button" onClick={() => useApp.getState().agreeEnd(jobId)} className="h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white">
+            نعم، تم إنجاز العمل
+          </button>
+          <button type="button" onClick={() => useApp.getState().keepWorking(jobId)} className="h-12 rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line">
+            لا، العمل لم يكتمل
+          </button>
+        </div>
+      )}
+      {life === "REVIEW" && status !== "done" && (
+        <p className="rounded-2xl bg-[#fff4e5] px-3 py-3 text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>
+      )}
       {(passengerTrade(tradeId) || (timedBill(unit, true) && startedAt)) && (startedAt ? (
         <WorkMeter banner={passengerTrade(tradeId) ? (tradeId && deliveryTrade(tradeId) ? "جارٍ التوصيل" : "جار توصيل الزبون") : "وقت العمل"} startedAt={startedAt} quote={quote} unit={unit} pausedMs={pausedMs} pausedAt={pausedAt ?? 0} cityId={cityId} />
       ) : (

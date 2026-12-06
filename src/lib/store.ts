@@ -111,6 +111,10 @@ export type CaptainJob = {
   disputeState?: "" | "open" | "agreed" | "admin";
   cue?: string;
   life?: string;
+  finishedAt?: number | null;
+  finishedBy?: string;
+  confirmedAt?: number | null;
+  confirmedBy?: string;
   stage: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   status: "new" | "accepted" | "done" | "declined" | "cancelled";
   createdAt: number;
@@ -167,6 +171,10 @@ export type JobRequest = {
   disputeState?: "" | "open" | "agreed" | "admin";
   cue?: string;
   life?: string;
+  finishedAt?: number | null;
+  finishedBy?: string;
+  confirmedAt?: number | null;
+  confirmedBy?: string;
   stage?: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   wayHeard?: boolean;
   urgent?: boolean;
@@ -391,6 +399,12 @@ function requestAsJob(req: JobRequest): CaptainJob {
     disputeReason: req.disputeReason,
     disputeState: req.disputeState,
     cue: req.cue,
+    life: req.life,
+    finishedAt: req.finishedAt ?? null,
+    finishedBy: req.finishedBy ?? "",
+    confirmedAt: req.confirmedAt ?? null,
+    confirmedBy: req.confirmedBy ?? "",
+    guestRating: req.guestRating ?? null,
     syncedAt: req.syncedAt,
   };
 }
@@ -433,8 +447,18 @@ function publicRig(vehicle: CaptainProfile["vehicle"]) {
 
 function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | null }, ownerPhone?: string) {
   if (typeof window === "undefined" || job.source !== "customer" || !job.requestId) return;
-  const captain = useApp.getState().captain;
-  const kept = ownerPhone && /^07\d{9}$/.test(ownerPhone) ? ownerPhone : /^07\d{9}$/.test(job.phone) ? job.phone : "";
+  const state = useApp.getState();
+  const captain = state.captain;
+  const role = state.role;
+  const fallbackPhone = role !== "captain" ? state.phone.replace(/\s/g, "") : "";
+  const kept =
+    ownerPhone && /^07\d{9}$/.test(ownerPhone)
+      ? ownerPhone
+      : /^07\d{9}$/.test(job.phone)
+        ? job.phone
+        : /^07\d{9}$/.test(fallbackPhone)
+          ? fallbackPhone
+          : "";
   const row: LiveJob = {
     id: job.requestId,
     tradeId: job.tradeId,
@@ -445,7 +469,7 @@ function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | 
     area: job.area,
     when: job.when,
     note: job.note,
-    makerId: useApp.getState().role === "captain" ? maker?.id ?? captain?.phone ?? null : maker?.id ?? null,
+    makerId: role === "captain" ? maker?.id ?? captain?.phone ?? null : maker?.id ?? null,
     makerName: maker?.name ?? captain?.name ?? null,
     urgent: Boolean(job.urgent),
     pinned: Boolean(job.pinned),
@@ -453,26 +477,26 @@ function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | 
     receiverPhone: job.receiverPhone || "",
     lat: tripExpired(job.createdAt) ? null : job.lat,
     lng: tripExpired(job.createdAt) ? null : job.lng,
-    deviceLat: useApp.getState().role === "customer" ? useApp.getState().here?.lat ?? job.lat ?? null : job.deviceLat ?? null,
-    deviceLng: useApp.getState().role === "customer" ? useApp.getState().here?.lng ?? job.lng ?? null : job.deviceLng ?? null,
+    deviceLat: role === "customer" ? state.here?.lat ?? job.lat ?? null : job.deviceLat ?? null,
+    deviceLng: role === "customer" ? state.here?.lng ?? job.lng ?? null : job.deviceLng ?? null,
     captainLat: tripExpired(job.createdAt)
       ? null
       : (() => {
-          const here = useApp.getState().here;
-          return useApp.getState().role === "captain" && here ? here.lat : job.captainLat ?? null;
+          const here = state.here;
+          return role === "captain" && here ? here.lat : job.captainLat ?? null;
         })(),
     captainLng: tripExpired(job.createdAt)
       ? null
       : (() => {
-          const here = useApp.getState().here;
-          return useApp.getState().role === "captain" && here ? here.lng : job.captainLng ?? null;
+          const here = state.here;
+          return role === "captain" && here ? here.lng : job.captainLng ?? null;
         })(),
     status: job.status,
     stage: job.stage,
     quote: job.quote,
     bids: job.bids ?? [],
     hardship: Boolean(job.hardship),
-    offer: useApp.getState().role === "captain" ? useApp.getState().captain?.offer ?? 0 : 0,
+    offer: role === "captain" ? captain?.offer ?? 0 : 0,
     failReason: job.failReason,
     rating: job.rating,
     guestRating: job.guestRating ?? null,
@@ -490,9 +514,14 @@ function shareLive(job: CaptainJob, maker?: { id: string | null; name: string | 
     disputeReason: job.disputeReason,
     disputeState: job.disputeState,
     cue: job.cue,
-    rig: useApp.getState().role === "captain" ? publicRig(captain?.vehicle) : "",
+    life: job.life,
+    finishedAt: job.finishedAt ?? null,
+    finishedBy: job.finishedBy ?? "",
+    confirmedAt: job.confirmedAt ?? null,
+    confirmedBy: job.confirmedBy ?? "",
+    rig: role === "captain" ? publicRig(captain?.vehicle) : "",
     meet: job.meet,
-    touch: useApp.getState().role === "captain" ? "captain" : "customer",
+    touch: role === "captain" ? "captain" : "customer",
     createdAt: job.createdAt,
     updatedAt: job.syncedAt ?? job.createdAt,
   };
@@ -513,7 +542,8 @@ function faultText(reason: unknown) {
 }
 
 async function sendLive(row: LiveJob) {
-  const push = () => pushLiveJob({ data: { ...row, deviceKey: deviceKey() } });
+  const kind = row.touch === "captain" ? "captain" : "customer";
+  const push = () => pushLiveJob({ data: { ...row, deviceKey: deviceKey(kind) } });
   try {
     await push();
     useApp.setState({ liveError: "" });
@@ -521,11 +551,11 @@ async function sendLive(row: LiveJob) {
     const message = faultText(reason);
     if (/سجل الدخول|غير معروف|أُلغي|الجلسة|مرفوض/.test(message)) {
       const state = useApp.getState();
-      const phone = (state.role === "captain" ? state.captain?.phone : state.phone) || state.phone || "";
+      const phone = (kind === "captain" ? state.captain?.phone : state.phone) || state.phone || "";
       const clean = phone.replace(/\s/g, "");
       if (/^07\d{9}$/.test(clean)) {
         try {
-          await resumeAccess({ data: { phone: clean, deviceKey: deviceKey() } });
+          await resumeAccess({ data: { phone: clean, deviceKey: deviceKey(kind) } });
           await push();
           useApp.setState({ liveError: "" });
           return;
@@ -534,7 +564,7 @@ async function sendLive(row: LiveJob) {
         }
       }
     }
-    const customer = useApp.getState().role !== "captain";
+    const customer = kind !== "captain";
     const shown = !message || message.length >= 160 ? "" : customer && /غير معروف/.test(message) ? "" : message;
     useApp.setState({ liveError: shown });
   }
@@ -556,7 +586,8 @@ function pulsePoint(
       lat: coords.lat ?? null,
       lng: coords.lng ?? null,
       captainLat: coords.captainLat ?? null,
-      deviceKey: deviceKey(),
+      captainLng: coords.captainLng ?? null,
+      deviceKey: deviceKey(touch),
     },
   }).catch(() => undefined);
 }
@@ -1011,7 +1042,7 @@ export const useApp = create<Store>()(
           else set({ liveError: "رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل." });
           return;
         }
-        void holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: deviceKey() } })
+        void holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: deviceKey("captain") } })
           .then((row) => {
             begin();
             const current = get().captain;
@@ -1079,7 +1110,7 @@ export const useApp = create<Store>()(
           liveError: "",
         });
         if (get().trialOpen === false && captain && job.requestId && commission > 0) {
-          void settleCash({ data: { id: job.requestId, phone: captain.phone, amount: earned, deviceKey: deviceKey() } })
+          void settleCash({ data: { id: job.requestId, phone: captain.phone, amount: earned, deviceKey: deviceKey("captain") } })
             .then((row) => {
               const current = get().captain;
               if (!current) return;
@@ -1094,13 +1125,21 @@ export const useApp = create<Store>()(
         const captain = get().captain;
         if (!job || !captain || job.status !== "accepted" || job.stage !== "work" || !job.requestId) return;
         if (job.life === "CAPTAIN_COMPLETED") return;
-        void finishWork({ data: { id: job.requestId, phone: captain.phone, deviceKey: deviceKey() } })
+        void finishWork({ data: { id: job.requestId, phone: captain.phone, deviceKey: deviceKey("captain") } })
           .then((row) => {
             const syncedAt = Date.now();
             set({
               liveError: "",
-              captainJobs: get().captainJobs.map((item) => (item.id === job.id ? { ...item, closing: true, life: row.life, cue: row.cue, syncedAt } : item)),
-              requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, closing: true, life: row.life, cue: row.cue, syncedAt } : req)),
+              captainJobs: get().captainJobs.map((item) =>
+                item.id === job.id
+                  ? { ...item, closing: true, life: row.life, cue: row.cue, finishedAt: row.finishedAt, finishedBy: row.finishedBy, syncedAt }
+                  : item,
+              ),
+              requests: get().requests.map((req) =>
+                req.id === job.requestId
+                  ? { ...req, closing: true, life: row.life, cue: row.cue, finishedAt: row.finishedAt, finishedBy: row.finishedBy, syncedAt }
+                  : req,
+              ),
             });
           })
           .catch((error: unknown) => {
@@ -1110,14 +1149,32 @@ export const useApp = create<Store>()(
       agreeEnd: (id) => {
         const req = get().requests.find((item) => item.id === id);
         if (!req) return;
-        void confirmWork({ data: { id: req.id, phone: req.phone, deviceKey: deviceKey(), yes: true } })
+        const customerPhone = (req.phone || get().phone).replace(/\s/g, "");
+        void confirmWork({ data: { id: req.id, phone: customerPhone, deviceKey: deviceKey("customer"), yes: true } })
           .then((row) => {
             const local = get().captainJobs.find((item) => item.requestId === req.id && item.status === "accepted");
             if (row.status === "done" && local) get().completeJob(local.id);
             const syncedAt = Date.now();
             set({
               liveError: "",
-              requests: get().requests.map((item) => (item.id === req.id ? { ...item, closing: true, customerEnd: true, life: row.life, cue: row.cue, status: "done", syncedAt } : item)),
+              requests: get().requests.map((item) =>
+                item.id === req.id
+                  ? {
+                      ...item,
+                      closing: true,
+                      customerEnd: true,
+                      life: row.life,
+                      cue: row.cue,
+                      earned: row.earned ?? item.earned ?? null,
+                      pausedAt: null,
+                      pausedMs: row.pausedMs ?? item.pausedMs ?? 0,
+                      confirmedAt: row.confirmedAt ?? null,
+                      confirmedBy: row.confirmedBy ?? "",
+                      status: "done",
+                      syncedAt,
+                    }
+                  : item,
+              ),
             });
           })
           .catch((error: unknown) => {
@@ -1129,8 +1186,8 @@ export const useApp = create<Store>()(
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
         const requestId = req?.id ?? job?.requestId;
         if (!requestId) return;
-        const phone = req?.phone || get().captain?.phone || "";
-        void confirmWork({ data: { id: requestId, phone, deviceKey: deviceKey(), yes: false } })
+        const phone = (req?.phone || get().phone || job?.phone || "").replace(/\s/g, "");
+        void confirmWork({ data: { id: requestId, phone, deviceKey: deviceKey("customer"), yes: false } })
           .then((row) => {
             const syncedAt = Date.now();
             set({
@@ -1159,7 +1216,7 @@ export const useApp = create<Store>()(
           requests: get().requests.map((item) => (item.id === requestId ? { ...item, disputeBy: by, disputeReason: clean, disputeState: "open" as const, syncedAt } : item)),
           captainJobs: job ? get().captainJobs.map((item) => (item.id === job.id ? next : item)) : get().captainJobs,
         });
-        shareLive(next, { id: req?.makerPhone ?? job?.phone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || "");
+        shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || get().phone);
       },
       answerDispute: (id, agree, by) => {
         const req = get().requests.find((item) => item.id === id);
@@ -1174,7 +1231,7 @@ export const useApp = create<Store>()(
           requests: get().requests.map((item) => (item.id === requestId ? { ...item, disputeState, syncedAt } : item)),
           captainJobs: job ? get().captainJobs.map((item) => (item.id === job.id ? next : item)) : get().captainJobs,
         });
-        shareLive(next, { id: req?.makerPhone ?? job?.phone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || "");
+        shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || get().phone);
       },
       rateCaptain: (requestId, stars) => {
         const score = Math.min(5, Math.max(1, Math.round(stars)));
@@ -1193,7 +1250,7 @@ export const useApp = create<Store>()(
           ),
           captainJobs: job ? get().captainJobs.map((item) => (item.requestId === requestId ? next : item)) : get().captainJobs,
         });
-        shareLive(next, { id: req?.makerPhone ?? job?.phone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || "");
+        shareLive(next, { id: req?.makerPhone ?? null, name: req?.makerName ?? null }, req?.phone || job?.phone || get().phone);
       },
       rateCustomer: (id, stars) => {
         const score = Math.min(5, Math.max(1, Math.round(stars)));
@@ -1286,7 +1343,7 @@ export const useApp = create<Store>()(
             touch: "customer",
             createdAt: req.createdAt,
             updatedAt: syncedAt,
-            deviceKey: deviceKey(),
+            deviceKey: deviceKey("customer"),
           },
         });
         const cleared = {
@@ -1422,6 +1479,9 @@ export const useApp = create<Store>()(
               ((row.closing != null) && Boolean(row.closing) !== Boolean(request.closing)) ||
               ((row.customerEnd != null) && Boolean(row.customerEnd) !== Boolean(request.customerEnd)) ||
               (row.disputeState || "") !== (request.disputeState || "") ||
+              (row.life || "") !== (request.life || "") ||
+              (row.cue || "") !== (request.cue || "") ||
+              (row.rating ?? null) !== (request.rating ?? null) ||
               meetOf(row.meet) !== request.meet ||
               makerPhone !== request.makerPhone ||
               makerName !== request.makerName
@@ -1432,7 +1492,7 @@ export const useApp = create<Store>()(
                       ...item,
                       status,
                       failReason: row.failReason,
-                      rating: row.rating,
+                      rating: row.rating ?? item.rating,
                       customerRating: status === "done" ? (item.customerRating ?? row.rating) : item.customerRating,
                       guestRating: row.guestRating ?? item.guestRating,
                       prizeTaken: row.guestRating && !item.prizeTaken ? true : item.prizeTaken,
@@ -1469,6 +1529,10 @@ export const useApp = create<Store>()(
                       disputeState: row.disputeState || item.disputeState,
                       cue: row.cue || item.cue,
                       life: row.life || item.life,
+                      finishedAt: row.finishedAt ?? item.finishedAt ?? null,
+                      finishedBy: row.finishedBy || item.finishedBy || "",
+                      confirmedAt: row.confirmedAt ?? item.confirmedAt ?? null,
+                      confirmedBy: row.confirmedBy || item.confirmedBy || "",
                       meet: meetOf(row.meet) ?? item.meet,
                       serverAt: row.updatedAt,
                     }
@@ -1521,7 +1585,13 @@ export const useApp = create<Store>()(
               disputeState: row.disputeState || existing.disputeState,
               cue: row.cue || existing.cue,
               life: row.life || existing.life,
-              rating: row.rating,
+              finishedAt: row.finishedAt ?? existing.finishedAt ?? null,
+              finishedBy: row.finishedBy || existing.finishedBy || "",
+              confirmedAt: row.confirmedAt ?? existing.confirmedAt ?? null,
+              confirmedBy: row.confirmedBy || existing.confirmedBy || "",
+              rating: row.rating ?? existing.rating,
+              guestRating: row.guestRating ?? existing.guestRating ?? null,
+              prize: row.prize ?? existing.prize ?? null,
               syncedAt: row.updatedAt,
               customerName: closed ? "" : existing.customerName,
               phone: closed ? "" : existing.phone,
@@ -1566,7 +1636,13 @@ export const useApp = create<Store>()(
               next.captainLat !== existing.captainLat ||
               next.captainLng !== existing.captainLng ||
               next.meet !== existing.meet ||
-              next.rating !== existing.rating ||
+              Boolean(next.entry) !== Boolean(existing.entry) ||
+              (next.workAt ?? 0) !== (existing.workAt ?? 0) ||
+              (next.pausedAt ?? 0) !== (existing.pausedAt ?? 0) ||
+              (next.cue || "") !== (existing.cue || "") ||
+              (next.life || "") !== (existing.life || "") ||
+              (next.rating ?? null) !== (existing.rating ?? null) ||
+              (next.guestRating ?? null) !== (existing.guestRating ?? null) ||
               next.pausedMs !== existing.pausedMs ||
               next.earned !== existing.earned ||
               (next.closing != null && Boolean(next.closing) !== Boolean(existing.closing)) ||
@@ -1597,6 +1673,8 @@ export const useApp = create<Store>()(
               deviceLat: row.deviceLat ?? null,
               deviceLng: row.deviceLng ?? null,
               rating: row.rating,
+              guestRating: row.guestRating ?? null,
+              prize: row.prize ?? null,
               failReason: row.failReason,
               quote: row.quote,
               bids: row.bids ?? [],
@@ -1611,9 +1689,21 @@ export const useApp = create<Store>()(
               workAt: row.workAt ?? undefined,
               pausedAt: row.pausedAt ?? null,
               pausedMs: row.pausedMs ?? 0,
+              earned: row.earned ?? null,
+              byTime: row.byTime,
+              closing: row.closing,
+              customerEnd: row.customerEnd,
+              disputeBy: row.disputeBy,
+              disputeReason: row.disputeReason,
+              disputeState: row.disputeState,
+              cue: row.cue,
               syncedAt: row.updatedAt,
               serverAt: row.updatedAt,
               life: row.life,
+              finishedAt: row.finishedAt ?? null,
+              finishedBy: row.finishedBy || "",
+              confirmedAt: row.confirmedAt ?? null,
+              confirmedBy: row.confirmedBy || "",
             };
             jobs = [created, ...jobs];
             jobByRequest.set(row.id, created);
@@ -1637,7 +1727,7 @@ export const useApp = create<Store>()(
               data: {
                 phone: captainNext.phone,
                 tradeId: captainNext.tradeId,
-                deviceKey: deviceKey(),
+                deviceKey: deviceKey("captain"),
               },
             }).catch(() => undefined);
           }

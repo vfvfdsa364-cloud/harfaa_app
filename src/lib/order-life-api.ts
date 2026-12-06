@@ -2,7 +2,18 @@ import { createServerFn } from "@tanstack/react-start";
 import type { Sql } from "@/lib/db";
 import { captainFinish, customerAnswer, type LifeJob } from "@/lib/order-life";
 
-type Row = LifeJob & { id: string; makerId?: string | null };
+type Row = LifeJob & {
+  id: string;
+  makerId?: string | null;
+  tradeId?: string;
+  cityId?: string;
+  quote?: number | null;
+  workAt?: number | null;
+  pausedAt?: number | null;
+  pausedMs?: number;
+  earned?: number | null;
+  byTime?: boolean;
+};
 
 async function columns(sql: Sql) {
   await sql`alter table live_jobs add column if not exists life text not null default ''`;
@@ -90,10 +101,42 @@ export const confirmWork = createServerFn({ method: "POST" })
     const saved = await withTransaction(async (tx) => {
       await columns(tx);
       const prev = await load(tx, data.id);
-      const next = customerAnswer({ ...prev, id: data.id }, actor.phone, data.yes, Date.now());
-      await save(tx, data.id, { ...prev, ...next, id: data.id });
-      if (next.status === "done") await closeCaptain(tx, { ...prev, ...next, id: data.id });
-      return { ...prev, ...next, id: data.id };
+      const now = Date.now();
+      const next = customerAnswer({ ...prev, id: data.id }, actor.phone, data.yes, now);
+      let row: Row = { ...prev, ...next, id: data.id };
+      if (next.status === "done") {
+        const { TRADES } = await import("@/data/catalog");
+        const { billUnit, meterDue } = await import("@/lib/format");
+        const rawUnit = TRADES.find((item) => item.id === prev.tradeId)?.unit ?? "";
+        const unit = billUnit(rawUnit, prev.byTime);
+        const pausedMs = (prev.pausedMs ?? 0) + (prev.pausedAt ? Math.max(0, now - prev.pausedAt) : 0);
+        const earned =
+          prev.earned != null
+            ? prev.earned
+            : prev.workAt
+              ? meterDue(prev.quote ?? 0, unit, prev.workAt, prev.finishedAt || now, pausedMs, 0, prev.cityId ?? "").money
+              : (prev.quote ?? 0);
+        row = { ...row, earned, pausedAt: null, pausedMs };
+        if (prev.status !== "done" && row.makerId) {
+          const { chargeJob } = await import("@/lib/wallet");
+          await chargeJob(
+            tx,
+            {
+              id: row.id,
+              phone: String(row.makerId ?? ""),
+              tradeId: row.tradeId ?? "",
+              quote: Number(row.earned ?? row.quote ?? 0),
+              stage: row.stage,
+              status: row.status,
+            },
+            prev.stage,
+            prev.status,
+          );
+        }
+      }
+      await save(tx, data.id, row);
+      if (next.status === "done") await closeCaptain(tx, row);
+      return row;
     });
     const phone = String(saved.makerId ?? "");
     if (phone) {

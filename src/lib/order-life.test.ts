@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { captainFinish, customerAnswer, inferLife, LIFE, rateOnce, stampLife, type LifeJob } from "./order-life.ts";
@@ -108,4 +109,18 @@ test("a closed order frees the captain and stays out of the active list", async 
   await db.query(`insert into live_jobs (id, status, stage, payload) values ($1, 'accepted', 'work', $2)`, [next.id, JSON.stringify(next)]);
   const active = await db.query<{ id: string }>(`select id from live_jobs where status = 'accepted'`);
   assert.deepEqual(active.rows.map((row) => row.id), ["rlife02"]);
+});
+
+test("order lifecycle chain stays intact from arrival confirmation to rating", () => {
+  const store = readFileSync(new URL("./store.ts", import.meta.url), "utf8");
+  const api = readFileSync(new URL("./order-life-api.ts", import.meta.url), "utf8");
+  const jobUi = readFileSync(new URL("../captain/job.tsx", import.meta.url), "utf8");
+  assert.match(store, /Boolean\(next\.entry\) !== Boolean\(existing\.entry\)/);
+  assert.match(store, /\(next\.workAt \?\? 0\) !== \(existing\.workAt \?\? 0\)/);
+  assert.match(store, /\(next\.life \|\| ""\) !== \(existing\.life \|\| ""\)/);
+  assert.match(store, /\(next\.guestRating \?\? null\) !== \(existing\.guestRating \?\? null\)/);
+  assert.match(store, /fallbackPhone = role !== "captain" \? state\.phone\.replace/);
+  assert.match(api, /chargeJob/);
+  assert.match(jobUi, /بدء العمل/);
+  assert.match(jobUi, /وصل الزبون وابدأ العمل/);
 });

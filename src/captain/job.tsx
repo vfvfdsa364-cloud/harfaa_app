@@ -50,10 +50,10 @@ export function CaptainJobDetail({ id }: { id: string }) {
   }, [job?.cue, cueHeard, setCueHeard]);
 
   useEffect(() => {
-    if (!job || job.status !== "accepted" || job.stage !== "work") return;
+    if (!job || job.status !== "accepted" || job.stage !== "work" || job.closing || job.life === "CAPTAIN_COMPLETED") return;
     const timer = window.setInterval(() => useApp.getState().repostJob(job.id), 3000);
     return () => window.clearInterval(timer);
-  }, [job?.id, job?.status, job?.stage]);
+  }, [job?.id, job?.status, job?.stage, job?.closing, job?.life]);
 
   if (!job) {
     return (
@@ -193,7 +193,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
           {(stage === "go" || stage === "arrived") && shop && (
             <p className="text-sm font-bold text-[#146c36]">الزبون يأتي إليك. لا تذهب إليه.</p>
           )}
-          {stage === "arrived" && !passenger && (
+          {stage === "arrived" && !passenger && !shop && (
             job.entry ? (
               <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#146c36] font-bold text-white">
                 بدء العمل
@@ -201,6 +201,11 @@ export function CaptainJobDetail({ id }: { id: string }) {
             ) : (
               <p className="text-center text-sm font-bold text-[#146c36]">أكّد الزبون وصولك ليظهر بدء العمل</p>
             )
+          )}
+          {!passenger && shop && (stage === "go" || stage === "arrived" || stage === "fee" || stage === "pay") && (
+            <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#146c36] font-bold text-white">
+              وصل الزبون وابدأ العمل
+            </button>
           )}
           {job.life === "REVIEW" && job.status === "accepted" && (
             <p className="rounded-xl bg-[#fff4e5] px-3 py-3 text-center text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>

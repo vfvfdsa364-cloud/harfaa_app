@@ -195,7 +195,7 @@ function RequestsPage() {
                       شاهد الطريق على ويز
                     </a>
                   )}
-                  {req.stage === "arrived" && !req.workAt && !req.entry && (
+                  {req.stage === "arrived" && !req.workAt && !req.entry && !shopVisit(req.tradeId, req.meet) && (
                     <ArriveNotice onYes={() => useApp.getState().allowEntry(req.id)} />
                   )}
                   {req.status === "arrived" && !req.workAt && <ArrivalNote name={req.makerName || "الكابتن"} meter={rideMeter} />}

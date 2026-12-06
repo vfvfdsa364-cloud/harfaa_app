@@ -38,4 +38,23 @@ describe("shouldTakeLive", () => {
       false,
     );
   });
+
+  it("takes entry confirmation, work closing, and post-done rating updates", () => {
+    assert.equal(
+      shouldTakeLive({ status: "accepted", stage: "arrived", serverAt: 0 }, { status: "accepted", stage: "arrived", updatedAt: 100 }),
+      true,
+    );
+    assert.equal(
+      shouldTakeLive({ status: "accepted", stage: "arrived", serverAt: 100 }, { status: "accepted", stage: "arrived", updatedAt: 200 }),
+      true,
+    );
+    assert.equal(
+      shouldTakeLive({ status: "accepted", stage: "work", serverAt: 200 }, { status: "accepted", stage: "work", updatedAt: 300 }),
+      true,
+    );
+    assert.equal(
+      shouldTakeLive({ status: "done", stage: "work", serverAt: 300 }, { status: "done", stage: "work", updatedAt: 400 }),
+      true,
+    );
+  });
 });

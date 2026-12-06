@@ -304,6 +304,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     await assertCanUse(sql, row.phone, row.ownerPhone ?? "");
     const { chargeJob } = await import("@/lib/wallet");
     const { withTransaction } = await import("@/lib/db");
+    const verifiedCaptain = actor.role === "captain" || actor.role === "owner" ? actor.phone : "";
     await withTransaction(async (tx) => {
       await chargeJob(tx, {
         id: row.id,
@@ -312,7 +313,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
         quote: Number(row.quote ?? 0),
         stage: row.stage,
         status: row.status,
-      }, prev?.stage ?? "", prev?.status ?? "");
+      }, prev?.stage ?? "", prev?.status ?? "", verifiedCaptain);
       await tx`
         insert into live_jobs (id, trade_id, city_id, phone, owner_phone, status, stage, quote, fail_reason, rating, payload, updated_at)
         values (
@@ -357,8 +358,11 @@ export const pushLiveJob = createServerFn({ method: "POST" })
         /* إغلاق البطاقة لا يوقف حفظ الطلب */
       }
     }
+    if (row.status === "done" && row.rating != null && row.rating > 0 && captain && prev?.rating !== row.rating) {
+      void syncCaptainRank(sql, captain, row.tradeId).catch(() => undefined);
+    }
     const fresh = row.status === "new" && (!prev || prev.status !== "new");
-    const changed = !prev || prev.status !== row.status || prev.stage !== row.stage || prev.quote !== row.quote;
+    const changed = !prev || prev.status !== row.status || prev.stage !== row.stage || prev.quote !== row.quote || prev.entry !== row.entry || Boolean(prev.closing) !== Boolean(row.closing);
     if (fresh || changed) {
       void import("@/lib/push-server").then(({ alertPhones }) => {
         const phones = row.touch === "captain" ? [row.phone, row.ownerPhone ?? ""] : [row.makerId ?? ""];
@@ -438,6 +442,33 @@ export const pulseLive = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+async function syncCaptainRank(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, phone: string, tradeId: string) {
+  const rows = await sql<{ rating: number; payload: string }>`select rating, payload from live_jobs where rating > 0 limit 300`.catch(() => []);
+  const scores: number[] = [];
+  for (const row of rows) {
+    const rating = Number(row.rating);
+    if (!Number.isFinite(rating) || rating <= 0) continue;
+    try {
+      const job = JSON.parse(row.payload) as { makerId?: string };
+      if (String(job.makerId ?? "").replace(/\s/g, "") === phone) scores.push(Math.min(5, rating));
+    } catch {
+      /* صف تالف لا يدخل التقييم */
+    }
+  }
+  if (scores.length === 0) return { ok: true as const, score: 0, reviews: 0 };
+  const reviews = scores.length;
+  const score = Math.round((scores.reduce((sum, item) => sum + item, 0) / reviews) * 10) / 10;
+  await sql`
+    insert into captain_rank (phone, trade_id, score, reviews)
+    values (${phone}, ${tradeId}, ${score}, ${reviews})
+    on conflict (phone) do update set
+      trade_id = excluded.trade_id,
+      score = excluded.score,
+      reviews = excluded.reviews
+  `;
+  return { ok: true as const, score, reviews };
+}
+
 export const saveCaptainScore = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as { phone?: string; tradeId?: string; deviceKey?: string };
@@ -453,30 +484,7 @@ export const saveCaptainScore = createServerFn({ method: "POST" })
     if (actor.role !== "captain" && actor.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ rating: number; payload: string }>`select rating, payload from live_jobs where rating > 0 limit 300`.catch(() => []);
-    const scores: number[] = [];
-    for (const row of rows) {
-      const rating = Number(row.rating);
-      if (!Number.isFinite(rating) || rating <= 0) continue;
-      try {
-        const job = JSON.parse(row.payload) as { makerId?: string };
-        if (String(job.makerId ?? "").replace(/\s/g, "") === data.phone) scores.push(Math.min(5, rating));
-      } catch {
-        /* صف تالف لا يدخل التقييم */
-      }
-    }
-    if (scores.length === 0) return { ok: true as const, score: 0, reviews: 0 };
-    const reviews = scores.length;
-    const score = Math.round((scores.reduce((sum, item) => sum + item, 0) / reviews) * 10) / 10;
-    await sql`
-      insert into captain_rank (phone, trade_id, score, reviews)
-      values (${data.phone}, ${data.tradeId}, ${score}, ${reviews})
-      on conflict (phone) do update set
-        trade_id = excluded.trade_id,
-        score = excluded.score,
-        reviews = excluded.reviews
-    `;
-    return { ok: true as const, score, reviews };
+    return syncCaptainRank(sql, data.phone, data.tradeId);
   });
 
 export const pullLiveJobs = createServerFn({ method: "POST" })
