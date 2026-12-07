@@ -506,7 +506,11 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
     return (
       <div className="text-center">
         <p className="rounded-3xl bg-[#146c36] p-4 font-semibold text-white">تم العمل بنجاح. معلومات الطلب انحذفت.</p>
-        {live?.earned != null && live.earned > 0 ? <p className="mt-3 text-lg font-bold">المستحق عليك: {iqd(live.earned)}</p> : null}
+        {live?.earned != null && live.earned > 0 ? (
+          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold">المستحق عليك: {iqd(live.earned)}</p>
+        ) : quote != null && quote > 0 ? (
+          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold">المستحق عليك: {iqd(quote)}</p>
+        ) : null}
         {live && !live.customerRating && (
           <RateCaptain requestId={live.id} name={live.makerName || foundName} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
         )}
@@ -601,7 +605,7 @@ function PricePick({
           الكابتن الذهبي · خصم {offer}٪
         </p>
       )}
-      <p className="text-sm text-stone">الحرفي يطلب {iqd(quote)}. اختر ثم أكّد.</p>
+      <p className="due-flash rounded-xl px-3 py-2 text-sm font-bold">الحرفي يطلب {iqd(quote)}. اختر ثم أكّد.</p>
       {dealChoices(quote, hardship).map((item) => (
         <button
           key={item.label}
@@ -708,7 +712,7 @@ function Ride({
               <p className="text-2xl font-bold">{iqd(0)}</p>
             </div>
           </div>
-          <p className="mt-2 text-sm text-white/80">{iqd(quote)} لكل {unit}. يبدأ مع ركوب الزبون.</p>
+          <p className="due-flash mt-2 rounded-xl px-3 py-1.5 text-sm font-bold">{iqd(quote)} لكل {unit}. يبدأ مع ركوب الزبون.</p>
         </div>
       ))}
       <a href={wazeNav(place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">

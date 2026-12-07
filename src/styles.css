@@ -289,6 +289,48 @@ html[data-theme="dark"] textarea.bg-white::placeholder {
   }
 }
 
+.found-flash {
+  animation: found-flash 1s steps(1, end) infinite !important;
+}
+
+@keyframes work-flash {
+  0%,
+  46% {
+    background-color: #146c36 !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 0 2px rgba(20, 108, 54, 0.25);
+  }
+  54%,
+  100% {
+    background-color: #f0c014 !important;
+    color: #1c1712 !important;
+    box-shadow: 0 0 14px rgba(240, 192, 20, 0.68);
+  }
+}
+
+.work-flash {
+  animation: work-flash 1.05s steps(1, end) infinite !important;
+}
+
+@keyframes due-flash {
+  0%,
+  46% {
+    background-color: #f0c014 !important;
+    color: #1c1712 !important;
+    box-shadow: 0 0 0 2px #146c36, 0 0 14px rgba(240, 192, 20, 0.65);
+  }
+  54%,
+  100% {
+    background-color: #ffffff !important;
+    color: #146c36 !important;
+    box-shadow: 0 0 0 2px #146c36;
+  }
+}
+
+.due-flash {
+  animation: due-flash 1.15s steps(1, end) infinite !important;
+}
+
 .radar-sweep {
   transform-origin: center;
   animation: radar-sweep 1.8s linear infinite;
@@ -518,6 +560,24 @@ input::-webkit-search-results-decoration {
   .need-pulse {
     animation-name: need-pulse !important;
     animation-duration: 1s !important;
+    animation-timing-function: steps(1, end) !important;
+    animation-iteration-count: infinite !important;
+  }
+  .found-flash {
+    animation-name: found-flash !important;
+    animation-duration: 1s !important;
+    animation-timing-function: steps(1, end) !important;
+    animation-iteration-count: infinite !important;
+  }
+  .work-flash {
+    animation-name: work-flash !important;
+    animation-duration: 1.05s !important;
+    animation-timing-function: steps(1, end) !important;
+    animation-iteration-count: infinite !important;
+  }
+  .due-flash {
+    animation-name: due-flash !important;
+    animation-duration: 1.15s !important;
     animation-timing-function: steps(1, end) !important;
     animation-iteration-count: infinite !important;
   }

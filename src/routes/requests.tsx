@@ -12,7 +12,7 @@ import { AppMark } from "@/lib/brand";
 import { cityById, tradeById } from "@/data/catalog";
 import { billUnit, iqd, timeAgo, timedBill } from "@/lib/format";
 import { mapsNav, validPoint, wazeNav } from "@/lib/geo";
-import { dealLabel } from "@/lib/deal";
+import { dealLabel, dealStatusOf } from "@/lib/deal";
 import { settlePrice } from "@/lib/match-api";
 import { deviceKey } from "@/lib/device-key";
 import { telHref } from "@/lib/phone";
@@ -158,7 +158,16 @@ function RequestsPage() {
             const activeTrip = req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived");
             const stale = searchStale(req.status, req.createdAt, now);
             const state = refused ? orderStatusLabel(req) : stale ? "انتهى البحث" : dealLabel(req);
-            const tone = refused ? "bg-[#9f1d1d] text-white" : stale ? "bg-[#9f1d1d] text-white" : req.status === "done" || sealed ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]";
+            const inProgress = !refused && !stale && dealStatusOf(req) === "IN_PROGRESS";
+            const tone = refused
+              ? "bg-[#9f1d1d] text-white"
+              : stale
+              ? "bg-[#9f1d1d] text-white"
+              : inProgress
+              ? "work-flash bg-[#146c36] text-white"
+              : req.status === "done" || sealed
+              ? "bg-[#146c36] text-white"
+              : "bg-[#f0c014] text-[#1c1712]";
             return (
               <li key={req.id} className="min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ring-1 ring-line">
                 <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
@@ -217,7 +226,7 @@ function RequestsPage() {
                       ) : agreed || !rideMeter ? (
                         <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
-                        <p className="rounded-2xl bg-[#10233d] px-3 py-3 text-sm font-bold text-white">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
+                        <p className="due-flash rounded-2xl px-3 py-3 text-sm font-bold">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
                       )}
                       {validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">
@@ -253,9 +262,11 @@ function RequestsPage() {
                   {req.life === "REVIEW" && req.status !== "done" && (
                     <p className="mt-3 rounded-2xl bg-[#fff4e5] px-3 py-3 text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>
                   )}
-                  {req.status === "done" && req.earned != null && req.earned > 0 && (
-                    <p className="mt-2 text-sm font-bold">استحقاق الكابتن حسب الوقت: {iqd(req.earned)}</p>
-                  )}
+                  {req.status === "done" && (req.earned != null && req.earned > 0 ? (
+                    <p className="due-flash mt-2 rounded-2xl px-3 py-2 text-sm font-bold">استحقاق الكابتن حسب الوقت: {iqd(req.earned)}</p>
+                  ) : (req.quote ?? 0) > 0 ? (
+                    <p className="due-flash mt-2 rounded-2xl px-3 py-2 text-sm font-bold">سعر الاستحقاق النهائي: {iqd(req.quote ?? 0)}</p>
+                  ) : null)}
                   {req.status === "done" && !req.customerRating && (
                     <RateCaptain requestId={req.id} name={req.makerName || ""} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
                   )}
@@ -355,7 +366,7 @@ function CustomerPrice({ orderId, quote }: { orderId: string; quote: number }) {
   }
   return (
     <div className="mt-3 grid gap-2">
-      <p className="text-sm font-bold">سعر الكابتن {iqd(quote)}</p>
+      <p className="due-flash rounded-xl px-3 py-2 text-sm font-bold">سعر الكابتن {iqd(quote)}</p>
       {error && <p className="text-sm text-[#9f1d1d]">{error}</p>}
       <button type="button" onClick={() => send("accept")} className="h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white">قبول السعر</button>
       <button type="button" onClick={() => send("reject")} className="h-12 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">رفض السعر</button>

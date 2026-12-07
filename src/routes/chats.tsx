@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { DealChat } from "@/components/deal-chat";
 import { Shell } from "@/components/shell";
 import { tradeById } from "@/data/catalog";
-import { orderStatusLabel } from "@/lib/order-status";
+import { ORDER_STATUS, orderStatusLabel, orderStatusOf } from "@/lib/order-status";
 import { droppedName, useApp } from "@/lib/store";
 
 export const Route = createFileRoute("/chats")({
@@ -44,7 +44,7 @@ function ChatsPage() {
                   {trade?.name ?? "حرفة"}
                   {sub ? " · طلب فرعي" : ""}
                 </p>
-                <p className="text-sm font-bold">{orderStatusLabel(req)}</p>
+                <p className={orderStatusOf(req) === ORDER_STATUS.IN_PROGRESS ? "work-flash mt-1 inline-block rounded-full px-2.5 py-0.5 text-xs font-bold" : "text-sm font-bold"}>{orderStatusLabel(req)}</p>
               </li>
             );
           })}

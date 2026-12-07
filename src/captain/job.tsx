@@ -7,7 +7,7 @@ import { speakLine } from "@/lib/chime";
 import { telHref } from "@/lib/phone";
 import { billUnit, iqd, meterDue, timedBill } from "@/lib/format";
 import { distanceLabel, kmBetween, validPoint, wazeNav } from "@/lib/geo";
-import { dealLabel } from "@/lib/deal";
+import { dealLabel, dealStatusOf } from "@/lib/deal";
 import { passengerTrade } from "@/lib/order-status";
 import { HomeReturn, WorkBoard } from "@/components/work-board";
 import { WorkMeter } from "@/components/work-meter";
@@ -111,8 +111,8 @@ export function CaptainJobDetail({ id }: { id: string }) {
               {job.phone ? ` · ${job.phone}` : ""}
               {when ? ` · ${when}` : ""}
             </p>
-            {quote > 0 && <p className="mt-2 text-sm font-bold">المبلغ {iqd(quote)}</p>}
-            <p className="mt-1 text-sm font-bold text-[#123a66]">{dealLabel(job)}</p>
+            {quote > 0 && <p className="due-flash mt-2 inline-block w-fit rounded-xl px-3 py-1.5 text-sm font-bold">المبلغ {iqd(quote)}</p>}
+            <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel(job)}</p>
             {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
           </div>
           )}
@@ -266,7 +266,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
 
       {job.status === "accepted" && stage === "work" && job.workAt && !passenger && (
         <div className="mt-3 grid gap-2">
-          <p className="rounded-xl bg-[#146c36] px-3 py-3 text-center text-sm font-bold text-white">جار تنفيذ الخدمة</p>
+          <p className="work-flash rounded-xl px-3 py-3 text-center text-sm font-bold">جار تنفيذ الخدمة · قيد التنفيذ</p>
           {timed && (
           <WorkMeter
             banner="وقت العمل"
@@ -306,7 +306,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
           {passenger && job.workAt && job.quote != null ? (
             <FareSlip quote={job.quote} unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)} startedAt={job.workAt} endedAt={job.syncedAt ?? Date.now()} pausedMs={job.pausedMs ?? 0} cityId={job.cityId} earned={job.earned} />
           ) : job.quote != null && job.quote > 0 ? (
-            <p className="mt-2 text-lg font-bold">
+            <p className="due-flash mt-2 rounded-2xl px-3 py-2.5 text-lg font-bold">
               استحقاقك {iqd(job.earned ?? (job.workAt ? meterDue(job.quote, billUnit(trade?.unit ?? "", job.byTime), job.workAt, job.syncedAt ?? Date.now(), job.pausedMs ?? 0, 0).money : job.quote))}
             </p>
           ) : null}
@@ -402,7 +402,7 @@ function Agreement({
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className="min-w-0 truncate text-sm font-bold">{trade}</p>
-        <p className="shrink-0 whitespace-nowrap text-base font-bold">{iqd(quote)}</p>
+        <p className="due-flash shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1 text-base font-bold">{iqd(quote)}</p>
       </div>
       <VisitBill tradeId={tradeId} quote={quote} />
       {receiverName || receiverPhone ? (
@@ -479,7 +479,7 @@ function FareSlip({
       <p>الوقت: {due.clock}</p>
       <p>الأجرة: {iqd(due.rate)} لكل {due.per}</p>
       {due.factor > 1 ? <p>زحام بغداد: {due.rush ? "ذروة" : "خفيف"} · ×{due.factor}</p> : null}
-      <p className="text-lg font-bold">الكروة كاملة: {iqd(earned ?? due.money)}</p>
+      <p className="due-flash mt-1 inline-block rounded-xl px-3 py-1.5 text-lg font-bold">الكروة كاملة: {iqd(earned ?? due.money)}</p>
     </div>
   );
 }

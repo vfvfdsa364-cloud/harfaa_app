@@ -342,7 +342,7 @@ export function CaptainMatch() {
           <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
           <p className="mt-2 text-sm text-stone">{distanceLabel(offer.km)}</p>
           <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
-          {offer.quote ? <p className="mt-2 text-sm font-bold">{copy.price} {iqd(offer.quote)}</p> : null}
+          {offer.quote ? <p className="due-flash mt-2 inline-block rounded-xl px-3 py-1.5 text-sm font-bold">{copy.price} {iqd(offer.quote)}</p> : null}
           {saved && (
             <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
               {copy.follow}
@@ -366,7 +366,7 @@ export function CaptainMatch() {
             <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
             <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
             <p className="mt-2 text-sm text-stone">{offer.km >= 0 ? distanceLabel(offer.km) : "موقع الهاتف"}</p>
-            <p className="mt-2 text-sm font-bold">{offer.quote ? `${copy.customerPrice} ${iqd(offer.quote)}` : copy.noPrice}</p>
+            <p className={offer.quote ? "due-flash mt-2 inline-block rounded-xl px-3 py-1.5 text-sm font-bold" : "mt-2 text-sm font-bold"}>{offer.quote ? `${copy.customerPrice} ${iqd(offer.quote)}` : copy.noPrice}</p>
             {offer.id && (
               <PriceChoice
                 busy={busy}

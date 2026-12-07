@@ -58,7 +58,7 @@ const TONE: Record<OrderStatus, string> = {
   CAPTAIN_FOUND: "bg-[#123a66] text-white",
   CAPTAIN_ON_WAY: "bg-[#123a66] text-white",
   ARRIVED: "bg-[#146c36] text-white",
-  IN_PROGRESS: "bg-[#146c36] text-white",
+  IN_PROGRESS: "work-flash bg-[#146c36] text-white",
   COMPLETED: "bg-[#146c36]/15 text-[#146c36]",
   CANCELLED: "bg-[#9f1d1d] text-white",
 };

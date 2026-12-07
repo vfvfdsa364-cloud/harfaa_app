@@ -26,7 +26,7 @@ export function WorkMeter({
   const due = meterDue(quote, unit, startedAt, now, pausedMs, pausedAt, cityId);
   return (
     <div className="rounded-2xl bg-[#10233d] px-4 py-3 text-white">
-      {banner ? <p className="mb-2 text-center text-sm font-bold">{banner}</p> : null}
+      {banner ? <p className="work-flash mb-2 rounded-xl px-3 py-1.5 text-center text-sm font-bold">{banner}</p> : null}
       <div className="flex items-end justify-between gap-3">
         <div>
           <p className="text-xs text-white/70">الوقت</p>
@@ -34,7 +34,7 @@ export function WorkMeter({
         </div>
         <div className="text-end">
           <p className="text-xs text-white/70">الكروة</p>
-          <p className="text-2xl font-bold">{iqd(due.money)}</p>
+          <p className="due-flash mt-1 inline-block rounded-xl px-2.5 py-1 text-2xl font-bold tabular-nums">{iqd(due.money)}</p>
         </div>
       </div>
       <p className="mt-2 text-sm text-white/80">
