@@ -40,9 +40,10 @@ type Props = {
   fromSub?: boolean;
   receiverName?: string;
   receiverPhone?: string;
+  subNote?: string;
 };
 
-export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, makerName = null, urgent = false, meet = null, fromSub = false, receiverName = "", receiverPhone = "" }: Props) {
+export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, makerName = null, urgent = false, meet = null, fromSub = false, receiverName = "", receiverPhone = "", subNote = "" }: Props) {
   const trade = tradeById(tradeId);
   const cityId = useApp((s) => s.cityId);
   const addRequest = useApp((s) => s.addRequest);
@@ -116,7 +117,10 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     const state = useApp.getState();
     const cleanPhone = state.phone.replace(/\s/g, "");
     const ready = fromSub && state.customerName.trim().length >= 2 && /^07\d{9}$/.test(cleanPhone);
-    const noteText = `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
+    const customSubNote = subNote.trim();
+    const noteText = customSubNote
+      ? `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} · ${customSubNote}`.slice(0, 500)
+      : `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
     setName(state.customerName);
     setPhone(state.phone);
     setNote(fromSub ? noteText : "");
@@ -148,6 +152,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       });
       setRequestId(id);
       setFoundName(makerName || makerById(makerId ?? "")?.name || "");
+      void primeAudio();
+      playSuccess();
       setSent(true);
       armPush(cleanPhone);
       return;
@@ -156,7 +162,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setRequestId(null);
     setFoundName("");
     if (!state.here) void state.locate();
-  }, [open, tradeId, makerId, fromSub, addRequest, makerName, receiverName, receiverPhone]);
+  }, [open, tradeId, makerId, fromSub, addRequest, makerName, receiverName, receiverPhone, subNote]);
 
   const homePin = useApp((s) => s.homePin);
   const [savingHome, setSavingHome] = useState(false);
@@ -169,7 +175,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     const briefs = briefsFor(tradeId, trade?.skills ?? []);
     const cleanNote = briefText(briefs, picks, note);
     const missing = briefs.find((item) => !picks[item.id]);
-    if (missing) {
+    if (!fromSub && missing) {
       setError(`اختر ${missing.ask} حتى يفهم الحرفي طلبك بدقة.`);
       document.getElementById(`ask-${missing.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return null;
@@ -305,9 +311,9 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
           </button>
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
-              <Dialog.Title className="text-lg font-bold">{makerName ? `طلب من ${makerName}` : "طلب مفتوح"}</Dialog.Title>
+              <Dialog.Title className="text-lg font-bold">{fromSub ? "طلب فرعي على الخريطة" : makerName ? `طلب من ${makerName}` : "طلب مفتوح"}</Dialog.Title>
               <Dialog.Description className="text-sm text-stone">
-                {trade.name} · الوجهة موقع هاتفك، والربط برقمك حتى التقييم
+                {trade.name} · {fromSub ? "الوجهة دبوس كرة القدم المحدد على الخريطة" : "الوجهة موقع هاتفك"}، والربط برقمك حتى التقييم
               </Dialog.Description>
             </div>
             <div className="flex items-center gap-2">

@@ -43,6 +43,17 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
         enableEdgeToEdge()
         if (!isOnline()) Toast.makeText(this, R.string.offline, Toast.LENGTH_LONG).show()
 
@@ -114,6 +125,17 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(HarfaaAlert(this), "HarfaaAlert")
         explainThenAsk()
         web.loadUrl(startUrl(intent?.data))
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = intent?.data
+        if (target != null && isAppHost(target)) {
+            web.loadUrl(target.toString())
+        } else if (target == null && this::web.isInitialized) {
+            web.loadUrl("https://www.harfaa.com/captain")
+        }
     }
 
     private fun startUrl(data: Uri?): String {

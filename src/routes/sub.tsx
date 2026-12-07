@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { LocateFixed } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { RequestDialog } from "@/components/request-dialog";
+import { useRegistered } from "@/components/register-dialog";
 import { Shell } from "@/components/shell";
 import { cityPoint, TRADES } from "@/data/catalog";
 import { useApp } from "@/lib/store";
@@ -9,30 +11,91 @@ export const Route = createFileRoute("/sub")({
   component: SubPage,
 });
 
+function normAr(value: string) {
+  return value
+    .trim()
+    .replace(/[\u064b-\u065f\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+}
+
 function SubPage() {
   const cityId = useApp((s) => s.cityId);
   const subPin = useApp((s) => s.subPin);
+  const here = useApp((s) => s.here);
   const setSubPin = useApp((s) => s.setSubPin);
+  const openGate = useApp((s) => s.openGate);
+  const registered = useRegistered();
   const origin = cityPoint(cityId);
   const [q, setQ] = useState("");
   const [tradeId, setTradeId] = useState("");
   const [open, setOpen] = useState(false);
-  const [center, setCenter] = useState(subPin ?? origin);
+  const [pendingSend, setPendingSend] = useState(false);
+  const [center, setCenter] = useState(subPin ?? here ?? origin);
+  const [movedByUser, setMovedByUser] = useState(Boolean(subPin));
   const [locked, setLocked] = useState(Boolean(subPin));
+  const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState("");
   const [hostName, setHostName] = useState("");
   const [hostPhone, setHostPhone] = useState("");
-  const query = q.trim();
+  const [subNote, setSubNote] = useState("");
+
+  useEffect(() => {
+    if (!movedByUser && !subPin && here) {
+      setCenter(here);
+    }
+  }, [here, movedByUser, subPin]);
+
+  const query = normAr(q);
   const trades = useMemo(() => {
-    const list = query ? TRADES.filter((item) => item.name.includes(query)) : TRADES.slice(0, 12);
-    return list.slice(0, 12);
+    if (!query) return TRADES;
+    return TRADES.filter((item) => normAr(item.name).includes(query) || normAr(item.group).includes(query));
   }, [query]);
   const openDeal = useApp((s) => s.requests.some((req) => req.status !== "done" && req.status !== "cancelled" && req.status !== "declined"));
   const trade = TRADES.find((item) => item.id === tradeId);
+  const cleanHostPhone = hostPhone.replace(/\s/g, "");
+  const hostPhoneBad = cleanHostPhone.length > 0 && !/^07\d{9}$/.test(cleanHostPhone);
+
+  useEffect(() => {
+    if (!registered || !pendingSend || !trade || hostPhoneBad) return;
+    setPendingSend(false);
+    setSubPin(center);
+    setLocked(true);
+    setOpen(true);
+  }, [registered, pendingSend, trade, hostPhoneBad, center, setSubPin]);
+
+  async function jumpToHere() {
+    setLocating(true);
+    setGpsError("");
+    const point = await useApp.getState().locate(true);
+    setLocating(false);
+    if (!point) {
+      setGpsError("تعذر تحديد موقعك. اسمح بالموقع أو حرّك الخريطة يدوياً.");
+      return;
+    }
+    setMovedByUser(true);
+    setCenter(point);
+    setLocked(false);
+  }
+
+  function submitSub() {
+    if (!trade || hostPhoneBad) return;
+    setSubPin(center);
+    setLocked(true);
+    if (!registered) {
+      setPendingSend(true);
+      openGate();
+      return;
+    }
+    setOpen(true);
+  }
 
   return (
     <Shell>
       <h1 className="text-2xl font-bold">طلب فرعي</h1>
-      <p className="mt-1 text-sm text-stone">اختر الحرفة، حرّك الخريطة، ثم أكّد موقع تنفيذ الخدمة قبل الإرسال.</p>
+      <p className="mt-1 text-sm text-stone">اختر الحرفة، حرّك الخريطة لوضع دبوس كرة القدم الأخضر على موقع العمل، ثم أرسل الطلب فوراً.</p>
       {openDeal && (
         <Link to="/chats" className="mt-3 flex h-12 items-center justify-center rounded-2xl bg-[#10233d] text-sm font-bold text-white">
           المحادثة مع الكابتن
@@ -44,41 +107,57 @@ function SubPage() {
         placeholder="ابحث عن الحرفة"
         className="mt-3 h-12 w-full rounded-2xl bg-paper px-3 text-ink outline-none ring-1 ring-line"
       />
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1">
         {trades.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setTradeId(item.id)}
-            className={item.id === tradeId ? "h-10 shrink-0 rounded-full bg-[#146c36] px-3 text-sm font-bold text-white" : "h-10 shrink-0 rounded-full bg-paper px-3 text-sm font-bold ring-1 ring-line"}
+            className={item.id === tradeId ? "h-10 shrink-0 rounded-full bg-[#146c36] px-3.5 text-sm font-bold text-white shadow-sm" : "h-10 shrink-0 rounded-full bg-paper px-3.5 text-sm font-bold ring-1 ring-line"}
           >
             {item.name}
           </button>
         ))}
+        {trades.length === 0 && <p className="py-2 text-sm text-stone">لا توجد حرفة مطابقة لهذا البحث.</p>}
       </div>
       <PinMap
         center={center}
+        locating={locating}
+        onLocate={() => void jumpToHere()}
         onMove={(point) => {
+          setMovedByUser(true);
           setCenter(point);
           setLocked(false);
         }}
       />
+      {gpsError && <p className="mt-2 text-xs font-semibold text-[#9f1d1d]">{gpsError}</p>}
       <button
         type="button"
         onClick={() => {
           setSubPin(center);
           setLocked(true);
         }}
-        className="mt-3 h-12 w-full rounded-2xl bg-[#123a66] font-bold text-white"
+        className={
+          locked
+            ? "mt-3 h-12 w-full rounded-2xl bg-[#146c36] font-bold text-white"
+            : "mt-3 h-12 w-full rounded-2xl bg-[#123a66] font-bold text-white"
+        }
       >
-        {locked ? "تم تأكيد موقع التنفيذ" : "تأكيد الموقع"}
+        {locked ? "✓ تم تثبيت موقع التنفيذ" : "تثبيت موقع التنفيذ"}
       </button>
-      {locked && subPin && (
-        <p className="mt-2 text-center text-xs text-stone" dir="ltr">
-          {subPin.lat.toFixed(5)} , {subPin.lng.toFixed(5)}
-        </p>
-      )}
+      <p className="mt-2 text-center text-xs text-stone" dir="ltr">
+        {center.lat.toFixed(5)} , {center.lng.toFixed(5)}
+      </p>
       <label className="mt-3 grid gap-1.5 text-sm font-medium">
+        تفاصيل العمل (اختياري)
+        <input
+          value={subNote}
+          onChange={(e) => setSubNote(e.target.value.slice(0, 220))}
+          placeholder="مثال: تصليح عطل كهرباء في الطابق الثاني"
+          className="h-12 rounded-2xl bg-paper px-3 outline-none ring-1 ring-line"
+        />
+      </label>
+      <label className="mt-2 grid gap-1.5 text-sm font-medium">
         اسم المستلم في هذا الموقع
         <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="اسم الأهل أو صاحب المحل" className="h-12 rounded-2xl bg-paper px-3 outline-none ring-1 ring-line" />
       </label>
@@ -86,19 +165,77 @@ function SubPage() {
         هاتف المستلم
         <input inputMode="tel" dir="ltr" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="07 اختياري" className="h-12 rounded-2xl bg-paper px-3 outline-none ring-1 ring-line" />
       </label>
-      {hostPhone && !/^07\d{9}$/.test(hostPhone) ? <p className="mt-1 text-sm text-[#9f1d1d]">هاتف المستلم 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.</p> : null}
+      {hostPhoneBad ? <p className="mt-1 text-sm text-[#9f1d1d]">هاتف المستلم 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.</p> : null}
       <button
         type="button"
-        disabled={!trade || !locked || !subPin || (hostPhone.length > 0 && !/^07\d{9}$/.test(hostPhone))}
-        onClick={() => setOpen(true)}
-        className="mt-3 h-12 w-full rounded-2xl bg-[#146c36] font-bold text-white disabled:opacity-40"
+        disabled={!trade || hostPhoneBad}
+        onClick={submitSub}
+        className="mt-3 h-14 w-full rounded-2xl bg-[#146c36] font-bold text-white shadow-[0_8px_20px_rgba(20,108,54,0.22)] disabled:opacity-40"
       >
         {trade ? `أرسل طلب ${trade.name}` : "اختر الحرفة أولاً"}
       </button>
       {trade && (
-        <RequestDialog open={open} onOpenChange={setOpen} tradeId={trade.id} fromSub receiverName={hostName} receiverPhone={hostPhone} />
+        <RequestDialog
+          open={open}
+          onOpenChange={setOpen}
+          tradeId={trade.id}
+          fromSub
+          receiverName={hostName}
+          receiverPhone={cleanHostPhone}
+          subNote={subNote}
+        />
       )}
     </Shell>
+  );
+}
+
+function SoccerBallPin({ lifting }: { lifting: boolean }) {
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 size-0">
+      <span className="block size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#146c36]/55 ring-2 ring-white/90" />
+      <div
+        className={`absolute bottom-0 left-0 -translate-x-1/2 transition-transform duration-150 ${lifting ? "-translate-y-2.5 scale-110" : "translate-y-0 scale-100"}`}
+      >
+        <svg
+          width="52"
+          height="62"
+          viewBox="0 0 52 62"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="drop-shadow-[0_6px_10px_rgba(16,35,61,0.38)]"
+        >
+          <defs>
+            <radialGradient id="harfaaSoccerGreen" cx="35%" cy="28%" r="72%">
+              <stop offset="0%" stopColor="#3ad36f" />
+              <stop offset="55%" stopColor="#146c36" />
+              <stop offset="100%" stopColor="#0a4120" />
+            </radialGradient>
+            <clipPath id="harfaaSoccerClip">
+              <circle cx="26" cy="24" r="19" />
+            </clipPath>
+          </defs>
+          <path d="M26 60L17 41H35L26 60Z" fill="#146c36" stroke="#ffffff" strokeWidth="2.5" strokeLinejoin="round" />
+          <circle cx="26" cy="24" r="21.5" fill="#ffffff" />
+          <circle cx="26" cy="24" r="19" fill="url(#harfaaSoccerGreen)" />
+          <g clipPath="url(#harfaaSoccerClip)">
+            <polygon points="26,16.5 33,21.5 30.3,29.5 21.7,29.5 19,21.5" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.4" strokeLinejoin="round" />
+            <polygon points="26,4 32,8 29,12.5 23,12.5 20,8" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="6.5,17.5 13,15 14.8,21 10.5,25.5 6,22.5" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="45.5,17.5 46,22.5 41.5,25.5 37.2,21 39,15" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="12,35.5 18.2,34.5 20.5,41 14,43 9.5,39" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="40,35.5 42.5,39 38,43 31.5,41 33.8,34.5" fill="#ffffff" stroke="#0b3b1e" strokeWidth="1.3" strokeLinejoin="round" />
+            <line x1="26" y1="16.5" x2="26" y2="12.5" stroke="#0b3b1e" strokeWidth="1.5" />
+            <line x1="19" y1="21.5" x2="14.8" y2="21" stroke="#0b3b1e" strokeWidth="1.5" />
+            <line x1="33" y1="21.5" x2="37.2" y2="21" stroke="#0b3b1e" strokeWidth="1.5" />
+            <line x1="21.7" y1="29.5" x2="18.2" y2="34.5" stroke="#0b3b1e" strokeWidth="1.5" />
+            <line x1="30.3" y1="29.5" x2="33.8" y2="34.5" stroke="#0b3b1e" strokeWidth="1.5" />
+            <ellipse cx="20" cy="14" rx="7" ry="3.5" transform="rotate(-24 20 14)" fill="#ffffff" fillOpacity="0.22" />
+          </g>
+          <circle cx="26" cy="24" r="19" stroke="#ffffff" strokeWidth="1.5" />
+        </svg>
+      </div>
+    </div>
   );
 }
 
@@ -107,32 +244,46 @@ function tileX(lng: number, zoom: number) {
 }
 
 function tileY(lat: number, zoom: number) {
-  const rad = (lat * Math.PI) / 180;
+  const safeLat = Math.max(-85, Math.min(85, lat));
+  const rad = (safeLat * Math.PI) / 180;
   return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * 2 ** zoom;
 }
 
 function lonOf(x: number, zoom: number) {
-  return (x / 2 ** zoom) * 360 - 180;
+  const raw = (x / 2 ** zoom) * 360 - 180;
+  return ((((raw + 180) % 360) + 360) % 360) - 180;
 }
 
 function latOf(y: number, zoom: number) {
   const n = Math.PI - (2 * Math.PI * y) / 2 ** zoom;
-  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return Math.max(-85, Math.min(85, lat));
 }
 
-function PinMap({ center, onMove }: { center: { lat: number; lng: number }; onMove: (point: { lat: number; lng: number }) => void }) {
-  const [zoom, setZoom] = useState(14);
-  const drag = useRef<{ x: number; y: number; lat: number; lng: number; span: number; zoom: number } | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+function PinMap({
+  center,
+  locating,
+  onLocate,
+  onMove,
+}: {
+  center: { lat: number; lng: number };
+  locating: boolean;
+  onLocate: () => void;
+  onMove: (point: { lat: number; lng: number }) => void;
+}) {
+  const [zoom, setZoom] = useState(15);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; y: number; lat: number; lng: number; zoom: number } | null>(null);
 
   function start(e: ReactPointerEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest("button")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
     drag.current = {
       x: e.clientX,
       y: e.clientY,
       lat: center.lat,
       lng: center.lng,
-      span: 0,
       zoom,
     };
   }
@@ -146,43 +297,85 @@ function PinMap({ center, onMove }: { center: { lat: number; lng: number }; onMo
     onMove({ lat: latOf(y, drag.current.zoom), lng: lonOf(x, drag.current.zoom) });
   }
 
+  function stop() {
+    drag.current = null;
+    setDragging(false);
+  }
+
+  function wheel(e: ReactWheelEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setZoom((value) => (e.deltaY < 0 ? Math.min(17, value + 1) : Math.max(11, value - 1)));
+  }
+
   const z = zoom;
   const cx = tileX(center.lng, z);
   const cy = tileY(center.lat, z);
+  const span = 2 ** z;
   const tiles = [];
-  for (let row = -1; row <= 1; row += 1) {
-    for (let col = -1; col <= 1; col += 1) {
-      const x = Math.floor(cx) + col;
+  for (let row = -2; row <= 2; row += 1) {
+    for (let col = -2; col <= 2; col += 1) {
       const y = Math.floor(cy) + row;
-      tiles.push({ x, y, left: (x - cx) * 256, top: (y - cy) * 256 });
+      if (y < 0 || y >= span) continue;
+      const xRaw = Math.floor(cx) + col;
+      const x = ((xRaw % span) + span) % span;
+      tiles.push({ key: `${z}-${xRaw}-${y}`, x, y, left: (xRaw - cx) * 256, top: (y - cy) * 256 });
     }
   }
 
   return (
     <div
-      ref={box}
       onPointerDown={start}
       onPointerMove={move}
-      onPointerUp={() => {
-        drag.current = null;
-      }}
-      className="relative mt-3 h-[clamp(16rem,62dvh,28rem)] touch-none overflow-hidden rounded-3xl bg-[#d7e3c8] ring-1 ring-line"
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onWheel={wheel}
+      className="relative mt-3 h-[clamp(16rem,58dvh,28rem)] cursor-grab touch-none select-none overflow-hidden rounded-3xl bg-[#d7e3c8] ring-1 ring-line active:cursor-grabbing"
     >
       {tiles.map((tile) => (
         <img
-          key={`${z}-${tile.x}-${tile.y}`}
+          key={tile.key}
           alt=""
           draggable={false}
           src={`/tiles/${z}/${tile.x}/${tile.y}`}
-          className="absolute size-64 max-w-none"
+          onLoad={(e) => {
+            e.currentTarget.style.opacity = "1";
+          }}
+          onError={(e) => {
+            e.currentTarget.style.opacity = "0";
+          }}
+          className="pointer-events-none absolute size-64 max-w-none transition-opacity duration-150"
           style={{ left: `calc(50% + ${tile.left}px)`, top: `calc(50% + ${tile.top}px)` }}
         />
       ))}
-      <span className="pointer-events-none absolute start-1/2 top-1/2 z-10 -ms-3 -mt-8 size-6 rounded-full bg-[#146c36] ring-4 ring-white" />
-      <div className="absolute bottom-3 start-3 z-10 flex gap-2">
-        <button type="button" onClick={() => setZoom((value) => Math.min(17, value + 1))} className="size-10 rounded-xl bg-white font-bold ring-1 ring-line">+</button>
-        <button type="button" onClick={() => setZoom((value) => Math.max(11, value - 1))} className="size-10 rounded-xl bg-white font-bold ring-1 ring-line">−</button>
+      <SoccerBallPin lifting={dragging} />
+      <div onPointerDown={(e) => e.stopPropagation()} className="absolute bottom-3 start-3 z-20 flex gap-2">
+        <button
+          type="button"
+          aria-label="تكبير الخريطة"
+          onClick={() => setZoom((value) => Math.min(17, value + 1))}
+          className="size-10 rounded-xl bg-white font-bold text-[#10233d] shadow-md ring-1 ring-line"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          aria-label="تصغير الخريطة"
+          onClick={() => setZoom((value) => Math.max(11, value - 1))}
+          className="size-10 rounded-xl bg-white font-bold text-[#10233d] shadow-md ring-1 ring-line"
+        >
+          −
+        </button>
       </div>
+      <button
+        type="button"
+        disabled={locating}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onLocate}
+        className="absolute bottom-3 end-3 z-20 flex h-10 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-[#146c36] shadow-md ring-1 ring-line disabled:opacity-60"
+      >
+        <LocateFixed className="size-4" />
+        <span>{locating ? "جاري التحديد…" : "موقعي"}</span>
+      </button>
     </div>
   );
 }

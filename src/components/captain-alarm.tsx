@@ -11,6 +11,7 @@ export function CaptainAlarm({ active }: { active: boolean }) {
   const [jump, setJump] = useState("");
   const seen = useRef(new Set<string>());
   const keyRef = useRef("");
+  const lastPullRef = useRef(0);
 
   useEffect(() => {
     if (!active) return;
@@ -27,9 +28,12 @@ export function CaptainAlarm({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active || !/^07\d{9}$/.test(phone)) return;
     let stop = false;
-    const pull = () => {
+    const pull = (force = false) => {
       const key = keyRef.current;
-      if (!key || document.visibilityState === "hidden") return;
+      if (!key) return;
+      const now = Date.now();
+      if (!force && document.visibilityState === "hidden" && now - lastPullRef.current < 3500) return;
+      lastPullRef.current = now;
       void captainWatch({ data: { deviceKey: key } })
         .then((row) => {
           if (stop) return;
@@ -41,25 +45,34 @@ export function CaptainAlarm({ active }: { active: boolean }) {
           setJump(offer.tradeName || "طلب قريب");
           if (seen.current.has(offer.id)) return;
           seen.current.add(offer.id);
-          if (navigator.vibrate) navigator.vibrate([240, 80, 240, 80, 360]);
+
+          const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
+          bridge?.incoming?.(
+            "⚡ طلب حرفة جديد عاجل!",
+            `${offer.tradeName || "طلب مهنة"} · زبون ينتظرك الآن. اضغط للموافقة فورا`,
+          );
+
+          if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500, 150, 800, 200, 800]);
           if (useApp.getState().sounds) playIncoming();
           const tag = `harfaa-jump-${offer.id.replace(/[^a-z0-9-]/gi, "").slice(0, 24)}`;
-          void showJobNotice("طلب زبون على موقعك", `${offer.tradeName || "حرفة"} · اضغط ووافق`, tag);
+          void showJobNotice("⚡ طلب زبون عاجل على موقعك", `${offer.tradeName || "حرفة"} · اضغط وافتح الطلب فوراً`, tag);
         })
         .catch(() => undefined);
     };
     void captainDeviceKey(phone).then((key) => {
       if (stop) return;
       keyRef.current = key;
-      pull();
+      pull(true);
     });
-    const timer = window.setInterval(pull, 1000);
+    const timer = window.setInterval(() => pull(false), 1500);
     const onShow = () => {
-      if (document.visibilityState === "visible") pull();
+      if (document.visibilityState === "visible") pull(true);
     };
     const onPush = (event: MessageEvent) => {
       const kind = event.data?.type;
-      if (kind === "harfaa-pull" || kind === "harfaa-open") pull();
+      if (kind === "harfaa-pull" || kind === "harfaa-open" || kind === "hirfa-pull" || kind === "hirfa-open") {
+        pull(true);
+      }
     };
     document.addEventListener("visibilitychange", onShow);
     navigator.serviceWorker?.addEventListener("message", onPush);
@@ -73,8 +86,8 @@ export function CaptainAlarm({ active }: { active: boolean }) {
 
   if (!active || !jump) return null;
   return (
-    <Link to="/captain" className="block bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white">
-      طلب زبون قريب على موقع هاتفك · {jump} · اضغط للموافقة
+    <Link to="/captain" className="block bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg animate-pulse">
+      ⚡ طلب زبون قريب على موقع هاتفك · {jump} · اضغط للموافقة فوراً
     </Link>
   );
 }

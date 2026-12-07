@@ -85,19 +85,23 @@ export async function showJobNotice(title: string, body: string, tag: string) {
   if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") return;
   if (!("serviceWorker" in navigator)) return;
   const safe = /^harfaa-[a-z0-9-]{1,48}$/i.test(tag) ? tag : "harfaa-job";
-  const captain = typeof location !== "undefined" && location.pathname.startsWith("/captain");
+  const captain = typeof location !== "undefined" && (location.pathname.startsWith("/captain") || location.pathname.startsWith("/c/"));
   const scope = captain ? "/captain" : "/";
   const script = captain ? "/captain/sw.js" : "/sw.js";
   const reg = (await navigator.serviceWorker.getRegistration(scope)) ?? (await navigator.serviceWorker.register(script, { scope, updateViaCache: "none" }));
+  const icon = captain ? "/captain-icon-192.png" : "/icon-192.png";
+  const image = captain ? "/captain-icon-512.png" : "/icon-512.png";
   await reg.showNotification(title.slice(0, 80), {
     body: body.replace(/[<>]/g, "").slice(0, 180),
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    icon,
+    badge: icon,
+    image,
     tag: safe,
     renotify: true,
     requireInteraction: true,
     silent: false,
     data: { url: "/captain/jobs" },
-    vibrate: [200, 80, 200, 80, 280],
+    vibrate: [500, 150, 500, 150, 500, 150, 800, 200, 800],
+    actions: [{ action: "open", title: "⚡ فتح الطلب والموافقة فوراً" }],
   } as NotificationOptions);
 }

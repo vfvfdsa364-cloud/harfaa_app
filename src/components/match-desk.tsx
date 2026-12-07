@@ -18,6 +18,7 @@ import { RADAR_KM, searchStale } from "@/lib/match";
 import { orderStatusLabel } from "@/lib/order-status";
 import { replayCustomerRequest, useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
+import { showJobNotice } from "@/lib/wake-push";
 
 function left(expiresAt: number, now: number) {
   return Math.max(0, Math.ceil((expiresAt - now) / 1000));
@@ -287,7 +288,12 @@ export function CaptainMatch() {
     if (view?.phase !== "offer" || !view.offer) return;
     playMatchSound("found");
     const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
-    bridge?.incoming?.("طلب حرفة", view.offer.tradeName.slice(0, 140));
+    bridge?.incoming?.("⚡ طلب حرفة جديد عاجل!", `${view.offer.tradeName.slice(0, 100)} · اضغط للموافقة فوراً`);
+    if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500, 150, 800, 200, 800]);
+    if (document.visibilityState === "hidden") {
+      const tag = `harfaa-offer-${view.offer.id.replace(/[^a-z0-9-]/gi, "").slice(0, 24)}`;
+      void showJobNotice("⚡ طلب زبون جديد عاجل", `${view.offer.tradeName} · زبون ينتظرك الآن. اضغط للموافقة`, tag);
+    }
   }, [view?.phase, view?.offer?.id, view?.offer?.tradeName, view?.offer?.area]);
 
   if (error && !view) return <MatchError text={error} onRetry={pull} />;

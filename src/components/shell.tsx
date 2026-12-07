@@ -367,8 +367,8 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
     }
     function onMsg(event: MessageEvent) {
       const data = event.data as { type?: string } | null;
-      if (!data || (data.type !== "hirfa-pull" && data.type !== "hirfa-open")) return;
-      if (data.type === "hirfa-open") {
+      if (!data || (data.type !== "hirfa-pull" && data.type !== "hirfa-open" && data.type !== "harfaa-pull" && data.type !== "harfaa-open")) return;
+      if (data.type === "hirfa-open" || data.type === "harfaa-open") {
         useApp.getState().setRole("captain");
         if (!window.location.pathname.startsWith("/captain")) void navigate({ to: "/captain/jobs" });
       }

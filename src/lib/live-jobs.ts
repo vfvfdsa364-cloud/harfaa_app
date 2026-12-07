@@ -229,6 +229,7 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     customerName: closed ? "" : next.customerName || prev.customerName,
     area: closed ? "" : next.area || prev.area,
     note: closed ? "" : next.note || prev.note,
+    pinned: Boolean(prev.pinned || next.pinned),
     receiverName: closed ? "" : next.receiverName || prev.receiverName || "",
     receiverPhone: closed ? "" : next.receiverPhone || prev.receiverPhone || "",
     makerId: prev.makerId && prev.status !== "new" ? prev.makerId : next.makerId ?? prev.makerId,
