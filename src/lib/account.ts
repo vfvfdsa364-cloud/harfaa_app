@@ -95,6 +95,21 @@ export const claimAccountSession = createServerFn({ method: "POST" })
     if (!consumeRate(claimHits, `ip:${ip}`, 8, 10 * 60 * 1000, now).ok) return { ok: false as const, reason: "rate" as const };
     const keyHash = hashValue(data.deviceKey);
     await sql`
+      create table if not exists signed_devices (
+        phone text not null,
+        key_hash text not null,
+        bound_at bigint not null,
+        revoked_at bigint,
+        primary key (phone, key_hash)
+      )
+    `;
+    const bound = await sql<{ phone: string }>`
+      select phone from signed_devices
+      where phone = ${data.phone} and key_hash = ${keyHash} and revoked_at is null
+      limit 1
+    `;
+    if (!bound[0]) return { ok: false as const, reason: "account" as const };
+    await sql`
       insert into account_devices (phone, key_hash, bound_at)
       values (${data.phone}, ${keyHash}, ${now})
       on conflict (phone) do update set key_hash = ${keyHash}, bound_at = ${now}

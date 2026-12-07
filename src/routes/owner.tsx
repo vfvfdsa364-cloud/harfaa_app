@@ -960,12 +960,16 @@ function FactoryReset() {
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   async function wipeScope(scope: "captain" | "customer") {
+    if (!/^\d{6}$/.test(pin)) {
+      setError("اكتب رمز المالك من ست خانات قبل المسح");
+      return;
+    }
     const label = scope === "captain" ? "كل الحرفيين" : "كل الزبائن";
     if (!window.confirm(`يمسح ${label} من اللوحة والتطبيق. حساب المالك يبقى.`)) return;
     setBusy(true);
     setError("");
     try {
-      const done = await factoryReset({ data: { scope } });
+      const done = await factoryReset({ data: { scope, pin } });
       setResult(scope === "captain" ? `تم مسح الحرفيين: ${done.removed}` : `تم مسح الزبائن: ${done.removed}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر المسح");
@@ -1006,9 +1010,10 @@ function FactoryReset() {
       <p className="mt-1 text-xs leading-6">مسح الحرفيين أو الزبائن يحذفهم من اللوحة والتطبيق. حساب المالك يبقى. الضبط الكامل يمسح الطلبات والأرصدة أيضاً.</p>
       {result && <p className="mt-2 whitespace-pre-line text-sm font-bold">{result}</p>}
       {error && <p className="mt-2 text-sm font-bold">{error}</p>}
+      <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="current-password" placeholder="رمز المالك" className="mt-3 h-12 w-full rounded-xl bg-white px-3 text-ink outline-none" />
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" disabled={busy} onClick={() => void wipeScope("captain")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الحرفيين</button>
-        <button type="button" disabled={busy} onClick={() => void wipeScope("customer")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الزبائن</button>
+        <button type="button" disabled={busy || pin.length !== 6} onClick={() => void wipeScope("captain")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الحرفيين</button>
+        <button type="button" disabled={busy || pin.length !== 6} onClick={() => void wipeScope("customer")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الزبائن</button>
       </div>
       {!open ? (
         <button type="button" onClick={() => { setError(""); setOpen(true); }} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">إعادة ضبط المصنع</button>

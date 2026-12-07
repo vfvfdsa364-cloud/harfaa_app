@@ -50,11 +50,15 @@ export const getControl = createServerFn({ method: "POST" }).handler(async () =>
 
 export const factoryReset = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const scope = String((input as { scope?: string } | null)?.scope ?? "");
+    const row = (input ?? {}) as { scope?: string; pin?: string };
+    const scope = String(row.scope ?? "");
+    const pin = String(row.pin ?? "").replace(/\s/g, "");
     if (scope !== "panel" && scope !== "captain" && scope !== "customer") throw new Error("اختر اللوحة أو الكابتن أو الزبون");
-    return { scope: scope as "panel" | "captain" | "customer" };
+    if (!/^\d{6}$/.test(pin)) throw new Error("اكتب رمز المالك");
+    return { scope: scope as "panel" | "captain" | "customer", pin };
   })
   .handler(async ({ data }) => {
+    await factoryOwner(data.pin);
     const sql = await openOwner("factory");
     const now = Date.now();
     const removed = data.scope === "captain"

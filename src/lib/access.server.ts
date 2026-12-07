@@ -354,10 +354,16 @@ async function adoptMemberDevice(sql: Awaited<ReturnType<typeof db>>, phone: str
       primary key (phone, key_hash)
     )
   `;
+  const known = await sql<{ key_hash: string; revoked_at: number | null }>`
+    select key_hash, revoked_at from signed_devices where phone = ${phone}
+  `;
+  const self = known.find((row) => row.key_hash === keyHash);
+  if (self?.revoked_at) return null;
+  if (known.some((row) => row.key_hash !== keyHash)) return null;
   await sql`
     insert into signed_devices (phone, key_hash, bound_at, revoked_at)
     values (${phone}, ${keyHash}, ${now}, null)
-    on conflict (phone, key_hash) do update set revoked_at = null, bound_at = ${now}
+    on conflict (phone, key_hash) do update set bound_at = ${now}
   `;
   const role: Role = member.role === "owner" ? "owner" : member.role === "captain" ? "captain" : "customer";
   return { phone, role };
