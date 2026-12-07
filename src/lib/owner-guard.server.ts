@@ -230,6 +230,15 @@ export async function assertOwnerPassword(pin: string) {
   return sql;
 }
 
+export async function changeOwnerPin(current: string, next: string) {
+  const sql = await assertOwnerPassword(current);
+  if (!acceptableOwnerPin(next)) throw new Error("الرمز الجديد ست أرقام");
+  if (next === current) throw new Error("اختر رمزاً مختلفاً عن الحالي");
+  await sql`update app_control set pin_hash = ${hashPin(next)} where id = 1`;
+  audit("owner_pin_changed", true);
+  return { ok: true as const };
+}
+
 export async function requireOwner(action: string) {
   const allowed = new Set(["brief", "source", "fee", "release", "brand", "banUser", "liftBan", "dossiers", "trial", "vouchers", "receipts", "zaincash", "memberFile", "sendNotice", "trashMember", "card-orders", "reveal-card", "devices", "desk", "power", "password", "lock", "intrusion", "roles", "factory", "mail"]);
   if (!allowed.has(action)) {

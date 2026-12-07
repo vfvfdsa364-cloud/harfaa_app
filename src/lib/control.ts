@@ -287,6 +287,21 @@ export const ownerLogout = createServerFn({ method: "POST" }).handler(async () =
   return logoutOwner();
 });
 
+export const changeOwnerPin = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { current?: string; next?: string; again?: string };
+    const current = String(row.current ?? "").replace(/\s/g, "");
+    const next = String(row.next ?? "").replace(/\s/g, "");
+    const again = String(row.again ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(current) || !/^\d{6}$/.test(next)) throw new Error("الرمز ست أرقام");
+    if (next !== again) throw new Error("تأكيد الرمز غير مطابق");
+    return { current, next };
+  })
+  .handler(async ({ data }) => {
+    const { changeOwnerPin: change } = await import("@/lib/owner-guard.server");
+    return change(data.current, data.next);
+  });
+
 async function purgeOwnerPanel(_sql: Awaited<ReturnType<typeof openOwner>>, _now: number) {
   return;
 }

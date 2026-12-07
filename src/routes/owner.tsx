@@ -2,7 +2,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { approveCaptainFile, banUser, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -845,6 +845,7 @@ function OwnerPage() {
               <p key={`${file.plate}-${file.phone}`} className="border-b border-line py-2 text-sm last:border-0">{file.kind} {file.model} · {file.plate}<span dir="ltr" className="mt-1 block text-xs">{file.phone}</span></p>
             ))}
           </section>
+          <ChangeOwnerPin onDone={(text) => flash(text)} onFail={(text) => flash(text, true)} />
           <FactoryReset />
           <p className="px-1 text-xs leading-5 text-white/70">حرفة {brief.version} · {brief.trialOpen ? "التجربة مفتوحة" : "الدفع مفتوح"}</p>
         </div>
@@ -949,6 +950,39 @@ function OwnerPage() {
       <Confirm ask={ask} onClose={() => setAsk(null)} />
       <Toast kind={fault ? "bad" : "ok"} text={toast} onClose={() => setToast("")} />
     </main>
+  );
+}
+
+function ChangeOwnerPin({ onDone, onFail }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await changeOwnerPin({ data: { current, next, again } });
+      setCurrent("");
+      setNext("");
+      setAgain("");
+      onDone("تغيّر رمز اللوحة. استخدم الرمز الجديد في الدخول القادم.");
+    } catch (reason) {
+      onFail(reason instanceof Error ? reason.message : "تعذر تغيير الرمز");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={save} className="grid gap-2 rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
+      <h2 className="text-sm font-bold">تغيير رمز اللوحة</h2>
+      <p className="text-xs leading-5 text-stone">ست أرقام. يُحفظ مشفّراً، ولا يظهر مرة أخرى بعد التغيير.</p>
+      <input value={current} onChange={(event) => setCurrent(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="current-password" placeholder="الرمز الحالي" className="h-12 rounded-xl bg-white px-3 outline-none ring-1 ring-line" />
+      <input value={next} onChange={(event) => setNext(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="new-password" placeholder="الرمز الجديد" className="h-12 rounded-xl bg-white px-3 outline-none ring-1 ring-line" />
+      <input value={again} onChange={(event) => setAgain(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="new-password" placeholder="تأكيد الرمز الجديد" className="h-12 rounded-xl bg-white px-3 outline-none ring-1 ring-line" />
+      <button type="submit" disabled={busy || current.length !== 6 || next.length !== 6 || again.length !== 6} className="h-11 rounded-2xl bg-[#10233d] text-sm font-bold text-white disabled:opacity-50">{busy ? "جارٍ الحفظ…" : "حفظ الرمز الجديد"}</button>
+    </form>
   );
 }
 
