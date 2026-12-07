@@ -23,7 +23,7 @@ test("a millisecond since value is read as bigint, not integer", async () => {
   const query = livePullSql({ phone: "07800000000", tradeId: "", cityId: "", wide: "", since: STAMP }, STAMP);
   assert.ok(query);
   assert.match(query.text, /\$2::bigint = 0/);
-  assert.match(readFileSync(new URL("./live-jobs.ts", import.meta.url), "utf8"), /since\}::bigint = 0/);
+  assert.match(readFileSync(new URL("./live-jobs.ts", import.meta.url), "utf8"), /livePullSql\(/);
   const db = new PGlite();
   await db.exec(`
     create table live_jobs (

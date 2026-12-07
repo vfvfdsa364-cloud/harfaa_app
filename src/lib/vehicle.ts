@@ -36,7 +36,7 @@ export const saveVehiclePaper = createServerFn({ method: "POST" })
     if (vehicle && (!docName || !docData.startsWith("data:"))) throw new Error("ارفع المستند أو العقد.");
     if (!portrait.startsWith("data:image/")) throw new Error("أرفق صورة شخصية واضحة.");
     if (!pdf.startsWith("data:application/pdf")) throw new Error("تعذر إنشاء ملف PDF.");
-    if (docData.length > 1_400_000 || portrait.length > 900_000 || pdf.length > 1_800_000) {
+    if (docData.length > 450_000 || portrait.length > 180_000 || pdf.length > 550_000) {
       throw new Error("الملف كبير. استخدم صورة أوضح وأصغر.");
     }
     const deviceKey = String((row as { deviceKey?: string }).deviceKey ?? "");

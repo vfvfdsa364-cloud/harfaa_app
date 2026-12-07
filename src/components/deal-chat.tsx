@@ -28,10 +28,23 @@ export function DealChat({ jobId, role, lines, compact = false, compose = false 
       }
     }
     void load();
-    const timer = window.setInterval(() => void load(), 2500);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void load();
+    }, 3500);
+    const onWake = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const onPush = (event: MessageEvent) => {
+      const kind = event.data?.type;
+      if (kind === "harfaa-pull" || kind === "harfaa-open" || kind === "hirfa-pull" || kind === "hirfa-open") void load();
+    };
+    document.addEventListener("visibilitychange", onWake);
+    navigator.serviceWorker?.addEventListener("message", onPush);
     return () => {
       stop = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onWake);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
     };
   }, [jobId]);
 

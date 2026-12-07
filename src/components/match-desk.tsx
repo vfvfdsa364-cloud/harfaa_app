@@ -35,13 +35,23 @@ function useMatchPulse(pull: () => void, orderId?: string) {
   pullRef.current = pull;
   useEffect(() => {
     let last = 0;
+    let timer = 0;
+    let stopped = false;
     const run = () => {
       const now = Date.now();
       if (!duePull(now, last, 800)) return;
       last = now;
       pullRef.current();
     };
-    const poll = window.setInterval(run, 1000);
+    const schedule = () => {
+      if (stopped) return;
+      window.clearTimeout(timer);
+      const wait = document.visibilityState === "hidden" ? 12_000 : 2000;
+      timer = window.setTimeout(() => {
+        run();
+        schedule();
+      }, wait);
+    };
     const stop = watchMatch({
       orderId,
       onPing: run,
@@ -49,8 +59,12 @@ function useMatchPulse(pull: () => void, orderId?: string) {
       onDown: () => undefined,
     });
     const wake = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden") {
+        schedule();
+        return;
+      }
       run();
+      schedule();
     };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
@@ -60,9 +74,11 @@ function useMatchPulse(pull: () => void, orderId?: string) {
     };
     navigator.serviceWorker?.addEventListener("message", onPush);
     run();
+    schedule();
     return () => {
+      stopped = true;
       stop();
-      window.clearInterval(poll);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       navigator.serviceWorker?.removeEventListener("message", onPush);
@@ -209,10 +225,12 @@ export function CaptainMatch() {
 
   function pull() {
     const key = keyRef.current || deviceKey();
+    (window as unknown as { __harfaaWatchAt?: number }).__harfaaWatchAt = Date.now();
     void captainWatch({ data: { deviceKey: key } })
       .then((row) => {
         setView(row);
         setError("");
+        window.dispatchEvent(new CustomEvent("harfaa:captain-watch", { detail: row }));
       })
       .catch((reason) => setError(blame(reason, "/captain")));
   }
@@ -280,7 +298,9 @@ export function CaptainMatch() {
         .catch(() => undefined);
     }
     send();
-    const timer = window.setInterval(send, 2000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") send();
+    }, 6000);
     return () => window.clearInterval(timer);
   }, [captainPhone, view?.radarEnabled, here?.lat, here?.lng]);
 

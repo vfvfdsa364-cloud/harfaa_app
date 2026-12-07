@@ -13,7 +13,7 @@ export const saveRevision = createServerFn({ method: "POST" })
     if (kind !== "profile" && kind !== "vehicle") throw new Error("نوع التعديل غير معروف.");
     if (summary.length < 4) throw new Error("اكتب ماذا تغيّر.");
     if (!proof.startsWith("data:image/")) throw new Error("أرفق صورة الوثيقة الرسمية.");
-    if (proof.length > 900_000) throw new Error("صورة الوثيقة كبيرة. اختر صورة أوضح وأصغر.");
+    if (proof.length > 450_000) throw new Error("صورة الوثيقة كبيرة. اختر صورة أوضح وأصغر.");
     return { phone, kind, summary, proof };
   })
   .handler(async ({ data }) => {

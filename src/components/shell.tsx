@@ -322,17 +322,17 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
           if (state.role === "captain") useApp.getState().pingTrip();
           else useApp.getState().pingCustomer();
         }
-        const waiting =
-          state.role === "captain" ||
+        const activeOrder =
+          state.captainJobs.some((job) => job.status === "accepted") ||
           state.requests.some((job) => job.status === "sent" || job.status === "accepted" || job.status === "arrived" || job.status === "working");
-        delay = waiting ? 1000 : 2500;
+        delay = activeOrder ? 2000 : state.role === "captain" ? 5000 : 8000;
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : "";
         if (message && message !== "slow") {
           const shown = formWarn(message);
           if (shown) useApp.setState({ liveError: shown });
         }
-        delay = Math.min(2000, Math.max(700, delay + 300));
+        delay = Math.min(12_000, Math.max(2500, delay + 1500));
       } finally {
         window.clearTimeout(slow);
         busy = false;
@@ -344,11 +344,10 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       window.clearTimeout(timer);
       const hidden = document.visibilityState === "hidden";
       const state = useApp.getState();
-      const live =
-        state.role === "captain" ||
-        state.captainJobs.some((job) => job.status === "new" || job.status === "accepted") ||
+      const activeOrder =
+        state.captainJobs.some((job) => job.status === "accepted") ||
         state.requests.some((job) => job.status === "sent" || job.status === "accepted" || job.status === "arrived" || job.status === "working");
-      const wait = hidden ? (live ? 8000 : 20000) : delay;
+      const wait = hidden ? (activeOrder ? 20_000 : state.role === "captain" ? 35_000 : 45_000) : delay;
       timer = window.setTimeout(() => void tick(), wait);
     }
     function onShow() {
@@ -356,13 +355,11 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
         schedule();
         return;
       }
-      delay = 800;
-      since = 0;
+      delay = 2000;
       void tick();
     }
     function onOnline() {
-      delay = 1500;
-      since = 0;
+      delay = 2000;
       void tick();
     }
     function onMsg(event: MessageEvent) {
@@ -372,8 +369,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
         useApp.getState().setRole("captain");
         if (!window.location.pathname.startsWith("/captain")) void navigate({ to: "/captain/jobs" });
       }
-      delay = 1500;
-      since = 0;
+      delay = 2000;
       void tick();
     }
     void tick();

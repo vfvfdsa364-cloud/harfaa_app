@@ -286,6 +286,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ready(sql);
+    void import("@/lib/storage-prune.server").then((m) => m.maybePruneStorage(sql)).catch(() => undefined);
     const prevRows = await sql<{ payload: string }>`select payload from live_jobs where id = ${data.id} limit 1`;
     const prev = prevRows[0]?.payload ? (JSON.parse(prevRows[0].payload) as LiveJob) : null;
     if (!prev && data.touch !== "captain") {
@@ -527,21 +528,15 @@ export const pullLiveJobs = createServerFn({ method: "POST" })
       tradeId = "";
       wide = "";
     }
-    const { assertCanUse } = await import("@/lib/bans.server");
+    const { assertCanUse, getBannedMap } = await import("@/lib/bans.server");
     await assertCanUse(sql, phone, captain ? actor.phone : "");
-    const bannedRows = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
-    const banned = new Set(bannedRows.map((item) => item.phone.replace(/\s/g, "")));
-    const rows = await sql<{ payload: string }>`
-      select payload from live_jobs
-      where (
-        (${phone} <> '' and (phone = ${phone} or owner_phone = ${phone}))
-        or (${tradeId} <> '' and trade_id = ${tradeId} and (${wide} = '1' or city_id = ${data.cityId}))
-      )
-      and (${data.since}::bigint = 0 or updated_at > ${data.since}::bigint)
-      and (status in ('new', 'accepted') or updated_at > ${Date.now() - 36 * 60 * 60 * 1000}::bigint)
-      order by updated_at desc
-      limit 40
-    `;
+    const banned = await getBannedMap(sql);
+    const { livePullSql } = await import("@/lib/live-pull");
+    const pullQuery = livePullSql(
+      { phone, tradeId, cityId: data.cityId, wide, since: data.since },
+      Date.now() - 36 * 60 * 60 * 1000,
+    );
+    const rows = pullQuery ? await sql.query<{ payload: string }>(pullQuery.text, pullQuery.params) : [];
     const jobs = [];
     for (const row of rows) {
       const job = withoutOldTrip(JSON.parse(row.payload) as LiveJob);

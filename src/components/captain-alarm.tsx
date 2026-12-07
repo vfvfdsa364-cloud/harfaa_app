@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { captainWatch } from "@/lib/match-api";
+import type { CaptainMatchView } from "@/lib/match-types";
 import { captainDeviceKey } from "@/lib/device-key";
 import { playIncoming } from "@/lib/chime";
 import { useApp } from "@/lib/store";
@@ -28,35 +29,38 @@ export function CaptainAlarm({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active || !/^07\d{9}$/.test(phone)) return;
     let stop = false;
+    const handleView = (row: CaptainMatchView | null | undefined) => {
+      if (stop || !row) return;
+      const offer = (row.offers ?? []).find((item) => item.id && !item.revealed);
+      if (!offer) {
+        setJump("");
+        return;
+      }
+      setJump(offer.tradeName || "طلب قريب");
+      if (seen.current.has(offer.id)) return;
+      seen.current.add(offer.id);
+
+      const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
+      bridge?.incoming?.(
+        "⚡ طلب حرفة جديد عاجل!",
+        `${offer.tradeName || "طلب مهنة"} · زبون ينتظرك الآن. اضغط للموافقة فورا`,
+      );
+
+      if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500, 150, 800, 200, 800]);
+      if (useApp.getState().sounds) playIncoming();
+      const tag = `harfaa-jump-${offer.id.replace(/[^a-z0-9-]/gi, "").slice(0, 24)}`;
+      void showJobNotice("⚡ طلب زبون عاجل على موقعك", `${offer.tradeName || "حرفة"} · اضغط وافتح الطلب فوراً`, tag);
+    };
     const pull = (force = false) => {
       const key = keyRef.current;
       if (!key) return;
       const now = Date.now();
-      if (!force && document.visibilityState === "hidden" && now - lastPullRef.current < 3500) return;
+      const sharedAt = (window as unknown as { __harfaaWatchAt?: number }).__harfaaWatchAt ?? 0;
+      if (!force && now - sharedAt < 3500) return;
+      if (!force && document.visibilityState === "hidden" && now - lastPullRef.current < 25_000) return;
       lastPullRef.current = now;
       void captainWatch({ data: { deviceKey: key } })
-        .then((row) => {
-          if (stop) return;
-          const offer = (row.offers ?? []).find((item) => item.id && !item.revealed);
-          if (!offer) {
-            setJump("");
-            return;
-          }
-          setJump(offer.tradeName || "طلب قريب");
-          if (seen.current.has(offer.id)) return;
-          seen.current.add(offer.id);
-
-          const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
-          bridge?.incoming?.(
-            "⚡ طلب حرفة جديد عاجل!",
-            `${offer.tradeName || "طلب مهنة"} · زبون ينتظرك الآن. اضغط للموافقة فورا`,
-          );
-
-          if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500, 150, 800, 200, 800]);
-          if (useApp.getState().sounds) playIncoming();
-          const tag = `harfaa-jump-${offer.id.replace(/[^a-z0-9-]/gi, "").slice(0, 24)}`;
-          void showJobNotice("⚡ طلب زبون عاجل على موقعك", `${offer.tradeName || "حرفة"} · اضغط وافتح الطلب فوراً`, tag);
-        })
+        .then(handleView)
         .catch(() => undefined);
     };
     void captainDeviceKey(phone).then((key) => {
@@ -64,7 +68,10 @@ export function CaptainAlarm({ active }: { active: boolean }) {
       keyRef.current = key;
       pull(true);
     });
-    const timer = window.setInterval(() => pull(false), 1500);
+    const timer = window.setInterval(() => pull(false), 4000);
+    const onShared = (event: Event) => {
+      handleView((event as CustomEvent<CaptainMatchView>).detail);
+    };
     const onShow = () => {
       if (document.visibilityState === "visible") pull(true);
     };
@@ -74,11 +81,13 @@ export function CaptainAlarm({ active }: { active: boolean }) {
         pull(true);
       }
     };
+    window.addEventListener("harfaa:captain-watch", onShared);
     document.addEventListener("visibilitychange", onShow);
     navigator.serviceWorker?.addEventListener("message", onPush);
     return () => {
       stop = true;
       window.clearInterval(timer);
+      window.removeEventListener("harfaa:captain-watch", onShared);
       document.removeEventListener("visibilitychange", onShow);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };

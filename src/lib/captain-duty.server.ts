@@ -2,14 +2,31 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import type { Sql } from "@/lib/db";
 import { deskAccountState, type AccountState } from "@/lib/captain-duty";
 
-export async function ensureDuty(sql: Sql) {
-  await sql`alter table captain_settings add column if not exists availability text not null default 'AVAILABLE'`;
-  await sql`alter table captain_settings add column if not exists active_order_id text not null default ''`;
+const dutyReady = new WeakMap<object, Promise<void>>();
+const releaseSweep = new WeakMap<object, { at: number; pending?: Promise<void> }>();
+
+export function ensureDuty(sql: Sql) {
+  let pending = dutyReady.get(sql);
+  if (!pending) {
+    pending = (async () => {
+      await sql`alter table captain_settings add column if not exists availability text not null default 'AVAILABLE'`;
+      await sql`alter table captain_settings add column if not exists active_order_id text not null default ''`;
+    })().catch((err) => {
+      if (dutyReady.get(sql) === pending) dutyReady.delete(sql);
+      throw err;
+    });
+    dutyReady.set(sql, pending);
+  }
+  return pending;
 }
 
 export async function releaseFinished(sql: Sql) {
   await ensureDuty(sql);
-  await sql`
+  const now = Date.now();
+  const prev = releaseSweep.get(sql);
+  if (prev?.pending) return prev.pending;
+  if (prev && now - prev.at < 4_000) return;
+  const run = sql`
     update captain_settings
     set availability = 'AVAILABLE', active_order_id = ''
     where coalesce(active_order_id, '') <> ''
@@ -19,7 +36,16 @@ export async function releaseFinished(sql: Sql) {
           and j.status in ('accepted', 'matched')
           and j.stage in ('go', 'arrived', 'pay', 'work')
       )
-  `;
+  `
+    .then(() => {
+      releaseSweep.set(sql, { at: Date.now() });
+    })
+    .catch((err) => {
+      releaseSweep.delete(sql);
+      throw err;
+    });
+  releaseSweep.set(sql, { at: prev?.at ?? 0, pending: run });
+  return run;
 }
 
 export async function accountState(sql: Sql, phone: string): Promise<AccountState> {

@@ -2,7 +2,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -845,6 +845,14 @@ function OwnerPage() {
               <p key={`${file.plate}-${file.phone}`} className="border-b border-line py-2 text-sm last:border-0">{file.kind} {file.model} · {file.plate}<span dir="ltr" className="mt-1 block text-xs">{file.phone}</span></p>
             ))}
           </section>
+          <StorageCapacity
+            storage={brief.storage}
+            onPruned={(storage, removed) => {
+              setBrief((current) => (current ? { ...current, storage } : current));
+              flash(removed > 0 ? `تم تنظيف ${removed} سجل منتهي لتوفير السعة.` : "قاعدة البيانات نظيفة بالفعل.");
+            }}
+            onFail={(text) => flash(text, true)}
+          />
           <ChangeOwnerPin onDone={(text) => flash(text)} onFail={(text) => flash(text, true)} />
           <FactoryReset />
           <p className="px-1 text-xs leading-5 text-white/70">حرفة {brief.version} · {brief.trialOpen ? "التجربة مفتوحة" : "الدفع مفتوح"}</p>
@@ -950,6 +958,49 @@ function OwnerPage() {
       <Confirm ask={ask} onClose={() => setAsk(null)} />
       <Toast kind={fault ? "bad" : "ok"} text={toast} onClose={() => setToast("")} />
     </main>
+  );
+}
+
+function mb(bytes) {
+  return `${(Math.max(0, Number(bytes) || 0) / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function StorageCapacity({ storage, onPruned, onFail }) {
+  const [busy, setBusy] = useState(false);
+  const members = Number(storage?.membersTotal ?? 0);
+  const ratio = Math.min(100, Math.round((members / 1000) * 100));
+  async function prune() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await pruneStorageNow({ data: {} });
+      onPruned(res.storage, res.pruned.totalRemoved);
+    } catch (reason) {
+      onFail(reason instanceof Error ? reason.message : "تعذر تنظيف التخزين");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="grid gap-2 rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold">سعة التخزين وخطة 1,000 مستخدم نشط</h2>
+        <span className="rounded-full bg-palm-soft px-2.5 py-0.5 text-xs font-bold text-palm">{num(members)} / 1,000</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-sand/15">
+        <div className="h-full rounded-full bg-palm transition-all" style={{ width: `${ratio}%` }} />
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <p className="rounded-2xl bg-sand/5 p-2">الحجم الحالي: <strong dir="ltr">{mb(storage?.dbBytes)}</strong></p>
+        <p className="rounded-2xl bg-sand/5 p-2">الصور والملفات: <strong dir="ltr">{mb(storage?.mediaBytes)}</strong></p>
+        <p className="rounded-2xl bg-sand/5 p-2">المتوقع لـ 1,000 نشط: <strong dir="ltr">{mb(storage?.projected1000Bytes)}</strong></p>
+        <p className="rounded-2xl bg-sand/5 p-2">ملفات الكباتن: <strong>{num(storage?.filesCount ?? 0)}</strong> · الرسائل: <strong>{num(storage?.messagesCount ?? 0)}</strong></p>
+      </div>
+      <p className="text-xs leading-5 text-stone">الصور والوثائق مضغوطة تلقائياً، والطلبات المنتهية والدردشات القديمة وإثباتات التعديل المعتمدة تُنظّف دورياً.</p>
+      <button type="button" disabled={busy} onClick={() => void prune()} className="h-11 rounded-2xl bg-[#10233d] text-sm font-bold text-white disabled:opacity-50">
+        {busy ? "جارٍ التنظيف…" : "تنظيف السجلات المنتهية الآن"}
+      </button>
+    </section>
   );
 }
 

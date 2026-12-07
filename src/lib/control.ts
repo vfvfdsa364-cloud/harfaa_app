@@ -431,6 +431,21 @@ export const ownerBrief = createServerFn({ method: "POST" })
     for (const row of alarms) faults.push(`⚠️ ${row.message}${row.path ? ` · ${row.path}` : ""}`);
     const bans = await sql<{ phone: string; reason: string; created_at: number }>`select phone, reason, created_at from user_bans order by created_at desc limit 30`.catch(() => []);
     const memberCount = await sql<{ n: number }>`select count(*)::int as n from members`.catch(() => [{ n: 0 }]);
+    const { maybePruneStorage, storageHealthReport } = await import("@/lib/storage-prune.server");
+    await maybePruneStorage(sql).catch(() => undefined);
+    const storage = await storageHealthReport(sql).catch(() => ({
+      membersTotal: Number(memberCount[0]?.n ?? 0),
+      captainsCount: 0,
+      customersCount: 0,
+      jobsCount: 0,
+      messagesCount: Number(messages[0]?.n ?? 0),
+      filesCount: 0,
+      papersCount: Number(papers[0]?.n ?? 0),
+      dbBytes: 0,
+      mediaBytes: 0,
+      avgPerCaptainBytes: 0,
+      projected1000Bytes: 0,
+    }));
     const { openDeskRows, settleCaptainForms } = await import("@/lib/access.server");
     await settleCaptainForms(sql).catch(() => undefined);
     const refused = await sql<{ phone: string }>`
@@ -448,7 +463,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       age: number | null;
       fitness: string;
       has_photo: boolean;
-    }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 200`.catch(() => []);
+    }>`select phone, name, role, trade_id, city_id, address, age, fitness, (photo <> '') as has_photo from members where trashed_at is null order by updated_at desc limit 1500`.catch(() => []);
     const waiting = await openDeskRows(sql).catch(() => []);
     const people = members.filter((row) => row.role !== "captain" || !refusedSet.has(String(row.phone).replace(/\s/g, "")));
     const known = new Set(people.map((row) => `${row.phone}:${row.role}`));
@@ -509,8 +524,12 @@ export const ownerBrief = createServerFn({ method: "POST" })
     for (const row of approvedCaptains) showCaptain(row.phone, row.name, tradeFromDossier(row.address || ""), row.address || "");
     for (const row of radarCaptains) showCaptain(row.captain_id, "", row.craft_id || "", "");
     const trash = await sql<{ id: string; phone: string; label: string; days: number; purge_at: number; created_at: number }>`select id, phone, label, days, purge_at, created_at from owner_trash order by created_at desc limit 40`.catch(() => []);
+    const rosterCutoff = Date.now() - 60 * 24 * 60 * 60 * 1000;
     const roster = await sql<{ phone: string; owner_phone: string; status: string; updated_at: number }>`
       select phone, owner_phone, status, updated_at from live_jobs
+      where status in ('new', 'accepted') or updated_at > ${rosterCutoff}
+      order by updated_at desc
+      limit 2000
     `.catch(() => []);
     const bannedSet = new Set(bans.map((row) => row.phone));
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
@@ -563,6 +582,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       cancelled: count("cancelled"),
       papers: Number(papers[0]?.n ?? 0),
       messages: Number(messages[0]?.n ?? 0),
+      storage,
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },
       faults,
@@ -766,6 +786,8 @@ export const banUser = createServerFn({ method: "POST" })
       values (${data.phone}, ${data.reason}, ${now})
       on conflict (phone) do update set reason = ${data.reason}, created_at = ${now}
     `;
+    const { invalidateBansCache } = await import("@/lib/bans.server");
+    invalidateBansCache(sql);
     const rows = await sql<{ id: string; payload: string }>`select id, payload from live_jobs where phone = ${data.phone} or owner_phone = ${data.phone}`;
     for (const row of rows) {
       const job = JSON.parse(row.payload) as { status?: string; failReason?: string; updatedAt?: number };
@@ -960,6 +982,8 @@ export const liftBan = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const sql = await openOwner("liftBan");
     await sql`delete from user_bans where phone = ${data.phone}`;
+    const { invalidateBansCache } = await import("@/lib/bans.server");
+    invalidateBansCache(sql);
     return { ok: true as const };
   });
 
@@ -1103,6 +1127,16 @@ export const dropCaptainFile = createServerFn({ method: "POST" })
     await sql`delete from captain_files where phone = ${data.phone}`;
     await sql`delete from vehicle_papers where phone = ${data.phone}`.catch(() => undefined);
     return { ok: true as const };
+  });
+
+export const pruneStorageNow = createServerFn({ method: "POST" })
+  .validator(() => ({}))
+  .handler(async () => {
+    const sql = await openOwner("storage_prune");
+    const { runStoragePrune, storageHealthReport } = await import("@/lib/storage-prune.server");
+    const pruned = await runStoragePrune(sql);
+    const storage = await storageHealthReport(sql);
+    return { pruned, storage };
   });
 
 export const setTrial = createServerFn({ method: "POST" })

@@ -64,68 +64,73 @@ async function actor(deviceKey: string, phone?: string) {
   return requireActor(deviceKey, phone);
 }
 
+const matchTablesReady = new WeakMap<object, Promise<void>>();
+
 async function tables(sql: Sql) {
-  await sql`
-    create table if not exists captain_settings (
-      captain_id text primary key,
-      radar_enabled boolean not null default false,
-      smart_alerts_enabled boolean not null default false,
-      last_lat double precision,
-      last_lng double precision,
-      last_seen_at bigint,
-      craft_id text not null default '',
-      is_visible boolean not null default false
-    )
-  `;
-  await sql`create index if not exists captain_settings_geo on captain_settings (last_lat, last_lng)`;
-  await sql`alter table captain_settings add column if not exists last_accuracy double precision`.catch(() => undefined);
-  const { ensureDuty } = await import("@/lib/captain-duty.server");
-  await ensureDuty(sql);
-  await sql`
-    create table if not exists match_offers (
-      id text primary key,
-      order_id text not null,
-      captain_id text not null,
-      status text not null,
-      created_at bigint not null,
-      expires_at bigint not null
-    )
-  `;
-  await sql`
-    create table if not exists captain_rejections (
-      captain_id text primary key,
-      count integer not null default 0,
-      blocked_until bigint
-    )
-  `;
-  await sql`
-    create table if not exists match_state (
-      order_id text primary key,
-      status text not null,
-      captain_id text not null default '',
-      skipped text not null default '[]',
-      missed boolean not null default false,
-      updated_at bigint not null
-    )
-  `;
-  await sql`
-    create table if not exists match_notices (
-      id text primary key,
-      order_id text not null,
-      captain_id text not null,
-      attempt integer not null default 1,
-      created_at bigint not null,
-      ok boolean not null default false
-    )
-  `;
-  await sql`alter table live_jobs add column if not exists mode text not null default 'instant'`;
-  await sql`alter table live_jobs add column if not exists opened_at bigint`;
-  await sql`alter table live_jobs add column if not exists expires_at bigint`;
-  await sql`alter table live_jobs add column if not exists accepted_captain text not null default ''`;
-  await sql`alter table live_jobs add column if not exists client_key text not null default ''`;
-  await sql`alter table live_jobs add column if not exists created_at bigint`;
-  await sql`create unique index if not exists live_jobs_client_key_idx on live_jobs (phone, client_key) where client_key <> ''`.catch(() => undefined);
-  await sql`create unique index if not exists match_offers_one_win_idx on match_offers (order_id) where status in ('accepted', 'confirmed')`.catch(() => undefined);
+  const { oncePerDb } = await import("@/lib/db");
+  await oncePerDb(matchTablesReady, sql, async () => {
+    await sql`
+      create table if not exists captain_settings (
+        captain_id text primary key,
+        radar_enabled boolean not null default false,
+        smart_alerts_enabled boolean not null default false,
+        last_lat double precision,
+        last_lng double precision,
+        last_seen_at bigint,
+        craft_id text not null default '',
+        is_visible boolean not null default false
+      )
+    `;
+    await sql`create index if not exists captain_settings_geo on captain_settings (last_lat, last_lng)`;
+    await sql`alter table captain_settings add column if not exists last_accuracy double precision`.catch(() => undefined);
+    const { ensureDuty } = await import("@/lib/captain-duty.server");
+    await ensureDuty(sql);
+    await sql`
+      create table if not exists match_offers (
+        id text primary key,
+        order_id text not null,
+        captain_id text not null,
+        status text not null,
+        created_at bigint not null,
+        expires_at bigint not null
+      )
+    `;
+    await sql`
+      create table if not exists captain_rejections (
+        captain_id text primary key,
+        count integer not null default 0,
+        blocked_until bigint
+      )
+    `;
+    await sql`
+      create table if not exists match_state (
+        order_id text primary key,
+        status text not null,
+        captain_id text not null default '',
+        skipped text not null default '[]',
+        missed boolean not null default false,
+        updated_at bigint not null
+      )
+    `;
+    await sql`
+      create table if not exists match_notices (
+        id text primary key,
+        order_id text not null,
+        captain_id text not null,
+        attempt integer not null default 1,
+        created_at bigint not null,
+        ok boolean not null default false
+      )
+    `;
+    await sql`alter table live_jobs add column if not exists mode text not null default 'instant'`;
+    await sql`alter table live_jobs add column if not exists opened_at bigint`;
+    await sql`alter table live_jobs add column if not exists expires_at bigint`;
+    await sql`alter table live_jobs add column if not exists accepted_captain text not null default ''`;
+    await sql`alter table live_jobs add column if not exists client_key text not null default ''`;
+    await sql`alter table live_jobs add column if not exists created_at bigint`;
+    await sql`create unique index if not exists live_jobs_client_key_idx on live_jobs (phone, client_key) where client_key <> ''`.catch(() => undefined);
+    await sql`create unique index if not exists match_offers_one_win_idx on match_offers (order_id) where status in ('accepted', 'confirmed')`.catch(() => undefined);
+  });
 }
 
 function on(value: unknown) {
@@ -211,8 +216,8 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   await settleCaptainForms(sql).catch(() => undefined);
   const limit = job.pinned ? MATCH_KM : RADAR_KM;
   const now = Date.now();
-  const banned = await sql<{ phone: string }>`select phone from user_bans`.catch(() => []);
-  const blocked = new Set(banned.map((row) => row.phone.replace(/\s/g, "")));
+  const { getBannedMap } = await import("@/lib/bans.server");
+  const blocked = await getBannedMap(sql);
   const skip = new Set(skipped);
   const rows = await sql<Settings & { city_id: string; settings_craft: string; dossier: string }>`
     select d.phone as captain_id,
@@ -497,56 +502,100 @@ async function expireOffers(sql: Sql) {
   }
 }
 
-async function sweepPath(sql: Sql) {
-  await expireOffers(sql);
-  const { releaseFinished, markFree } = await import("@/lib/captain-duty.server");
-  await releaseFinished(sql);
+const pathSweep = new WeakMap<object, { at: number; pending?: Promise<void> }>();
+
+async function sweepPath(sql: Sql, force = false) {
   const now = Date.now();
-  const stale = await sql<{ id: string; payload: string }>`
-    select id, payload from live_jobs
-    where status in ('accepted', 'matched')
-      and stage in ('confirm', 'offer', 'ask', 'fee')
-      and updated_at > 0
-      and updated_at <= ${now - MATCH_OPEN_MS}
-    limit 30
-  `.catch(() => []);
-  for (const row of stale) {
-    const job = JSON.parse(row.payload) as LiveJob;
-    if (job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work") continue;
-    const captain = String(job.makerId ?? "").replace(/\s/g, "");
-    if (captain) await markFree(sql, captain, job.id);
-    await writeJob(sql, { ...job, status: "declined", failReason: "انتهى وقت الاتفاق" });
-    await sql`update match_state set status = 'closed', missed = false, updated_at = ${now} where order_id = ${job.id}`.catch(() => undefined);
-    await sql`update match_offers set status = 'expired' where order_id = ${job.id} and status = 'pending'`.catch(() => undefined);
-    tell(job.phone, "customer", job.id);
-    if (captain) tell(captain, "captain", job.id);
+  const prev = pathSweep.get(sql);
+  if (!force) {
+    if (prev?.pending) return prev.pending;
+    if (prev && now - prev.at < 3_000) return;
   }
+  const run = (async () => {
+    await expireOffers(sql);
+    const { releaseFinished, markFree } = await import("@/lib/captain-duty.server");
+    await releaseFinished(sql);
+    const stamp = Date.now();
+    const stale = await sql<{ id: string; payload: string }>`
+      select id, payload from live_jobs
+      where status in ('accepted', 'matched')
+        and stage in ('confirm', 'offer', 'ask', 'fee')
+        and updated_at > 0
+        and updated_at <= ${stamp - MATCH_OPEN_MS}
+      limit 30
+    `.catch(() => []);
+    for (const row of stale) {
+      const job = JSON.parse(row.payload) as LiveJob;
+      if (job.stage === "go" || job.stage === "arrived" || job.stage === "pay" || job.stage === "work") continue;
+      const captain = String(job.makerId ?? "").replace(/\s/g, "");
+      if (captain) await markFree(sql, captain, job.id);
+      await writeJob(sql, { ...job, status: "declined", failReason: "انتهى وقت الاتفاق" });
+      await sql`update match_state set status = 'closed', missed = false, updated_at = ${stamp} where order_id = ${job.id}`.catch(() => undefined);
+      await sql`update match_offers set status = 'expired' where order_id = ${job.id} and status = 'pending'`.catch(() => undefined);
+      tell(job.phone, "customer", job.id);
+      if (captain) tell(captain, "captain", job.id);
+    }
+    pathSweep.set(sql, { at: Date.now() });
+  })().catch((err) => {
+    pathSweep.delete(sql);
+    throw err;
+  });
+  pathSweep.set(sql, { at: prev?.at ?? 0, pending: run });
+  return run;
 }
 
+type CardProfile = {
+  at: number;
+  name: string;
+  tradeId: string;
+  tradeName: string;
+  rating: number;
+  reviews: number;
+  jobs: number;
+  photo?: string;
+};
+const cardCache = new Map<string, CardProfile>();
+
 async function captainCard(sql: Sql, captainId: string, km: number, reveal: boolean): Promise<MatchCaptainCard> {
-  const member = await sql<{ name: string; trade_id: string; photo: string | null }>`select name, trade_id, photo from members where phone = ${captainId} limit 1`;
-  const rank = await sql<{ score: number; reviews: number }>`select score, reviews from captain_rank where phone = ${captainId} limit 1`.catch(() => []);
-  const done = await sql<{ n: number }>`
-    select count(*) as n from live_jobs
-    where status = 'done' and payload like ${`%"makerId":"${captainId}"%`}
-  `.catch(() => [{ n: 0 }]);
+  const now = Date.now();
+  let cached = cardCache.get(captainId);
+  if (!cached || now - cached.at > 25_000) {
+    const member = await sql<{ name: string; trade_id: string; photo: string | null }>`select name, trade_id, photo from members where phone = ${captainId} limit 1`;
+    const rank = await sql<{ score: number; reviews: number }>`select score, reviews from captain_rank where phone = ${captainId} limit 1`.catch(() => []);
+    const done = await sql<{ n: number }>`
+      select count(*) as n from live_jobs
+      where status = 'done' and (accepted_captain = ${captainId} or payload like ${`%"makerId":"${captainId}"%`})
+    `.catch(() => [{ n: 0 }]);
+    const tradeId = member[0]?.trade_id ?? "";
+    const photo = String(member[0]?.photo ?? "");
+    cached = {
+      at: now,
+      name: member[0]?.name || "الكابتن",
+      tradeId,
+      tradeName: tradeById(tradeId)?.name ?? "حرفة",
+      rating: Number(rank[0]?.score ?? 0),
+      reviews: Number(rank[0]?.reviews ?? 0),
+      jobs: Number(done[0]?.n ?? 0),
+      ...(photo.startsWith("data:image/jpeg") && photo.length < 90_000 ? { photo } : {}),
+    };
+    if (cardCache.size > 500) cardCache.clear();
+    cardCache.set(captainId, cached);
+  }
   const spot = await sql<{ last_lat: number | null; last_lng: number | null }>`
     select last_lat, last_lng from captain_settings where captain_id = ${captainId} limit 1
   `;
-  const tradeId = member[0]?.trade_id ?? "";
-  const photo = String(member[0]?.photo ?? "");
   return {
-    name: member[0]?.name || "الكابتن",
-    tradeId,
-    tradeName: tradeById(tradeId)?.name ?? "حرفة",
+    name: cached.name,
+    tradeId: cached.tradeId,
+    tradeName: cached.tradeName,
     years: 0,
-    rating: Number(rank[0]?.score ?? 0),
-    reviews: Number(rank[0]?.reviews ?? 0),
-    jobs: Number(done[0]?.n ?? 0),
+    rating: cached.rating,
+    reviews: cached.reviews,
+    jobs: cached.jobs,
     km,
     lat: spot[0]?.last_lat == null ? null : Number(spot[0].last_lat),
     lng: spot[0]?.last_lng == null ? null : Number(spot[0].last_lng),
-    ...(photo.startsWith("data:image/jpeg") && photo.length < 90_000 ? { photo } : {}),
+    ...(cached.photo ? { photo: cached.photo } : {}),
     ...(reveal ? { phone: captainId } : {}),
   };
 }
@@ -611,6 +660,8 @@ export async function relinkByPhones(orderId: string) {
   await fillWave(sql, job, skippedOf(state?.skipped ?? "[]"), false);
 }
 
+const openPullSweep = new WeakMap<object, { at: number; pending?: Promise<void> }>();
+
 export async function heartbeat(data: { lat: number; lng: number; accuracy?: number | null; tradeId?: string; deviceKey: string }) {
   const who = await actor(data.deviceKey);
   if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
@@ -620,16 +671,26 @@ export async function heartbeat(data: { lat: number; lng: number; accuracy?: num
   const sql = await getSql();
   await tables(sql);
   const now = Date.now();
-  const rows = await sql<{ radar_enabled: boolean }>`select radar_enabled from captain_settings where captain_id = ${who.phone} limit 1`;
+  const rows = await sql<{ radar_enabled: boolean; craft_id: string }>`
+    select radar_enabled, coalesce(craft_id, '') as craft_id from captain_settings where captain_id = ${who.phone} limit 1
+  `;
   if (!rows[0]) {
     await setRadar({ radarEnabled: true, smartAlertsEnabled: true, deviceKey: data.deviceKey });
   }
-  const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
-  const dossier = await sql<{ address: string }>`
-    select coalesce(nullif(address, ''), '') as address from desk_codes where phone = ${who.phone} and purpose = 'captain' limit 1
-  `.catch(() => []);
   const sent = tradeOf(data.tradeId || "")?.id || tradeFromDossier(data.tradeId || "");
-  const craft = sent || member[0]?.trade_id || tradeFromDossier(dossier[0]?.address ?? "");
+  let craft = sent || rows[0]?.craft_id || "";
+  if (!craft) {
+    const member = await sql<{ trade_id: string }>`select trade_id from members where phone = ${who.phone} limit 1`;
+    const dossier = member[0]?.trade_id
+      ? []
+      : await sql<{ address: string }>`
+          select coalesce(nullif(address, ''), '') as address from desk_codes where phone = ${who.phone} and purpose = 'captain' limit 1
+        `.catch(() => []);
+    craft = member[0]?.trade_id || tradeFromDossier(dossier[0]?.address ?? "");
+    if (craft) {
+      await sql`update members set trade_id = ${craft} where phone = ${who.phone} and coalesce(trade_id, '') = ''`.catch(() => undefined);
+    }
+  }
   const accuracy = Number(data.accuracy);
   const known = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 5000;
   await sql`
@@ -641,29 +702,36 @@ export async function heartbeat(data: { lat: number; lng: number; accuracy?: num
       craft_id = case when ${craft} <> '' then ${craft} else captain_settings.craft_id end
     where captain_id = ${who.phone}
   `;
-  if (craft) {
-    await sql`update members set trade_id = ${craft} where phone = ${who.phone} and coalesce(trade_id, '') = ''`.catch(() => undefined);
-  }
   await pullOpen(sql, 40);
   return { ok: true as const };
 }
 
 async function pullOpen(sql: Sql, limit: number) {
   const now = Date.now();
-  const rows = await sql<{ id: string }>`
-    select id from live_jobs
-    where accepted_captain = '' and expires_at > ${now}
-      and status not in ('cancelled', 'done', 'declined', 'accepted')
-    order by updated_at desc
-    limit ${limit}
-  `.catch(() => []);
-  for (const row of rows) {
-    const job = await readJob(sql, row.id).catch(() => null);
-    if (!job) continue;
-    const state = await stateOf(sql, job.id);
-    if (!state || state.missed || state.status === "matched") continue;
-    await fillWave(sql, job, skippedOf(state.skipped ?? "[]")).catch(() => undefined);
-  }
+  const prev = openPullSweep.get(sql);
+  if (prev?.pending) return prev.pending;
+  if (prev && now - prev.at < 4_000) return;
+  const run = (async () => {
+    const rows = await sql<{ id: string }>`
+      select id from live_jobs
+      where accepted_captain = '' and expires_at > ${now}
+        and status not in ('cancelled', 'done', 'declined', 'accepted')
+      order by updated_at desc
+      limit ${limit}
+    `.catch(() => []);
+    for (const row of rows) {
+      const job = await readJob(sql, row.id).catch(() => null);
+      if (!job) continue;
+      const state = await stateOf(sql, job.id);
+      if (!state || state.missed || state.status === "matched") continue;
+      await fillWave(sql, job, skippedOf(state.skipped ?? "[]")).catch(() => undefined);
+    }
+    openPullSweep.set(sql, { at: Date.now() });
+  })().catch(() => {
+    openPullSweep.delete(sql);
+  });
+  openPullSweep.set(sql, { at: prev?.at ?? 0, pending: run });
+  return run;
 }
 
 const searchGate = new Map<string, Promise<CustomerMatchView>>();
@@ -734,7 +802,6 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
   const { assertCaptainApproved } = await import("@/lib/captain-duty.server");
   if (who.role !== "owner") await assertCaptainApproved(sql, who.phone);
   await withTransaction(async (tx) => {
-    await tables(tx);
     const owned = await tx<OfferRow>`
       select id, order_id, captain_id, status, created_at, expires_at
       from match_offers where id = ${data.offerId} and captain_id = ${who.phone}
@@ -825,7 +892,6 @@ export async function customerRespond(data: { orderId: string; accept: boolean; 
   if (who.phone !== job.phone.replace(/\s/g, "")) throw new Error("هذه العملية لصاحب الحساب فقط.");
   const now = Date.now();
   await withTransaction(async (tx) => {
-    await tables(tx);
     const state = await stateOf(tx, job.id);
     if (!state || state.status !== "matched" || !state.captain_id) throw new Error("لم يُقبل الطلب من كابتن بعد.");
     const taken = await tx<OfferRow>`
@@ -961,56 +1027,76 @@ export async function customerWatch(orderId: string, deviceKey: string, phone?: 
   return { orderId, phase: "searching", expiresAt: waveEnds, captain: null, quote: job.quote, mode };
 }
 
-export async function rosterPulse() {
-  const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  await tables(sql);
-  const { settleCaptainForms } = await import("@/lib/access.server");
-  await settleCaptainForms(sql).catch(() => undefined);
-  const captains = await sql<{ trade_id: string; city_id: string; phone: string; dossier: string; age: number | null }>`
-    select d.phone,
-           coalesce(nullif(m.trade_id, ''), nullif(cs.craft_id, ''), '') as trade_id,
-           coalesce(m.city_id, '') as city_id,
-           m.age as age,
-           coalesce(d.address, '') as dossier
-    from desk_codes d
-    left join members m on m.phone = d.phone and m.trashed_at is null
-    left join captain_settings cs on cs.captain_id = d.phone
-    where d.purpose = 'captain'
-      and coalesce(d.approved_at, 0) > 0
-      and (coalesce(d.rejected_at, 0) <= 0 or coalesce(d.approved_at, 0) >= coalesce(d.rejected_at, 0))
-  `.catch(() => []);
-  const customers = await sql<{ n: number }>`
-    select count(*)::int as n from members where coalesce(role, 'customer') <> 'captain' and trashed_at is null
-  `.catch(() => [{ n: 0 }]);
-  const { readCaptainFacts } = await import("@/lib/captain-form");
-  const { TRADES, CITIES } = await import("@/data/catalog");
-  const trades = new Map<string, { n: number; ready: number }>();
-  const cities = new Map<string, { n: number; ready: number }>();
-  let ready = 0;
-  for (const row of captains) {
-    const phone = String(row.phone ?? "").replace(/\s/g, "");
-    if (!/^07\d{9}$/.test(phone)) continue;
-    const facts = readCaptainFacts(row.dossier || "", TRADES, CITIES, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
-    if (facts.gaps.length || !tradeById(facts.tradeId)) continue;
-    const id = facts.tradeId;
-    const slot = trades.get(id) ?? { n: 0, ready: 0 };
-    slot.n += 1;
-    slot.ready += 1;
-    const city = cities.get(facts.cityId) ?? { n: 0, ready: 0 };
-    city.n += 1;
-    city.ready += 1;
-    ready += 1;
-    trades.set(id, slot);
-    cities.set(facts.cityId, city);
-  }
-  return {
-    captains: ready,
-    customers: Number(customers[0]?.n ?? 0),
-    ready,
-    trades: [...trades.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
-    cities: [...cities.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
-  };
+type RosterSummary = {
+  captains: number;
+  customers: number;
+  ready: number;
+  trades: { id: string; n: number; ready: number }[];
+  cities: { id: string; n: number; ready: number }[];
+};
+let rosterCache: { at: number; data: RosterSummary } | null = null;
+let rosterInflight: Promise<RosterSummary> | null = null;
+
+export async function rosterPulse(): Promise<RosterSummary> {
+  const now = Date.now();
+  if (rosterCache && now - rosterCache.at < 15_000) return rosterCache.data;
+  if (rosterInflight) return rosterInflight;
+  rosterInflight = (async () => {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await tables(sql);
+    const { settleCaptainForms } = await import("@/lib/access.server");
+    await settleCaptainForms(sql).catch(() => undefined);
+    const captains = await sql<{ trade_id: string; city_id: string; phone: string; dossier: string; age: number | null }>`
+      select d.phone,
+             coalesce(nullif(m.trade_id, ''), nullif(cs.craft_id, ''), '') as trade_id,
+             coalesce(m.city_id, '') as city_id,
+             m.age as age,
+             coalesce(d.address, '') as dossier
+      from desk_codes d
+      left join members m on m.phone = d.phone and m.trashed_at is null
+      left join captain_settings cs on cs.captain_id = d.phone
+      where d.purpose = 'captain'
+        and coalesce(d.approved_at, 0) > 0
+        and (coalesce(d.rejected_at, 0) <= 0 or coalesce(d.approved_at, 0) >= coalesce(d.rejected_at, 0))
+    `.catch(() => []);
+    const customers = await sql<{ n: number }>`
+      select count(*)::int as n from members where coalesce(role, 'customer') <> 'captain' and trashed_at is null
+    `.catch(() => [{ n: 0 }]);
+    const { readCaptainFacts } = await import("@/lib/captain-form");
+    const { TRADES, CITIES } = await import("@/data/catalog");
+    const trades = new Map<string, { n: number; ready: number }>();
+    const cities = new Map<string, { n: number; ready: number }>();
+    let ready = 0;
+    for (const row of captains) {
+      const phone = String(row.phone ?? "").replace(/\s/g, "");
+      if (!/^07\d{9}$/.test(phone)) continue;
+      const facts = readCaptainFacts(row.dossier || "", TRADES, CITIES, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
+      if (facts.gaps.length || !tradeById(facts.tradeId)) continue;
+      const id = facts.tradeId;
+      const slot = trades.get(id) ?? { n: 0, ready: 0 };
+      slot.n += 1;
+      slot.ready += 1;
+      const city = cities.get(facts.cityId) ?? { n: 0, ready: 0 };
+      city.n += 1;
+      city.ready += 1;
+      ready += 1;
+      trades.set(id, slot);
+      cities.set(facts.cityId, city);
+    }
+    const data: RosterSummary = {
+      captains: ready,
+      customers: Number(customers[0]?.n ?? 0),
+      ready,
+      trades: [...trades.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
+      cities: [...cities.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
+    };
+    rosterCache = { at: Date.now(), data };
+    return data;
+  })().finally(() => {
+    rosterInflight = null;
+  });
+  return rosterInflight;
 }
 
 async function missedOpenOffers(

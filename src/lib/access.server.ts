@@ -126,50 +126,54 @@ function cookieOptions(maxAge: number) {
   return { httpOnly: true, secure, sameSite: "lax" as const, path: "/", maxAge, ...(domain ? { domain } : {}) };
 }
 
+const accessSchemaReady = new WeakMap<object, Promise<void>>();
+
 async function db() {
-  const { getSql } = await import("@/lib/db");
+  const { getSql, oncePerDb } = await import("@/lib/db");
   const sql = await getSql();
   await warmSessionSecret(sql);
-  await sql`
-    create table if not exists sms_codes (
-      phone text not null,
-      purpose text not null,
-      code_hash text not null,
-      expires_at bigint not null,
-      used_at bigint,
-      attempts int not null default 0,
-      locked_until bigint not null default 0,
-      sent_at bigint not null,
-      primary key (phone, purpose)
-    )
-  `;
-  await sql`
-    create table if not exists auth_lockouts (
-      id text primary key,
-      fails int not null default 0,
-      locked_until bigint not null default 0
-    )
-  `;
-  await sql`
-    create table if not exists account_sessions (
-      token_hash text primary key,
-      phone text not null,
-      expires_at bigint not null
-    )
-  `;
-  await sql`alter table account_sessions add column if not exists device_hash text`;
-  await sql`alter table account_sessions add column if not exists role text`;
-  await sql`alter table account_sessions add column if not exists user_id text`;
-  await sql`alter table account_sessions add column if not exists revoked_at bigint`;
-  await sql`
-    create table if not exists signed_devices (
-      phone text not null,
-      key_hash text not null,
-      bound_at bigint not null,
-      revoked_at bigint,
-      primary key (phone, key_hash)
-    )
-  `;
+  await oncePerDb(accessSchemaReady, sql, async () => {
+    await sql`
+      create table if not exists sms_codes (
+        phone text not null,
+        purpose text not null,
+        code_hash text not null,
+        expires_at bigint not null,
+        used_at bigint,
+        attempts int not null default 0,
+        locked_until bigint not null default 0,
+        sent_at bigint not null,
+        primary key (phone, purpose)
+      )
+    `;
+    await sql`
+      create table if not exists auth_lockouts (
+        id text primary key,
+        fails int not null default 0,
+        locked_until bigint not null default 0
+      )
+    `;
+    await sql`
+      create table if not exists account_sessions (
+        token_hash text primary key,
+        phone text not null,
+        expires_at bigint not null
+      )
+    `;
+    await sql`alter table account_sessions add column if not exists device_hash text`;
+    await sql`alter table account_sessions add column if not exists role text`;
+    await sql`alter table account_sessions add column if not exists user_id text`;
+    await sql`alter table account_sessions add column if not exists revoked_at bigint`;
+    await sql`
+      create table if not exists signed_devices (
+        phone text not null,
+        key_hash text not null,
+        bound_at bigint not null,
+        revoked_at bigint,
+        primary key (phone, key_hash)
+      )
+    `;
+  });
   return sql;
 }
 
@@ -380,24 +384,29 @@ async function issueSession(sql: Awaited<ReturnType<typeof db>>, phone: string, 
   setCookie(SESSION_COOKIE, signToken(token), cookieOptions(SESSION_MS / 1000));
 }
 
+const deskSchemaReady = new WeakMap<object, Promise<void>>();
+
 export async function deskReady(sql: Awaited<ReturnType<typeof db>>) {
-  await sql`
-    create table if not exists desk_codes (
-      phone text not null,
-      purpose text not null,
-      name text not null default '',
-      code text not null,
-      device_hash text not null default '',
-      created_at bigint not null,
-      approved_at bigint,
-      primary key (phone, purpose)
-    )
-  `;
-  await sql`alter table desk_codes add column if not exists email text not null default ''`;
-  await sql`alter table desk_codes add column if not exists address text not null default ''`;
-  await sql`alter table desk_codes add column if not exists rejected_at bigint`;
-  await sql`alter table desk_codes add column if not exists reviewed_at bigint`;
-  await sql`alter table desk_codes add column if not exists fix_at bigint`;
+  const { oncePerDb } = await import("@/lib/db");
+  await oncePerDb(deskSchemaReady, sql, async () => {
+    await sql`
+      create table if not exists desk_codes (
+        phone text not null,
+        purpose text not null,
+        name text not null default '',
+        code text not null,
+        device_hash text not null default '',
+        created_at bigint not null,
+        approved_at bigint,
+        primary key (phone, purpose)
+      )
+    `;
+    await sql`alter table desk_codes add column if not exists email text not null default ''`;
+    await sql`alter table desk_codes add column if not exists address text not null default ''`;
+    await sql`alter table desk_codes add column if not exists rejected_at bigint`;
+    await sql`alter table desk_codes add column if not exists reviewed_at bigint`;
+    await sql`alter table desk_codes add column if not exists fix_at bigint`;
+  });
 }
 
 export async function accountHold(sql: Awaited<ReturnType<typeof db>>, phone: string, purpose: "customer" | "captain") {
@@ -569,47 +578,72 @@ async function refuseCaptainForm(sql: Awaited<ReturnType<typeof db>>, phone: str
   return body;
 }
 
+const settleSweep = new WeakMap<object, { at: number; pending?: Promise<void> }>();
+
 /** ينسخ الحرفة والمحافظة والعمر إلى بطاقة اللوحة، ويرفض الاستمارة إذا بقي نقص. */
-export async function settleCaptainForms(sql: Awaited<ReturnType<typeof db>>) {
+export async function settleCaptainForms(sql: Awaited<ReturnType<typeof db>>, force = false) {
   await deskReady(sql);
-  const rows = await sql<{ phone: string; name: string; address: string; trade_id: string; city_id: string; age: number | null }>`
-    select d.phone, d.name, coalesce(d.address, '') as address,
-           coalesce(m.trade_id, '') as trade_id,
-           coalesce(m.city_id, '') as city_id,
-           m.age
-    from desk_codes d
-    left join members m on m.phone = d.phone and m.trashed_at is null
-    where d.purpose = 'captain'
-      and coalesce(d.approved_at, 0) > 0
-      and coalesce(d.rejected_at, 0) <= 0
-  `.catch(() => []);
   const now = Date.now();
-  for (const row of rows) {
-    const phone = String(row.phone ?? "").replace(/\s/g, "");
-    if (!/^07\d{9}$/.test(phone)) {
-      await refuseCaptainForm(sql, row.phone, ["الهاتف"]);
-      continue;
-    }
-    const facts = await captainFacts(row.address, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
-    if (facts.gaps.length) {
-      await refuseCaptainForm(sql, row.phone, facts.gaps);
-      continue;
-    }
-    const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
-    await sql`
-      insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
-      values (${row.phone}, ${name}, ${"captain"}, ${facts.tradeId}, ${facts.cityId}, ${row.address}, ${facts.age}, ${""}, ${""}, ${now}, ${now}, null)
-      on conflict (phone) do update set
-        role = case when members.role = 'owner' then members.role else 'captain' end,
-        name = case when members.name <> '' then members.name else excluded.name end,
-        trade_id = case when coalesce(members.trade_id, '') = '' then excluded.trade_id else members.trade_id end,
-        city_id = case when coalesce(members.city_id, '') = '' then excluded.city_id else members.city_id end,
-        age = case when members.age is null or members.age < 18 then excluded.age else members.age end,
-        address = case when coalesce(members.address, '') = '' then excluded.address else members.address end,
-        trashed_at = null,
-        updated_at = ${now}
-    `;
+  const prev = settleSweep.get(sql);
+  if (!force) {
+    if (prev?.pending) return prev.pending;
+    if (prev && now - prev.at < 30_000) return;
   }
+  const run = (async () => {
+    const rows = await sql<{ phone: string; name: string; address: string; trade_id: string; city_id: string; age: number | null }>`
+      select d.phone, d.name, coalesce(d.address, '') as address,
+             coalesce(m.trade_id, '') as trade_id,
+             coalesce(m.city_id, '') as city_id,
+             m.age
+      from desk_codes d
+      left join members m on m.phone = d.phone and m.trashed_at is null
+      where d.purpose = 'captain'
+        and coalesce(d.approved_at, 0) > 0
+        and coalesce(d.rejected_at, 0) <= 0
+        and (
+          m.phone is null
+          or m.trashed_at is not null
+          or m.role not in ('captain', 'owner')
+          or coalesce(m.trade_id, '') = ''
+          or coalesce(m.city_id, '') = ''
+          or m.age is null
+          or m.age < 18
+          or coalesce(m.address, '') = ''
+        )
+    `.catch(() => []);
+    for (const row of rows) {
+      const phone = String(row.phone ?? "").replace(/\s/g, "");
+      if (!/^07\d{9}$/.test(phone)) {
+        await refuseCaptainForm(sql, row.phone, ["الهاتف"]);
+        continue;
+      }
+      const facts = await captainFacts(row.address, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
+      if (facts.gaps.length) {
+        await refuseCaptainForm(sql, row.phone, facts.gaps);
+        continue;
+      }
+      const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+      await sql`
+        insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
+        values (${row.phone}, ${name}, ${"captain"}, ${facts.tradeId}, ${facts.cityId}, ${row.address}, ${facts.age}, ${""}, ${""}, ${now}, ${now}, null)
+        on conflict (phone) do update set
+          role = case when members.role = 'owner' then members.role else 'captain' end,
+          name = case when members.name <> '' then members.name else excluded.name end,
+          trade_id = case when coalesce(members.trade_id, '') = '' then excluded.trade_id else members.trade_id end,
+          city_id = case when coalesce(members.city_id, '') = '' then excluded.city_id else members.city_id end,
+          age = case when members.age is null or members.age < 18 then excluded.age else members.age end,
+          address = case when coalesce(members.address, '') = '' then excluded.address else members.address end,
+          trashed_at = null,
+          updated_at = ${now}
+      `;
+    }
+    settleSweep.set(sql, { at: Date.now() });
+  })().catch((err) => {
+    settleSweep.delete(sql);
+    throw err;
+  });
+  settleSweep.set(sql, { at: prev?.at ?? 0, pending: run });
+  return run;
 }
 
 function deskOpen(approved: unknown, rejected: unknown) {

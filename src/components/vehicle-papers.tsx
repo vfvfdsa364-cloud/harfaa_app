@@ -7,6 +7,7 @@ import { saveVehiclePaper } from "@/lib/vehicle";
 import { saveRevision } from "@/lib/revision";
 import { useApp, type CaptainProfile } from "@/lib/store";
 import { deliveryTrade, passengerTrade } from "@/lib/order-status";
+import { IMAGE_BUDGETS, canvasToBudgetJpeg, shrinkImageToBudget } from "@/lib/image-fit";
 
 const KINDS = ["سيارة", "باص", "كوستر", "بيك أب", "شاحنة", "تريلة", "تنكر", "قلاب", "حفارة", "شفل", "بلدوزر", "كرين", "كريدر", "حادلة", "رافعة", "باكر", "بوم"];
 const LICENSES = ["خصوصي", "عمومي", "شاحنات", "معدات ثقيلة"];
@@ -138,7 +139,7 @@ export function VehiclePapers({ captain }: { captain: CaptainProfile }) {
     return (
       <form onSubmit={submit} className="grid min-w-0 gap-3 border-t border-line/50 py-3.5">
         <p className="font-bold">الصورة الشخصية</p>
-        <Upload label="صورة الوجه" hint="واضحة، وتُحفظ للإدارة فقط" filled={Boolean(portrait)} onPick={(file) => void shrinkImage(file, 640).then(setPortrait).catch(() => setError("تعذر فتح الصورة."))} />
+        <Upload label="صورة الوجه" hint="واضحة، وتُحفظ للإدارة فقط" filled={Boolean(portrait)} onPick={(file) => void shrinkImageToBudget(file, IMAGE_BUDGETS.portraitMaxPx, IMAGE_BUDGETS.portraitBytes).then(setPortrait).catch(() => setError("تعذر فتح الصورة."))} />
         {error && <p role="alert" className="text-sm font-medium text-[#9f1d1d]">{error}</p>}
         {sent && <p className="text-sm font-semibold text-[#146c36]">رُفعت الصورة والمعلومات إلى الإدارة. بانتظار الموافقة.</p>}
         <button type="submit" disabled={busy} className="h-12 rounded-2xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-50">{busy ? "جارٍ الإرسال…" : "إرسال"}</button>
@@ -154,11 +155,11 @@ export function VehiclePapers({ captain }: { captain: CaptainProfile }) {
       return;
     }
     if (file.type.startsWith("image/")) {
-      setDocData(await shrinkImage(file, 1280));
+      setDocData(await shrinkImageToBudget(file, IMAGE_BUDGETS.docMaxPx, IMAGE_BUDGETS.docBytes));
       setDocName(file.name);
       return;
     }
-    if (file.size > 900_000) {
+    if (file.size > 320_000) {
       setError("ملف PDF كبير. صوّر المستند بصورة أصغر.");
       return;
     }
@@ -335,19 +336,19 @@ export function VehiclePapers({ captain }: { captain: CaptainProfile }) {
                           </div>
                         </>
                       )}
-                      <Upload label="الصورة الشخصية" hint="صورة واضحة للوجه" filled={Boolean(portrait)} onPick={(file) => void shrinkImage(file, 640).then(setPortrait).catch(() => setError("تعذر فتح الصورة."))} />
+                      <Upload label="الصورة الشخصية" hint="صورة واضحة للوجه" filled={Boolean(portrait)} onPick={(file) => void shrinkImageToBudget(file, IMAGE_BUDGETS.portraitMaxPx, IMAGE_BUDGETS.portraitBytes).then(setPortrait).catch(() => setError("تعذر فتح الصورة."))} />
                       {portrait && <img src={portrait} alt="" className="mx-auto size-20 rounded-full object-cover ring-2 ring-[#e0a100]" />}
                       {vehicle && (
                         <>
                           <Upload label="صورة السنوية" hint={holder === "driver" ? "عقد العمل أو الوكالة" : "سنوية المركبة أو المعدة"} filled={Boolean(docData)} onPick={(file) => void onFile(file)} />
-                          <Upload label="صورة إجازة السوق" hint="إجازة قيادة سارية" filled={Boolean(license)} onPick={(file) => void shrinkImage(file, 1280).then(setLicense).catch(() => setError("تعذر فتح الإجازة."))} />
+                          <Upload label="صورة إجازة السوق" hint="إجازة قيادة سارية" filled={Boolean(license)} onPick={(file) => void shrinkImageToBudget(file, IMAGE_BUDGETS.docMaxPx, IMAGE_BUDGETS.docBytes).then(setLicense).catch(() => setError("تعذر فتح الإجازة."))} />
                         </>
                       )}
                       {vehicle && saved?.sentAt ? (
                         <label className="grid gap-1 text-sm font-medium">
                           وثيقة رسمية تثبت التعديل
                           <span className="text-xs font-normal text-stone">تُطلب بعد أول تسجيل للمركبة فقط.</span>
-                          <input type="file" accept="image/*,application/pdf" className="text-sm" onChange={(e) => void shrinkImage(e.target.files?.[0], 1000).then(setProof).catch(() => setError("تعذر فتح الوثيقة."))} />
+                          <input type="file" accept="image/*,application/pdf" className="text-sm" onChange={(e) => void shrinkImageToBudget(e.target.files?.[0], IMAGE_BUDGETS.docMaxPx, IMAGE_BUDGETS.docBytes).then(setProof).catch(() => setError("تعذر فتح الوثيقة."))} />
                         </label>
                       ) : null}
                       <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#fff6d8] px-3 py-3 text-sm font-bold text-[#8a6400]">
@@ -397,53 +398,36 @@ function readFile(file: File) {
   });
 }
 
-async function shrinkImage(file: File | undefined, max: number) {
-  if (!file) return "";
-  const data = await readFile(file);
-  const image = new Image();
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error("لم تُفتح الصورة."));
-    image.src = data;
-  });
-  const scale = Math.min(1, max / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.72);
-}
-
 async function dossierJpeg({ lines, portrait, license }: { lines: string[]; portrait: string; license: string }) {
   const canvas = document.createElement("canvas");
-  canvas.width = 900;
-  canvas.height = 1200;
+  canvas.width = IMAGE_BUDGETS.dossierWidth;
+  canvas.height = IMAGE_BUDGETS.dossierHeight;
   const pen = canvas.getContext("2d");
   if (!pen) throw new Error("تعذر إنشاء الملف.");
   pen.fillStyle = "#f7f4ee";
   pen.fillRect(0, 0, canvas.width, canvas.height);
   pen.fillStyle = "#146c36";
-  pen.fillRect(0, 0, canvas.width, 120);
+  pen.fillRect(0, 0, canvas.width, 96);
   pen.fillStyle = "#ffffff";
-  pen.font = "700 42px sans-serif";
+  pen.font = "700 34px sans-serif";
   pen.direction = "rtl";
   pen.textAlign = "right";
-  pen.fillText("حرفة — ملف الكابتن الرسمي", 860, 74);
+  pen.fillText("حرفة — ملف الكابتن الرسمي", 688, 60);
   const photo = await loadImage(portrait);
-  pen.drawImage(photo, 60, 160, 220, 260);
+  pen.drawImage(photo, 48, 128, 176, 208);
   if (license) {
     const card = await loadImage(license);
-    pen.drawImage(card, 60, 440, 220, 140);
+    pen.drawImage(card, 48, 352, 176, 112);
   }
   pen.fillStyle = "#10233d";
-  pen.font = "600 32px sans-serif";
+  pen.font = "600 26px sans-serif";
   lines.forEach((line, index) => {
-    pen.fillText(line, 860, 200 + index * 48);
+    pen.fillText(line, 688, 160 + index * 38);
   });
-  pen.font = "500 26px sans-serif";
-  pen.fillText("فترة التجربة مجانية. لا تحويل مالي إلى الإدارة.", 860, 1080);
-  pen.fillText("الملف محفوظ لدى إدارة التطبيق فقط.", 860, 1130);
-  return { url: canvas.toDataURL("image/jpeg", 0.8), width: canvas.width, height: canvas.height };
+  pen.font = "500 20px sans-serif";
+  pen.fillText("فترة التجربة مجانية. لا تحويل مالي إلى الإدارة.", 688, 864);
+  pen.fillText("الملف محفوظ لدى إدارة التطبيق فقط.", 688, 904);
+  return { url: canvasToBudgetJpeg(canvas, IMAGE_BUDGETS.dossierBytes), width: canvas.width, height: canvas.height };
 }
 
 function loadImage(src: string) {

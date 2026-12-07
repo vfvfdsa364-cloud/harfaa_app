@@ -19,7 +19,7 @@ export const saveMember = createServerFn({ method: "POST" })
     const age = Number(row.age);
     const photo = String(row.photo ?? "");
     const deviceKey = String((row as { deviceKey?: string }).deviceKey ?? "");
-    if (photo && (!photo.startsWith("data:image/jpeg;base64,") || photo.length > 500000)) throw new Error("الصورة كبيرة");
+    if (photo && (!photo.startsWith("data:image/jpeg;base64,") || photo.length > 200_000)) throw new Error("الصورة كبيرة");
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
     return {
       phone,

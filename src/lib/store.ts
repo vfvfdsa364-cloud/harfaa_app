@@ -1390,7 +1390,7 @@ export const useApp = create<Store>()(
           if (req.pinned) continue;
           if (req.status === "done" || req.status === "cancelled" || req.status === "declined") continue;
           const moved = req.deviceLat == null || req.deviceLng == null || kmBetween(here, { lat: req.deviceLat, lng: req.deviceLng }) > 0.02;
-          if (!moved && now - (req.syncedAt ?? 0) < 2000) continue;
+          if (!moved && now - (req.syncedAt ?? 0) < 6000) continue;
           const nextReq = { ...req, deviceLat: here.lat, deviceLng: here.lng, syncedAt: now };
           set({ requests: get().requests.map((item) => (item.id === req.id ? nextReq : item)) });
           if (req.status === "sent") shareLive(requestAsJob(nextReq));

@@ -14,18 +14,30 @@ function allow(key: string, limit = 40) {
   return (row.n += 1), true;
 }
 
-async function ready(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>) {
-  await sql`
-    create table if not exists job_messages (
-      id text primary key,
-      job_id text not null,
-      sender text not null,
-      kind text not null,
-      body text not null,
-      duration_ms integer not null default 0,
-      created_at bigint not null
-    )
-  `;
+const chatReady = new WeakMap<object, Promise<void>>();
+
+function ready(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>) {
+  let pending = chatReady.get(sql);
+  if (!pending) {
+    pending = sql`
+      create table if not exists job_messages (
+        id text primary key,
+        job_id text not null,
+        sender text not null,
+        kind text not null,
+        body text not null,
+        duration_ms integer not null default 0,
+        created_at bigint not null
+      )
+    `
+      .then(() => undefined)
+      .catch((err) => {
+        if (chatReady.get(sql) === pending) chatReady.delete(sql);
+        throw err;
+      });
+    chatReady.set(sql, pending);
+  }
+  return pending;
 }
 
 function deviceOf(input: unknown) {
