@@ -524,13 +524,28 @@ export function walletTopupGate() {
 }
 
 export async function startWalletTopup(amount: number, deviceKey = "", handset = "") {
-  void deviceKey;
-  const { accountPhone } = await import("@/lib/account-session.server");
-  const session = await accountPhone();
   const clean = handset.replace(/\s/g, "");
+  const { accountPhone } = await import("@/lib/account-session.server");
+  const session = await accountPhone().catch(() => "");
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
-  const phone = await payableCaptain(sql, session, clean);
+  let phone = await payableCaptain(sql, session, clean);
+  const keyOk = /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey);
+  if (!phone && keyOk && /^07\d{9}$/.test(clean)) {
+    const { openCaptain } = await import("@/lib/access.server");
+    try {
+      const actor = await openCaptain(clean, deviceKey);
+      if (actor.role === "captain" || actor.role === "owner") phone = actor.phone;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "هذه العملية للكابتن فقط.") {
+        phone = await payableCaptain(sql, clean, clean);
+        if (phone) await openCaptain(clean, deviceKey);
+      } else if (message) {
+        throw error;
+      }
+    }
+  }
   if (!phone) throw new Error("سجّل دخول الكابتن أولاً");
   if (!TOPUP_AMOUNTS.includes(amount)) throw new Error("الفئة غير معتمدة");
   limitPayer(phone);
