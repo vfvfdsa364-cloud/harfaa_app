@@ -157,7 +157,6 @@ function RequestsPage() {
             const agreed = req.stage === "ask";
             const rideMeter = passengerTrade(req.tradeId);
             const timeMeter = timedBill(trade?.unit ?? "", req.byTime);
-            const activeTrip = req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived");
             const stale = searchStale(req.status, req.createdAt, now);
             const state = refused ? orderStatusLabel({ ...req, role: "customer" }) : stale ? "انتهى البحث" : dealLabel({ ...req, role: "customer" });
             const inProgress = !refused && !stale && dealStatusOf(req) === "IN_PROGRESS";
@@ -204,6 +203,7 @@ function RequestsPage() {
                         {req.makerPhoto ? <img src={req.makerPhoto} alt="" className="size-8 rounded-full object-cover" /> : null}
                         <span>{req.makerName ?? "طلب مفتوح"}{city?.name ? ` · ${city.name}` : ""}</span>
                       </p>
+                      {req.note ? <p className="mt-1 line-clamp-2 text-xs leading-5 text-stone">{req.note}</p> : null}
                     </div>
                   </div>
                   {isTimedTrade(req.tradeId, req.byTime) && (
@@ -219,11 +219,6 @@ function RequestsPage() {
                   )}
                   {req.rig && <p className="mt-2 rounded-xl bg-[#e7f6ee] px-3 py-2 text-xs font-bold leading-5 text-[#10233d]">مركبة الكابتن للتحقق: {req.rig}</p>}
                   {asking && <CustomerPrice orderId={req.id} quote={req.quote ?? 0} bids={req.bids} />}
-                  {sealed && !activeTrip && !shopVisit(req.tradeId, req.meet) && req.status !== "done" && validPoint(req.lat, req.lng) && (
-                    <a href={wazeNav(validPoint(req.lat, req.lng)!)} target="_blank" rel="noreferrer" className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
-                      شاهد الطريق على ويز
-                    </a>
-                  )}
                   {sealed && shopVisit(req.tradeId, req.meet) && req.status !== "done" && (
                     <ReverseCustomerArrivalCard
                       orderId={req.id}
@@ -256,16 +251,7 @@ function RequestsPage() {
                       ) : (
                         <p className="due-flash rounded-2xl px-3 py-3 text-sm font-bold">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
                       )}
-                      {shopVisit(req.tradeId, req.meet) ? (
-                        <div className="grid grid-cols-2 gap-2">
-                          <a href={wazeNav(validPoint(req.captainLat, req.captainLng) ?? cityPoint(req.cityId))} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
-                            موقع الكابتن
-                          </a>
-                          <a href={mapsNav(validPoint(req.captainLat, req.captainLng) ?? cityPoint(req.cityId))} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
-                            خرائط
-                          </a>
-                        </div>
-                      ) : validPoint(req.lat, req.lng) ? (
+                      {!shopVisit(req.tradeId, req.meet) && validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">
                           <a href={wazeNav(validPoint(req.lat, req.lng)!)} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
                             ويز
@@ -274,7 +260,7 @@ function RequestsPage() {
                             خرائط
                           </a>
                         </div>
-                      ) : null}
+                      )}
                       <LiveTrack
                         tradeId={req.tradeId}
                         status={req.status}
@@ -321,30 +307,27 @@ function RequestsPage() {
                     <Dispute id={req.id} role="customer" status={req.status} by={req.disputeBy} reason={req.disputeReason} state={req.disputeState} />
                   )}
                   {req.failReason && <p className="mt-1 text-sm text-stone">{req.failReason}</p>}
-                  {req.note ? <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{req.note}</p> : null}
                   {!refused && req.status !== "done" && (
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                      <Link to="/chats" className="flex h-10 items-center justify-center rounded-xl bg-[#10233d] text-sm font-bold text-white">
-                        المحادثة مع الكابتن
+                    <div className="mt-3 flex gap-2">
+                      <Link to="/chats" className="flex h-10 flex-1 items-center justify-center rounded-xl bg-[#10233d] text-xs font-bold text-white">
+                        محادثة
                       </Link>
                       {req.makerPhone && req.status !== "sent" && telHref(req.makerPhone) ? (
-                        <a href={telHref(req.makerPhone)} className="flex h-10 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
-                          اتصل بالكابتن
+                        <a href={telHref(req.makerPhone)} className="flex h-10 flex-1 items-center justify-center rounded-xl bg-[#146c36] text-xs font-bold text-white">
+                          اتصال
                         </a>
-                      ) : (
-                        <span className="flex h-10 items-center justify-center rounded-xl text-sm font-bold text-stone ring-1 ring-line">اتصل بالكابتن</span>
+                      ) : null}
+                      {req.makerName && req.status !== "sent" && (
+                        <a
+                          href={waHref(req.receiverPhone || "", familyNote({ captain: req.makerName, trade: trade?.name ?? "حرفة", phone: req.makerPhone || "", rig: req.rig }))}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex h-10 flex-1 items-center justify-center rounded-xl bg-white text-xs font-bold text-[#146c36] ring-1 ring-[#146c36]"
+                        >
+                          واتساب
+                        </a>
                       )}
                     </div>
-                  )}
-                  {req.makerName && req.status !== "sent" && req.status !== "done" && req.status !== "cancelled" && (
-                    <a
-                      href={waHref(req.receiverPhone || "", familyNote({ captain: req.makerName, trade: trade?.name ?? "حرفة", phone: req.makerPhone || "", rig: req.rig }))}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2 flex h-10 w-full items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]"
-                    >
-                      طمئن العائلة عبر واتساب
-                    </a>
                   )}
                   {terminal && (
                     <button type="button" onClick={() => removeRequest(req.id)} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line">

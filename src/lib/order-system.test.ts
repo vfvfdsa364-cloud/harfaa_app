@@ -107,4 +107,15 @@ test("reversed flow applies exclusively to shop visits while keeping normal visi
   assert.match(chime, /export function playCaptainArrivePing\(\)/);
 });
 
+test("compressed 1-tap order dialog uses smart defaults and guarantees delivery with cityPoint fallback", () => {
+  const dialog = readFileSync(new URL("../components/request-dialog.tsx", import.meta.url), "utf8");
+  const requests = readFileSync(new URL("../routes/requests.tsx", import.meta.url), "utf8");
 
+  assert.match(dialog, /setPrice\(String\(defaultPrice\)\)/);
+  assert.match(dialog, /setMore\(false\)/);
+  assert.match(dialog, /fallbackPin = point \?\? cityPoint\(cityId\)/);
+  assert.match(dialog, /\(builtNote \|\| `طلب \$\{trade\?\.name \?\? "حرفة"\}`\)/);
+  assert.match(dialog, /إرسال الطلب الآن/);
+  assert.doesNotMatch(dialog, /!way && booking/);
+  assert.match(requests, /line-clamp-2/);
+});

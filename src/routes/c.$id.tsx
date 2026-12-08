@@ -151,7 +151,7 @@ function TradePage() {
         className="need-pulse mt-5 flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-4 text-start"
       >
         <span>
-          <span className="block text-base font-bold">هنا ستجد كل ما تحتاجه عند الكابتن المناسب. اضغط للمزيد</span>
+          <span className="block text-base font-bold">اطلب كابتن الآن — إرسال سريع</span>
         </span>
         <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-copper text-on-copper">
           <Send className="size-5" />

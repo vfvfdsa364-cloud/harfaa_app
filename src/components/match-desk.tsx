@@ -567,12 +567,6 @@ export function CaptainMatch() {
               </div>
             </div>
 
-            {offer.mode === "open" && (
-              <p className="mt-1.5 rounded-lg bg-sand/60 px-2.5 py-1 text-[11px] leading-4 text-stone">
-                ℹ️ موافقتك تحوّله إلى طلب سريع ويبقى بحصتك ٥ دقائق للمحادثة.
-              </p>
-            )}
-
             {offer.note && (
               <div className="mt-2">
                 <CompactNote note={offer.note} />
@@ -793,11 +787,11 @@ export function CustomerMatch({ orderId, createdAt, status }: { orderId: string;
     return (
       <div className="mb-4">
         {view?.mode === "open" ? (
-          <button type="button" disabled={busy} onClick={engage} className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#146c36] px-4 text-base font-bold text-white disabled:opacity-60">
-            {busy ? "جارٍ النقل إلى التنفيذ…" : "الطلب مفتوح أمام الكباتن"}
+          <button type="button" disabled={busy} onClick={engage} className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#146c36] px-4 text-sm font-bold text-white disabled:opacity-60">
+            {busy ? "جاري الفتح..." : "الطلب مفتوح أمام الكباتن"}
           </button>
         ) : (
-          <p className="flex h-11 items-center justify-center rounded-full bg-[#123a66] px-4 text-sm font-bold text-white">جارِ البحث عن أقرب كابتن حرفة على موقعك</p>
+          <p className="flex h-11 items-center justify-center rounded-full bg-[#123a66] px-4 text-sm font-bold text-white">نبحث عن أقرب كابتن متاح الآن...</p>
         )}
         {seconds != null && view && <p className="mt-2 text-center text-sm font-bold">{leftLabel(view.expiresAt, now)}</p>}
       </div>
