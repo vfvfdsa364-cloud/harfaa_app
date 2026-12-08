@@ -122,7 +122,7 @@ function WakeSwitch({ captain }: { captain: CaptainProfile }) {
   }, [armed, captain]);
 
   return (
-    <>
+    <div>
       <button
         type="button"
         disabled={waking || armed}
@@ -133,12 +133,19 @@ function WakeSwitch({ captain }: { captain: CaptainProfile }) {
             setWaking(false);
           });
         }}
-        className={cn("mt-3 w-full rounded-2xl px-4 py-3 text-start text-sm font-semibold text-white", armed ? "bg-[#146c36]" : "bg-[#1c1712]")}
+        className={cn(
+          "flex h-8 w-full items-center justify-between rounded-xl px-2.5 text-xs font-semibold text-white transition-colors",
+          armed ? "bg-[#146c36]/90" : "bg-white/10 hover:bg-white/15"
+        )}
       >
-        {waking ? copy.waking : armed ? copy.wakeOn : copy.wakeOff}
+        <span className="flex items-center gap-1.5 truncate">
+          <span className={cn("size-2 rounded-full shrink-0", armed ? "bg-white" : "bg-white/40")} />
+          <span className="truncate">{waking ? copy.waking : armed ? copy.wakeOn : copy.wakeOff}</span>
+        </span>
+        <span className="shrink-0 text-[11px] text-white/70">{armed ? "شغال" : "تفعيل"}</span>
       </button>
-      {wake && wake !== "on" && <p className="mt-2 text-sm font-semibold text-[#9f1d1d]">{wake}</p>}
-    </>
+      {wake && wake !== "on" && <p className="mt-1 text-xs font-semibold text-[#9f1d1d]">{wake}</p>}
+    </div>
   );
 }
 
@@ -159,30 +166,37 @@ function Board({ captain }: { captain: CaptainProfile }) {
       <DayNote role="captain" />
       <FormAlert text={captainFormWarn(captain)} />
       <CaptainReadiness />
-      <section className="overflow-hidden rounded-[1.75rem] bg-[#1c1712] text-[#fff8f4]">
-        <div className="flex items-center gap-3 p-4">
-          {captain.photo?.startsWith("data:image/") ? (
-            <img src={captain.photo} alt="" className="size-14 shrink-0 rounded-2xl object-cover" />
-          ) : (
-            <AppMark captain className="size-14 shrink-0 rounded-2xl object-cover" />
-          )}
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold leading-tight">{captain.name}</h1>
-            <p className="truncate text-sm text-white/70">{trade?.name ?? copy.trade}</p>
+      <section className="overflow-hidden rounded-2xl bg-[#1c1712] text-[#fff8f4] shadow-sm">
+        <div className="flex items-center justify-between gap-3 p-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {captain.photo?.startsWith("data:image/") ? (
+              <img src={captain.photo} alt="" className="size-11 shrink-0 rounded-xl object-cover" />
+            ) : (
+              <AppMark captain className="size-11 shrink-0 rounded-xl object-cover" />
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold leading-tight">{captain.name}</h1>
+              <p className="truncate text-xs text-white/70">{trade?.name ?? copy.trade}</p>
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={captain.available}
+            onClick={() => setAvailable(!captain.available)}
+            className={cn(
+              "flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors",
+              captain.available ? "bg-[#146c36] text-white" : "bg-white/10 text-white/60"
+            )}
+          >
+            <span className={cn("size-2 rounded-full", captain.available ? "bg-white animate-pulse" : "bg-white/40")} />
+            <span>{captain.available ? copy.visible : copy.stopped}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={captain.available}
-          onClick={() => setAvailable(!captain.available)}
-          className={cn("flex h-12 w-full items-center justify-between px-4 text-sm font-bold", captain.available ? "bg-[#146c36]" : "bg-black")}
-        >
-          <span>{captain.available ? copy.visible : copy.stopped}</span>
-          <span>{captain.available ? copy.on : copy.off}</span>
-        </button>
+        <div className="border-t border-white/10 bg-black/25 px-3 py-1.5">
+          <WakeSwitch captain={captain} />
+        </div>
       </section>
-      <WakeSwitch captain={captain} />
       <CaptainMatch />
       {accepted.map((job) => (
         <div key={job.id} className="mt-3">

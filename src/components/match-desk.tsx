@@ -19,6 +19,7 @@ import { orderStatusLabel } from "@/lib/order-status";
 import { replayCustomerRequest, useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
 import { showJobNotice } from "@/lib/wake-push";
+import { cn } from "@/lib/cn";
 
 function left(expiresAt: number, now: number) {
   return Math.max(0, Math.ceil((expiresAt - now) / 1000));
@@ -166,6 +167,44 @@ export function RadarSwitches() {
   );
 }
 
+function CompactNote({ note }: { note: string }) {
+  if (!note) return null;
+  const lines = note
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const isKeyVal = lines.some((l) => l.includes(":") || l.includes("："));
+  if (isKeyVal && lines.length > 1) {
+    return (
+      <div className="flex flex-wrap gap-1.5 rounded-xl bg-sand/60 p-2">
+        {lines.map((line, idx) => {
+          const parts = line.split(/[:：]/);
+          if (parts.length >= 2) {
+            const k = parts[0].trim();
+            const v = parts.slice(1).join(":").trim();
+            return (
+              <span key={idx} className="inline-flex items-center gap-1 rounded-md bg-paper px-2 py-0.5 text-xs shadow-xs ring-1 ring-line/50">
+                <span className="text-[11px] text-stone">{k}:</span>
+                <span className="text-xs font-bold text-ink">{v}</span>
+              </span>
+            );
+          }
+          return (
+            <span key={idx} className="inline-block rounded-md bg-paper px-2 py-0.5 text-xs font-semibold text-ink shadow-xs ring-1 ring-line/50">
+              {line}
+            </span>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <div className="max-h-24 overflow-y-auto rounded-xl bg-sand/60 p-2 text-xs leading-5 text-ink whitespace-pre-line">
+      {note}
+    </div>
+  );
+}
+
 function PriceChoice({
   busy,
   quote,
@@ -179,35 +218,57 @@ function PriceChoice({
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   return (
-    <div className="mt-4 grid gap-2">
-      <button type="button" disabled={busy || !quote} onClick={() => onRun("agree")} className="h-12 rounded-xl bg-[#146c36] font-bold text-white">
-        {copy.agree}
+    <div className="mt-3 grid gap-2">
+      <button
+        type="button"
+        disabled={busy || !quote}
+        onClick={() => onRun("agree")}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#146c36] text-sm font-bold text-white shadow-sm transition-all active:scale-[0.99] disabled:opacity-50"
+      >
+        <span>{copy.agree}</span>
+        {quote ? <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold text-white">{iqd(quote)}</span> : null}
       </button>
-      <button type="button" disabled={busy} onClick={() => setOpen((value) => !value)} className="h-12 rounded-xl bg-[#123a66] font-bold text-white">
-        {copy.counter}
-      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            "flex h-10 items-center justify-center rounded-xl text-xs font-bold transition-colors disabled:opacity-50",
+            open ? "bg-copper text-on-copper" : "bg-[#123a66] text-white"
+          )}
+        >
+          {copy.counter}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onRun("decline")}
+          className="flex h-10 items-center justify-center rounded-xl bg-[#9f1d1d]/10 text-xs font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]/20 transition-colors hover:bg-[#9f1d1d] hover:text-white disabled:opacity-50"
+        >
+          {copy.decline}
+        </button>
+      </div>
       {open && (
-        <div className="grid grid-cols-[1fr_auto] gap-2">
+        <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
           <input
             inputMode="numeric"
             value={amount}
             onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
             placeholder={copy.amount}
-            className="h-12 rounded-xl bg-sand px-3"
+            className="h-10 rounded-xl bg-sand px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-copper"
+            autoFocus
           />
           <button
             type="button"
             disabled={busy || Number(amount) < 1000}
             onClick={() => onRun("counter", Number(amount))}
-            className="h-12 rounded-xl bg-copper px-4 font-bold text-on-copper"
+            className="h-10 rounded-xl bg-copper px-3.5 text-xs font-bold text-on-copper disabled:opacity-50"
           >
             {copy.send}
           </button>
         </div>
       )}
-      <button type="button" disabled={busy} onClick={() => onRun("decline")} className="h-12 rounded-xl bg-[#9f1d1d] font-bold text-white">
-        {copy.decline}
-      </button>
     </div>
   );
 }
@@ -355,16 +416,31 @@ export function CaptainMatch() {
     return (
       <div>
         {error && <MatchError text={error} onRetry={pull} />}
-        <article className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-          <p className="text-sm font-bold text-[#146c36]">{saved ? copy.saved : copy.waiting}</p>
-          <h2 className="mt-1 text-xl font-bold">{offer.fullName}</h2>
-          <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
-          <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
-          <p className="mt-2 text-sm text-stone">{distanceLabel(offer.km)}</p>
-          <p className="mt-2 text-sm font-bold" dir="ltr">{offer.phone}</p>
-          {offer.quote ? <p className="due-flash mt-2 inline-block rounded-xl px-3 py-1.5 text-sm font-bold">{copy.price} {iqd(offer.quote)}</p> : null}
+        <article className="mt-2.5 overflow-hidden rounded-2xl bg-paper p-3.5 ring-1 ring-line shadow-sm">
+          <div className="flex items-center justify-between gap-2 border-b border-line/60 pb-2">
+            <span className="text-xs font-bold text-[#146c36]">{saved ? copy.saved : copy.waiting}</span>
+            <span className="text-xs text-stone">📍 {distanceLabel(offer.km)}</span>
+          </div>
+          <div className="mt-2 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-bold leading-tight text-ink">{offer.fullName}</h2>
+              <p className="mt-0.5 truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+            </div>
+            {offer.quote ? (
+              <span className="due-flash inline-flex flex-col items-center rounded-xl px-2.5 py-1 text-center font-bold">
+                <span className="text-[10px] text-stone leading-tight">{copy.price}</span>
+                <span className="text-sm font-extrabold text-[#146c36]">{iqd(offer.quote)}</span>
+              </span>
+            ) : null}
+          </div>
+          {offer.note && (
+            <div className="mt-2">
+              <CompactNote note={offer.note} />
+            </div>
+          )}
+          <p className="mt-2 text-xs font-bold text-stone" dir="ltr">{offer.phone}</p>
           {saved && (
-            <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
+            <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-11 items-center justify-center rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm">
               {copy.follow}
             </Link>
           )}
@@ -375,18 +451,59 @@ export function CaptainMatch() {
   return (
     <div>
       {error && <MatchError text={error} onRetry={pull} />}
-      <p className="mt-3 text-sm font-bold">{offers.length === 1 ? copy.one : `${offers.length} ${copy.many}`}</p>
+      <p className="mt-2 text-xs font-bold text-stone">{offers.length === 1 ? copy.one : `${offers.length} ${copy.many}`}</p>
       {offers.map((offer) => {
         const seconds = offer.expiresAt ? leftLabel(offer.expiresAt, now) : "";
         return (
-          <article key={offer.id} className="mt-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-            <p className="text-sm font-bold text-[#146c36]">{offer.mode === "open" ? copy.open : copy.instant} · {seconds}</p>
-            {offer.mode === "open" && <p className="mt-1 text-xs leading-5 text-stone">موافقتك تحوّله إلى طلب سريع. يبقى في طلباتي ضمن حصتك ٥ دقائق، والمحادثة تكمل حتى يصير شغلاً.</p>}
-            <h2 className="mt-1 text-xl font-bold">{offer.firstName}</h2>
-            <p className="mt-1 text-sm font-bold">{offer.tradeName}</p>
-            <p className="mt-2 whitespace-pre-line text-sm leading-6">{offer.note}</p>
-            <p className="mt-2 text-sm text-stone">{offer.km >= 0 ? distanceLabel(offer.km) : "موقع الهاتف"}</p>
-            <p className={offer.quote ? "due-flash mt-2 inline-block rounded-xl px-3 py-1.5 text-sm font-bold" : "mt-2 text-sm font-bold"}>{offer.quote ? `${copy.customerPrice} ${iqd(offer.quote)}` : copy.noPrice}</p>
+          <article key={offer.id} className="mt-2 overflow-hidden rounded-2xl bg-paper p-3.5 ring-1 ring-line shadow-sm">
+            <div className="flex items-center justify-between gap-2 border-b border-line/60 pb-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#146c36]/10 px-2 py-0.5 text-xs font-bold text-[#146c36]">
+                  <span className="size-1.5 rounded-full bg-[#146c36] animate-pulse" />
+                  {offer.mode === "open" ? copy.open : copy.instant}
+                </span>
+                {seconds && (
+                  <span className="rounded-md bg-sand px-2 py-0.5 text-xs font-bold text-stone">
+                    ⏳ {seconds}
+                  </span>
+                )}
+              </div>
+              <span className="shrink-0 text-xs font-medium text-stone flex items-center gap-1">
+                📍 {offer.km >= 0 ? distanceLabel(offer.km) : "موقع الهاتف"}
+              </span>
+            </div>
+
+            <div className="mt-2 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-bold leading-tight text-ink">{offer.firstName}</h2>
+                <p className="mt-0.5 truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+              </div>
+              <div className="shrink-0 text-start">
+                {offer.quote ? (
+                  <span className="due-flash inline-flex flex-col items-center rounded-xl px-2.5 py-1 text-center font-bold">
+                    <span className="text-[10px] text-stone leading-tight">{copy.customerPrice}</span>
+                    <span className="text-sm font-extrabold text-[#146c36]">{iqd(offer.quote)}</span>
+                  </span>
+                ) : (
+                  <span className="rounded-lg bg-sand px-2.5 py-1 text-xs font-bold text-stone">
+                    {copy.noPrice}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {offer.mode === "open" && (
+              <p className="mt-1.5 rounded-lg bg-sand/60 px-2.5 py-1 text-[11px] leading-4 text-stone">
+                ℹ️ موافقتك تحوّله إلى طلب سريع ويبقى بحصتك ٥ دقائق للمحادثة.
+              </p>
+            )}
+
+            {offer.note && (
+              <div className="mt-2">
+                <CompactNote note={offer.note} />
+              </div>
+            )}
+
             {offer.id && (
               <PriceChoice
                 busy={busy}

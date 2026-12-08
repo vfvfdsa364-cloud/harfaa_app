@@ -94,6 +94,8 @@ export function CaptainAlarm({ active }: { active: boolean }) {
   }, [active, phone]);
 
   if (!active || !jump) return null;
+  const onCaptain = typeof window !== "undefined" && (window.location.pathname === "/captain" || window.location.pathname === "/captain/");
+  if (onCaptain) return null;
   return (
     <Link to="/captain" className="block bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg animate-pulse">
       ⚡ طلب زبون قريب على موقع هاتفك · {jump} · اضغط للموافقة فوراً

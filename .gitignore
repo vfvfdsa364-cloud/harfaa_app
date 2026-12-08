@@ -9,3 +9,10 @@ dist
 *.keystore
 android/.gradle
 android/**/build
+public/assets/aistudio/
+public/assets/
+*.mp4
+*.mov
+*.avi
+*.wmv
+*.mkv
