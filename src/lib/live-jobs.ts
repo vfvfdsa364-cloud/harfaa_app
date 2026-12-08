@@ -307,11 +307,15 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     await assertCanUse(sql, row.phone, row.ownerPhone ?? "");
     const { chargeJob } = await import("@/lib/wallet");
     const { withTransaction } = await import("@/lib/db");
-    const verifiedCaptain = actor.role === "captain" || actor.role === "owner"
+    const prevMaker = String(prev?.makerId ?? "").replace(/\s/g, "");
+    const rowMaker = String(row.makerId ?? "").replace(/\s/g, "");
+    const verifiedCaptain = (actor.role === "captain" || actor.role === "owner") && actor.phone === rowMaker
       ? actor.phone
       : prev && prev.makerId && prev.makerId === row.makerId && (prev.status === "accepted" || prev.status === "matched")
-        ? String(prev.makerId ?? "").replace(/\s/g, "")
-        : "";
+        ? prevMaker
+        : prev && prevMaker && prevMaker === rowMaker && (prev.status === "accepted" || prev.status === "matched" || prev.status === "arrived" || prev.status === "working")
+          ? prevMaker
+          : "";
     await withTransaction(async (tx) => {
       await chargeJob(tx, {
         id: row.id,

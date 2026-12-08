@@ -1,28 +1,12 @@
 import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
+import { CaptainEarningsReport } from "@/captain/earnings-report";
 import { HarfaWallet } from "@/components/harfa-wallet";
 import { Shell } from "@/components/shell";
 import { cashCommission } from "@/lib/credit";
+import { feeOfJob, jobAmount, waivedPayment } from "@/lib/earnings-report";
 import { iqd, timeAgo } from "@/lib/format";
-import { paymentSplit } from "@/lib/receipt";
-import { useApp, type Payment } from "@/lib/store";
-
-function jobAmount(job: { earned?: number | null; quote?: number | null }) {
-  const earned = Math.round(job.earned ?? 0);
-  if (earned > 0) return earned;
-  return Math.max(0, Math.round(job.quote ?? 0));
-}
-
-function waived(pay: Payment) {
-  return pay.method === "trial" || pay.note.includes("مجانية") || pay.note.includes("لم تُستقطع");
-}
-
-function feeOf(amount: number, pay?: Payment) {
-  if (pay && waived(pay)) return 0;
-  const recorded = pay ? paymentSplit(pay).fee : 0;
-  if (recorded > 0) return recorded;
-  return cashCommission(amount);
-}
+import { useApp } from "@/lib/store";
 
 export function CaptainEarn() {
   const captain = useApp((s) => s.captain);
@@ -33,7 +17,7 @@ export function CaptainEarn() {
   const agreed = done.reduce((sum, job) => sum + jobAmount(job), 0);
   const fee = done.reduce((sum, job) => {
     const pay = mine.find((item) => item.requestId === job.requestId);
-    return sum + feeOf(jobAmount(job), pay);
+    return sum + feeOfJob(jobAmount(job), pay);
   }, 0);
   const paid = Math.max(0, agreed - fee);
 
@@ -43,7 +27,7 @@ export function CaptainEarn() {
     let changed = false;
     const next = payments.map((pay) => {
       if (pay.makerPhone !== captain.phone && pay.makerName !== captain.name) return pay;
-      if (waived(pay) || pay.fee > 0) return pay;
+      if (waivedPayment(pay) || pay.fee > 0) return pay;
       const linked = finished.find((item) => item.requestId && item.requestId === pay.requestId);
       const only = !pay.requestId && finished.length === 1 ? finished[0] : undefined;
       const job = linked ?? only;
@@ -79,24 +63,27 @@ export function CaptainEarn() {
       <HarfaWallet />
       <h1 className="mt-6 text-2xl font-bold">المستحقات والأرباح</h1>
       <p className="mt-1 text-sm text-stone">ما اكتمل من الشغل، وما بقي للكابتن بعد العمولة. إحداثيات الذهاب إلى بيت الزبون تُحفظ عشرة أيام ثم تُحذف.</p>
-      <div className="mt-5 grid grid-cols-2 gap-2">
+      <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-3xl bg-paper p-4 ring-1 ring-line">
           <p className="text-sm text-stone">مستحق الشغل</p>
-          <p className="mt-1 text-xl font-bold">{iqd(agreed)}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">{iqd(agreed)}</p>
         </div>
         <div className="rounded-3xl bg-paper p-4 ring-1 ring-line">
           <p className="text-sm text-stone">صافي الأرباح</p>
-          <p className="mt-1 text-xl font-bold">{iqd(paid)}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">{iqd(paid)}</p>
         </div>
         <div className="rounded-3xl bg-paper p-4 ring-1 ring-line">
           <p className="text-sm text-stone">العمولة المستقطعة</p>
-          <p className="mt-1 text-xl font-bold">{iqd(fee)}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">{iqd(fee)}</p>
         </div>
         <div className="rounded-3xl bg-paper p-4 ring-1 ring-line">
           <p className="text-sm text-stone">رصيد المحفظة</p>
-          <p className="mt-1 text-xl font-bold">{iqd(captain.wallet ?? 0)}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">{iqd(captain.wallet ?? 0)}</p>
         </div>
       </div>
+
+      <CaptainEarningsReport jobs={done} payments={mine} />
+
       <h2 className="mt-6 font-bold">الطلبات المكتملة</h2>
       <ul className="mt-3 grid gap-2">
         {done.length === 0 && <li className="text-sm text-stone">ما اكتمل شغل بعد.</li>}
@@ -107,7 +94,7 @@ export function CaptainEarn() {
                 <span className="block font-semibold">{job.customerName}</span>
                 <span className="text-xs text-stone">{timeAgo(job.createdAt)}</span>
               </span>
-              <span className="font-bold">{iqd(jobAmount(job))}</span>
+              <span className="font-bold tabular-nums">{iqd(jobAmount(job))}</span>
             </Link>
           </li>
         ))}
@@ -116,8 +103,8 @@ export function CaptainEarn() {
       <ul className="mt-3 grid gap-2">
         {mine.length === 0 && <li className="text-sm text-stone">لا يوجد إيصال باسمك بعد.</li>}
         {mine.map((pay) => {
-          const cut = feeOf(pay.amount, pay);
-          const net = waived(pay) ? pay.amount : Math.max(0, pay.amount - cut);
+          const cut = feeOfJob(pay.amount, pay);
+          const net = waivedPayment(pay) ? pay.amount : Math.max(0, pay.amount - cut);
           return (
             <li key={pay.id}>
               <Link to="/receipt/$id" params={{ id: pay.id }} className="flex items-center justify-between gap-3 rounded-2xl bg-paper px-4 py-3 ring-1 ring-line">
@@ -127,7 +114,7 @@ export function CaptainEarn() {
                     تم استقطاع عمولة التطبيق: {iqd(cut)}
                   </span>
                 </span>
-                <span className="font-bold">{iqd(net)}</span>
+                <span className="font-bold tabular-nums">{iqd(net)}</span>
               </Link>
             </li>
           );

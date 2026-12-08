@@ -116,6 +116,7 @@ test("order lifecycle chain stays intact from arrival confirmation to rating", (
   const api = readFileSync(new URL("./order-life-api.ts", import.meta.url), "utf8");
   const live = readFileSync(new URL("./live-jobs.ts", import.meta.url), "utf8");
   const jobUi = readFileSync(new URL("../captain/job.tsx", import.meta.url), "utf8");
+  const reverseUi = readFileSync(new URL("../components/reverse-arrival-alert.tsx", import.meta.url), "utf8");
   const matchUi = readFileSync(new URL("../components/match-desk.tsx", import.meta.url), "utf8");
   const dialogUi = readFileSync(new URL("../components/request-dialog.tsx", import.meta.url), "utf8");
   assert.match(store, /Boolean\(next\.entry\) !== Boolean\(existing\.entry\)/);
@@ -127,7 +128,7 @@ test("order lifecycle chain stays intact from arrival confirmation to rating", (
   assert.match(live, /syncCaptainRank/);
   assert.match(live, /prev\.entry !== row\.entry/);
   assert.match(jobUi, /بدء العمل/);
-  assert.match(jobUi, /وصل الزبون وابدأ العمل/);
+  assert.match(reverseUi, /وصل الزبون وابدأ العمل/);
   assert.match(matchUi, /serverAt: 0/);
   assert.match(dialogUi, /allowEntry/);
   assert.match(dialogUi, /agreeEnd/);

@@ -26,6 +26,29 @@ import { ReverseCaptainArrivalPanel } from "@/components/reverse-arrival-alert";
 
 export function CaptainJobDetail({ id }: { id: string }) {
   const job = useApp((s) => s.captainJobs.find((item) => item.id === id));
+
+  if (!job) {
+    return (
+      <Shell>
+        <p className="text-stone">هذا الطلب غير موجود.</p>
+        <Link to="/captain/jobs" className="mt-3 inline-flex font-semibold text-copper">
+          كل الطلبات
+        </Link>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <Link to="/captain/jobs" className="text-sm font-semibold text-copper">
+        كل الطلبات
+      </Link>
+      <CaptainActivePanel job={job} />
+    </Shell>
+  );
+}
+
+export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { job: CaptainJob; embedded?: boolean; onDoneNavigate?: () => void }) {
   const captain = useApp((s) => s.captain);
   const here = useApp((s) => s.here);
   const confirmYes = useApp((s) => s.confirmYes);
@@ -58,17 +81,6 @@ export function CaptainJobDetail({ id }: { id: string }) {
     return () => window.clearInterval(timer);
   }, [job?.id, job?.status, job?.stage, job?.closing, job?.life]);
 
-  if (!job) {
-    return (
-      <Shell>
-        <p className="text-stone">هذا الطلب غير موجود.</p>
-        <Link to="/captain/jobs" className="mt-3 inline-flex font-semibold text-copper">
-          كل الطلبات
-        </Link>
-      </Shell>
-    );
-  }
-
   const trade = tradeById(job.tradeId || captain?.tradeId || "");
   const when = WHEN_OPTIONS.find((item) => item.id === job.when)?.label ?? "";
   const house = job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null;
@@ -79,15 +91,14 @@ export function CaptainJobDetail({ id }: { id: string }) {
   const passenger = passengerTrade(job.tradeId || captain?.tradeId || "");
   const timed = timedBill(trade?.unit ?? "", job.byTime);
   const boarded = passenger && job.status === "accepted" && stage === "work" && Boolean(job.workAt);
+  const sectionClass = embedded
+    ? "box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden"
+    : "mt-4 box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line";
 
   return (
-    <Shell>
-      <Link to="/captain/jobs" className="text-sm font-semibold text-copper">
-        كل الطلبات
-      </Link>
-
+    <>
       {job.status === "new" && (
-        <section className="mt-4 rounded-3xl bg-paper p-5 ring-1 ring-line">
+        <section className={sectionClass}>
           <p className="text-sm font-bold text-copper">طلب جديد</p>
           <h1 className="mt-1 text-2xl font-bold">{trade?.name ?? "حرفة جديدة"}</h1>
           <p className="mt-2 text-sm leading-6">القبول من عرض الرادار فقط. هذه البطاقة لا توافق على الطلب.</p>
@@ -95,7 +106,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
       )}
 
       {job.status === "cancelled" && (
-        <section className="mt-4 rounded-3xl bg-[#9f1d1d] p-4 text-white">
+        <section className={embedded ? "rounded-2xl bg-[#9f1d1d] p-3.5 text-white" : "mt-4 rounded-3xl bg-[#9f1d1d] p-4 text-white"}>
           <p className="text-lg font-bold">لم يتم الاتفاق</p>
           <p className="mt-1 text-sm text-white/85">انتهى كل شيء بين الطرفين. ما انخصم أي مبلغ، وانقطع المسار والاتصال.</p>
           {job.requestId && (
@@ -105,24 +116,32 @@ export function CaptainJobDetail({ id }: { id: string }) {
       )}
 
       {job.status !== "new" && job.status !== "declined" && job.status !== "cancelled" && job.status !== "done" && !boarded && (
-        <section className="mt-4 box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line">
-          {stage !== "ask" && (
-          <div>
-            <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
-            <p className="mt-1 text-sm text-stone">
-              {trade?.name}
-              {job.phone ? ` · ${job.phone}` : ""}
-              {when ? ` · ${when}` : ""}
-            </p>
-            {quote > 0 && <p className="due-flash mt-2 inline-block w-fit rounded-xl px-3 py-1.5 text-sm font-bold">المبلغ {iqd(quote)}</p>}
-            <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel({ ...job, role: "captain" })}</p>
-            {isTimedTrade(job.tradeId, job.byTime) && (
-              <div className="mt-2">
-                <TimedTradeBadge />
-              </div>
-            )}
-            {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
-          </div>
+        <section className={sectionClass}>
+          {stage !== "ask" && !embedded && (
+            <div>
+              <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
+              <p className="mt-1 text-sm text-stone">
+                {trade?.name}
+                {job.phone ? ` · ${job.phone}` : ""}
+                {when ? ` · ${when}` : ""}
+              </p>
+              {quote > 0 && <p className="due-flash mt-2 inline-block w-fit rounded-xl px-3 py-1.5 text-sm font-bold">المبلغ {iqd(quote)}</p>}
+              <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel({ ...job, role: "captain" })}</p>
+              {isTimedTrade(job.tradeId, job.byTime) && (
+                <div className="mt-2">
+                  <TimedTradeBadge />
+                </div>
+              )}
+              {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
+            </div>
+          )}
+          {stage !== "ask" && embedded && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash inline-block w-fit rounded-full px-3 py-1 text-xs font-bold" : "text-xs font-bold text-[#123a66]"}>
+                {dealLabel({ ...job, role: "captain" })}
+              </p>
+              {quote > 0 && <span className="due-flash rounded-xl px-2.5 py-1 text-xs font-bold">{iqd(quote)}</span>}
+            </div>
           )}
           {isBookingTrade(job.tradeId) && job.requestId && stage === "confirm" && (
             <div className="grid gap-2">
@@ -229,20 +248,22 @@ export function CaptainJobDetail({ id }: { id: string }) {
             </button>
           )}
           {stage !== "ask" && (
-          <button type="button" onClick={() => breakDeal(job.id)} className="mt-3 h-11 w-full text-sm font-bold text-[#9f1d1d]">
-            إلغاء الاتفاق
-          </button>
+            <button type="button" onClick={() => breakDeal(job.id)} className="mt-1 h-11 w-full text-sm font-bold text-[#9f1d1d]">
+              إلغاء الاتفاق
+            </button>
           )}
-          {job.requestId && <DealChat jobId={job.requestId} role="captain" />}
+          {job.requestId && <DealChat jobId={job.requestId} role="captain" compact={embedded} />}
         </section>
       )}
 
       {boarded && job.workAt && (
-        <section className="mt-4 grid gap-3 rounded-3xl bg-paper p-4 ring-1 ring-line">
-          <div>
-            <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
-            <p className="mt-1 text-sm text-stone">{trade?.name}{job.phone ? ` · ${job.phone}` : ""}</p>
-          </div>
+        <section className={sectionClass}>
+          {!embedded && (
+            <div>
+              <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
+              <p className="mt-1 text-sm text-stone">{trade?.name}{job.phone ? ` · ${job.phone}` : ""}</p>
+            </div>
+          )}
           <WorkMeter
             banner="جار توصيل الزبون"
             startedAt={job.workAt}
@@ -256,7 +277,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
             <MapPinned className="size-5" />
             الوجهة
           </a>
-          {job.requestId && <DealChat jobId={job.requestId} role="captain" compose />}
+          {job.requestId && <DealChat jobId={job.requestId} role="captain" compose compact={embedded} />}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => breakDeal(job.id)} className="grid h-16 place-items-center rounded-2xl bg-[#9f1d1d] text-white">
               <Ban className="size-5" />
@@ -281,15 +302,15 @@ export function CaptainJobDetail({ id }: { id: string }) {
         <div className="mt-3 grid gap-2">
           <p className="work-flash rounded-xl px-3 py-3 text-center text-sm font-bold">جار تنفيذ الخدمة · قيد التنفيذ</p>
           {timed && (
-          <WorkMeter
-            banner="وقت العمل"
-            startedAt={job.workAt}
-            quote={job.quote ?? 0}
-            unit={billUnit(trade?.unit ?? "", job.byTime)}
-            pausedMs={job.pausedMs ?? 0}
-            pausedAt={job.pausedAt ?? 0}
-            cityId={job.cityId}
-          />
+            <WorkMeter
+              banner="وقت العمل"
+              startedAt={job.workAt}
+              quote={job.quote ?? 0}
+              unit={billUnit(trade?.unit ?? "", job.byTime)}
+              pausedMs={job.pausedMs ?? 0}
+              pausedAt={job.pausedAt ?? 0}
+              cityId={job.cityId}
+            />
           )}
           <WorkBoard
             startedAt={job.workAt}
@@ -314,7 +335,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
       )}
 
       {job.status === "done" && (
-        <div className="mt-4 rounded-3xl bg-[#146c36] p-4 text-white">
+        <div className={embedded ? "mt-2 rounded-2xl bg-[#146c36] p-3.5 text-white" : "mt-4 rounded-3xl bg-[#146c36] p-4 text-white"}>
           <p className="font-semibold">تم العمل بنجاح.</p>
           {passenger && job.workAt && job.quote != null ? (
             <FareSlip quote={job.quote} unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)} startedAt={job.workAt} endedAt={job.syncedAt ?? Date.now()} pausedMs={job.pausedMs ?? 0} cityId={job.cityId} earned={job.earned} />
@@ -352,7 +373,8 @@ export function CaptainJobDetail({ id }: { id: string }) {
                     setBad(true);
                     return;
                   }
-                  void navigate({ to: "/captain" });
+                  if (onDoneNavigate) onDoneNavigate();
+                  else void navigate({ to: "/captain" });
                 }}
                 className="mt-2 h-11 rounded-xl bg-white px-4 text-sm font-bold text-[#146c36] disabled:opacity-40"
               >
@@ -360,14 +382,14 @@ export function CaptainJobDetail({ id }: { id: string }) {
               </button>
             </div>
           )}
-          {job.guestRating != null ? <HomeReturn to="/captain" label="العودة للرئيسية" /> : null}
+          {job.guestRating != null && !embedded ? <HomeReturn to="/captain" label="العودة للرئيسية" /> : null}
           {job.requestId && (bad || (job.guestRating != null && job.guestRating <= 2) || job.disputeState) ? (
             <Dispute id={job.requestId} role="captain" status={job.status} by={job.disputeBy} reason={job.disputeReason} state={job.disputeState} />
           ) : null}
         </div>
       )}
       {job.status === "declined" && <p className="mt-4 rounded-3xl bg-[#9f1d1d] p-4 font-semibold text-white">تم رفض الطلب.</p>}
-    </Shell>
+    </>
   );
 }
 

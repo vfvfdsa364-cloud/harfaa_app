@@ -8,5 +8,10 @@ test("حجز محفظة حرفة يتحقق من verifiedPhone قبل كوكي �
 
   assert.match(wallet, /if \(phone === ZAIN_CASH_NUMBER && verifiedPhone !== phone\)/);
   assert.doesNotMatch(wallet, /const own = \(await accountPhone\(\)\) \|\| verifiedPhone/);
+  assert.ok(wallet.indexOf("from wallet_holds where job_id = ${job.id}") < wallet.indexOf("if (phone === ZAIN_CASH_NUMBER && verifiedPhone !== phone)"));
+  assert.match(wallet, /const actor = await openCaptain\(data\.phone, data\.deviceKey\);/);
+  assert.match(wallet, /await chargeJob\(sql, \{ \.\.\.data, phone: actor\.phone, stage: "work", status: "accepted" \}, "", "", actor\.phone\);/);
+  assert.match(liveJobs, /\(actor\.role === "captain" \|\| actor\.role === "owner"\) && actor\.phone === rowMaker/);
   assert.match(liveJobs, /prev && prev\.makerId && prev\.makerId === row\.makerId && \(prev\.status === "accepted" \|\| prev\.status === "matched"\)/);
+  assert.match(liveJobs, /prev\.status === "arrived" \|\| prev\.status === "working"/);
 });

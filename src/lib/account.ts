@@ -41,7 +41,7 @@ function cookieOptions(maxAge: number) {
   } catch {
     secure = process.env.NODE_ENV === "production";
   }
-  return { httpOnly: true, secure, sameSite: "lax" as const, path: "/", maxAge };
+  return { httpOnly: true, secure, sameSite: secure ? ("none" as const) : ("lax" as const), path: "/", maxAge };
 }
 
 async function db() {

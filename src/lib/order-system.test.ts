@@ -119,3 +119,17 @@ test("compressed 1-tap order dialog uses smart defaults and guarantees delivery 
   assert.doesNotMatch(dialog, /!way && booking/);
   assert.match(requests, /line-clamp-2/);
 });
+
+test("instant offer pops up for captain and transitions directly to Menu 2 without a Details button", () => {
+  const alarm = readFileSync(new URL("../components/captain-alarm.tsx", import.meta.url), "utf8");
+  const desk = readFileSync(new URL("../components/match-desk.tsx", import.meta.url), "utf8");
+  const capCard = readFileSync(new URL("../captain/job-card.tsx", import.meta.url), "utf8");
+
+  assert.match(alarm, /<Dialog\.Root/);
+  assert.match(alarm, /<PriceChoice/);
+  assert.match(alarm, /setPopupJobId\(nextJobId\)/);
+  assert.match(alarm, /<CaptainActivePanel job=\{popupJob\} embedded/);
+  assert.match(desk, /harfaa:captain-popup/);
+  assert.match(capCard, /<CaptainActivePanel job=\{job\} embedded \/>/);
+  assert.doesNotMatch(capCard, /التفاصيل/);
+});

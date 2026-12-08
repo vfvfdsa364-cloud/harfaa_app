@@ -89,14 +89,15 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const priced = Math.min(quote, 250_000);
   const fee = cashCommission(priced);
   if (!/^07\d{9}$/.test(phone) || fee <= 0) return null;
+  const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;
+  if (held[0]) return null;
+  verifiedPhone = verifiedPhone.replace(/\s/g, "");
   const { ZAIN_CASH_NUMBER } = await import("@/lib/owner-phone.server");
   if (phone === ZAIN_CASH_NUMBER && verifiedPhone !== phone) {
     const { accountPhone } = await import("@/lib/account-session.server");
     const own = await accountPhone();
     if (own !== phone) throw new Error("محفظة حرفة مقفلة على هاتفها.");
   }
-  const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;
-  if (held[0]) return null;
   const wallet = await walletRow(sql, phone);
   if (wallet.balance < fee) throw new Error("رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل.");
   const hold = fee;
@@ -421,17 +422,12 @@ export const holdCredit = createServerFn({ method: "POST" })
       const rows = await probe<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
       return { trial: true, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     }
+    const { openCaptain } = await import("@/lib/access.server");
+    const actor = await openCaptain(data.phone, data.deviceKey);
     return withTransaction(async (sql) => {
-      await ownWallet(data.phone, data.deviceKey);
-      const { createHash } = await import("node:crypto");
-      const keyHash = createHash("sha256").update(data.deviceKey).digest("hex");
-      const bound = await sql<{ phone: string }>`
-        select phone from signed_devices
-        where phone = ${data.phone} and key_hash = ${keyHash} and revoked_at is null
-        limit 1
-      `.catch(() => []);
-      await chargeJob(sql, { ...data, stage: "work", status: "accepted" }, "", "", bound[0]?.phone ?? "");
-      const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
+      await ownWallet(actor.phone, data.deviceKey);
+      await chargeJob(sql, { ...data, phone: actor.phone, stage: "work", status: "accepted" }, "", "", actor.phone);
+      const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${actor.phone}`;
       return { trial: false, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     });
   });

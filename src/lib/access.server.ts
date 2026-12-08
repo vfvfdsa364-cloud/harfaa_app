@@ -123,7 +123,7 @@ function cookieOptions(maxAge: number) {
     secure = process.env.NODE_ENV === "production";
   }
   const domain = host === "harfaa.com" || host === "www.harfaa.com" ? ".harfaa.com" : undefined;
-  return { httpOnly: true, secure, sameSite: "lax" as const, path: "/", maxAge, ...(domain ? { domain } : {}) };
+  return { httpOnly: true, secure, sameSite: secure ? ("none" as const) : ("lax" as const), path: "/", maxAge, ...(domain ? { domain } : {}) };
 }
 
 const accessSchemaReady = new WeakMap<object, Promise<void>>();

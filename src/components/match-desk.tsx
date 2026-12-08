@@ -179,7 +179,7 @@ export function RadarSwitches() {
   );
 }
 
-function CompactNote({ note }: { note: string }) {
+export function CompactNote({ note }: { note: string }) {
   if (!note) return null;
   const lines = note
     .split("\n")
@@ -217,7 +217,7 @@ function CompactNote({ note }: { note: string }) {
   );
 }
 
-function PriceChoice({
+export function PriceChoice({
   busy,
   quote,
   onRun,
@@ -287,7 +287,7 @@ function PriceChoice({
   );
 }
 
-function saveRevealedOffer(offer: MatchOfferCard) {
+export function saveRevealedOffer(offer: MatchOfferCard) {
   const stage = offer.stage;
   if (stage !== "ask" && stage !== "fee" && stage !== "go" && stage !== "arrived" && stage !== "pay" && stage !== "work" && stage !== "offer") return;
   const id = `j${offer.orderId}`;
@@ -512,9 +512,13 @@ export function CaptainMatch() {
           )}
           <p className="mt-2 text-xs font-bold text-stone" dir="ltr">{offer.phone}</p>
           {saved && (
-            <Link to="/captain/j/$id" params={{ id: `j${offer.orderId}` }} className="mt-3 flex h-11 items-center justify-center rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("harfaa:captain-popup", { detail: { jobId: `j${offer.orderId}` } }))}
+              className="mt-3 flex h-11 w-full items-center justify-center rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm"
+            >
               {copy.follow}
-            </Link>
+            </button>
           )}
         </article>
       </div>
@@ -586,7 +590,20 @@ export function CaptainMatch() {
                       const row = await settlePrice({ data: { orderId: offer.orderId, offerId: offer.id, action, amount: amount ?? 0, deviceKey: key } });
                       if (row && typeof row === "object" && "offers" in row) {
                         setView(row);
-                        if (row.offer?.revealed) saveRevealedOffer(row.offer);
+                        const revealedOffer = row.offer?.revealed
+                          ? row.offer
+                          : action === "decline"
+                            ? null
+                            : {
+                                ...offer,
+                                revealed: true,
+                                stage: action === "agree" ? ("ask" as const) : ("offer" as const),
+                                quote: action === "agree" ? offer.quote : (amount ?? offer.quote),
+                              };
+                        if (revealedOffer) {
+                          saveRevealedOffer(revealedOffer);
+                          window.dispatchEvent(new CustomEvent("harfaa:captain-popup", { detail: { jobId: `j${offer.orderId}` } }));
+                        }
                       }
                       void syncCaptainJobsNow(key);
                     })
@@ -1011,6 +1028,7 @@ export function CaptainOpenOffers() {
         : { ...offer, revealed: true, stage: useCounter ? ("offer" as const) : ("ask" as const), quote: useCounter ? counterAmount : agreedAmount };
       saveRevealedOffer(revealed);
       useApp.getState().setOpenOffers(openOffers.filter((item) => item.id !== offer.id));
+      window.dispatchEvent(new CustomEvent("harfaa:captain-popup", { detail: { jobId: `j${offer.orderId}` } }));
       void syncCaptainJobsNow(key);
     } catch (reason) {
       setError(blame(reason, "/captain/jobs"));

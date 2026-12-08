@@ -546,20 +546,23 @@ function faultText(reason: unknown) {
 
 async function sendLive(row: LiveJob) {
   const kind = row.touch === "captain" ? "captain" : "customer";
-  const push = () => pushLiveJob({ data: { ...row, deviceKey: deviceKey(kind) } });
+  const push = (key = deviceKey(kind)) => pushLiveJob({ data: { ...row, deviceKey: key } });
   try {
     await push();
     useApp.setState({ liveError: "" });
   } catch (reason) {
     const message = faultText(reason);
-    if (/سجل الدخول|غير معروف|أُلغي|الجلسة|مرفوض/.test(message)) {
+    if (/سجل الدخول|غير معروف|أُلغي|الجلسة|مرفوض|مؤمَّن|مقفلة/.test(message)) {
       const state = useApp.getState();
       const phone = (kind === "captain" ? state.captain?.phone : state.phone) || state.phone || "";
       const clean = phone.replace(/\s/g, "");
       if (/^07\d{9}$/.test(clean)) {
         try {
-          await resumeAccess({ data: { phone: clean, deviceKey: deviceKey(kind) } });
-          await push();
+          const nextKey = kind === "captain"
+            ? await import("@/lib/device-key").then(({ captainDeviceKey }) => captainDeviceKey(clean).catch(() => deviceKey(kind)))
+            : deviceKey(kind);
+          await resumeAccess({ data: { phone: clean, deviceKey: nextKey } });
+          await push(nextKey);
           useApp.setState({ liveError: "" });
           return;
         } catch {
@@ -1104,7 +1107,9 @@ export const useApp = create<Store>()(
           else set({ liveError: "رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل." });
           return;
         }
-        void holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: deviceKey("captain") } })
+        void import("@/lib/device-key")
+          .then(({ captainDeviceKey }) => captainDeviceKey(captain.phone).catch(() => deviceKey("captain")))
+          .then((key) => holdCredit({ data: { id: job.requestId, phone: captain.phone, tradeId: job.tradeId, quote, deviceKey: key } }))
           .then((row) => {
             begin();
             const current = get().captain;

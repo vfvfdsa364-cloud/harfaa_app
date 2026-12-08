@@ -1,15 +1,15 @@
-import { Link } from "@tanstack/react-router";
-import { ExitMark } from "@/components/exit-mark";
+import { CloudRain } from "lucide-react";
+import { CaptainActivePanel } from "@/captain/job";
 import { WazeGo } from "@/captain/waze-go";
+import { ExitMark } from "@/components/exit-mark";
 import { cityById, cityPoint, tradeById } from "@/data/catalog";
-import { wazeNav } from "@/lib/geo";
-import { customerVisits, meetLabel, shopVisit } from "@/lib/visit";
 import { cn } from "@/lib/cn";
 import { timeAgo } from "@/lib/format";
-import { CloudRain } from "lucide-react";
-import { WHEN_OPTIONS, droppedName, useApp, type CaptainJob } from "@/lib/store";
+import { wazeNav } from "@/lib/geo";
 import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
+import { WHEN_OPTIONS, droppedName, useApp, type CaptainJob } from "@/lib/store";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
+import { customerVisits, meetLabel, shopVisit } from "@/lib/visit";
 
 export function CaptainJobCard({ job }: { job: CaptainJob }) {
   const city = cityById(job.cityId);
@@ -47,7 +47,7 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
           {city ? ` · ${city.name}` : ""}
           {when ? ` · ${when}` : ""}
         </p>
-        <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>
+        {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
         {isTimedTrade(job.tradeId, job.byTime) && (
           <div className="mt-2">
             <TimedTradeBadge />
@@ -55,11 +55,14 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
         )}
         {customerVisits(job.tradeId) && <p className="mt-2 text-sm font-bold text-[#123a66]">{meetLabel(job.meet)}</p>}
       </div>
-      <div className="flex items-center justify-end gap-2 border-t border-line px-3 py-2.5">
-        {job.status === "new" ? (
-          <p className="text-xs font-bold text-stone">القبول من الرادار فقط</p>
-        ) : (
-          <>
+
+      {job.status === "new" ? (
+        <div className="flex items-center justify-end border-t border-line px-3 py-2.5">
+          <p className="text-xs font-bold text-stone">القبول من العرض المنبثق فقط</p>
+        </div>
+      ) : (
+        <div className="grid gap-3 border-t border-line px-3 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {going && !shopVisit(job.tradeId, job.meet) && <WazeGo compact href={wazeNav(place)} />}
             {going && shopVisit(job.tradeId, job.meet) && (
               <span className="rounded-xl bg-[#123a66]/10 px-3 py-1.5 text-xs font-bold text-[#123a66]">
@@ -72,16 +75,10 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
                 الزبون وصل للموقع!
               </span>
             )}
-            <Link
-              to="/captain/j/$id"
-              params={{ id: job.id }}
-              className="inline-flex h-10 items-center rounded-full bg-sand px-4 text-sm font-semibold"
-            >
-              التفاصيل
-            </Link>
-          </>
-        )}
-      </div>
+          </div>
+          <CaptainActivePanel job={job} embedded />
+        </div>
+      )}
     </article>
   );
 }
