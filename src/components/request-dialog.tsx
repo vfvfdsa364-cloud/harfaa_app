@@ -28,6 +28,7 @@ import { CustomerMatch } from "@/components/match-desk";
 import { enableLivePush } from "@/lib/wake-push";
 import { reportFault } from "@/lib/faults";
 import { useT } from "@/lib/i18n";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 type Props = {
   open: boolean;
@@ -344,6 +345,14 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
           ) : (
             <form onSubmit={submit} className="grid gap-3">
               <TradePicture id={trade.id} label={Object.values(picks).find(Boolean) || trade.name} className="h-36" />
+              {isTimedTrade(trade.id) && (
+                <div className="rounded-2xl bg-[#123a66]/10 p-3 ring-1 ring-[#123a66]/20">
+                  <TimedTradeBadge />
+                  <p className="mt-1 text-[11px] leading-4 text-stone">
+                    يُحسب الاستحقاق بالوقت لضمان حقك وحق الكابتن بالساعة أو اليوم.
+                  </p>
+                </div>
+              )}
               {maker && <CaptainMap maker={maker} />}
               <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
               <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
@@ -536,6 +545,11 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
   }
   return (
     <div className="text-center">
+      {live && isTimedTrade(live.tradeId || tradeId, live.byTime) && (
+        <div className="mb-3 text-start">
+          <TimedTradeBadge />
+        </div>
+      )}
       {live && searching && <CustomerMatch orderId={live.id} createdAt={live.createdAt} status={live.status} />}
       {searching ? null : choosing && quote != null && live ? (
         <PricePick quote={quote} offer={live.offer} hardship={Boolean(live.hardship)} pick={pick} onPick={setPick} onLock={() => pick != null && lockDeal(live.id, pick)} />

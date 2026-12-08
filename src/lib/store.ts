@@ -20,6 +20,7 @@ import { heartbeat, holdSearch, releaseSearch, setRadar, startSearch } from "@/l
 import { reportFault } from "@/lib/faults";
 import { type PriceBid } from "@/lib/deal";
 import { canFinishStage, normalizeLiveStatus } from "@/lib/order-status";
+import type { MatchOfferCard } from "@/lib/match-types";
 
 export const WHEN_OPTIONS = [
   { id: "today", label: "اليوم" },
@@ -260,6 +261,7 @@ type Store = {
   topUps: WalletTopUp[];
   captain: CaptainProfile | null;
   captainJobs: CaptainJob[];
+  openOffers: MatchOfferCard[];
   gateOpen: boolean;
   pendingTrade: string | null;
   theme: ThemeMode;
@@ -296,6 +298,7 @@ type Store = {
   removeRequest: (id: string) => void;
   addPayment: (draft: Omit<Payment, "id" | "createdAt" | "feeRate" | "fee" | "captainNet" | "feeAccount" | "feeDeducted">) => string;
   setCaptain: (captain: CaptainProfile | null) => void;
+  setOpenOffers: (offers: MatchOfferCard[]) => void;
   setAvailable: (available: boolean) => void;
   setOffer: (offer: number) => void;
   setSearchKm: (km: number) => void;
@@ -614,6 +617,7 @@ export const useApp = create<Store>()(
       topUps: [],
       captain: null,
       captainJobs: [],
+      openOffers: [],
       gateOpen: false,
       pendingTrade: null,
       theme: "auto",
@@ -789,6 +793,16 @@ export const useApp = create<Store>()(
             }
           })();
         }
+      },
+      setOpenOffers: (openOffers) => {
+        const prev = get().openOffers;
+        if (
+          prev.length === openOffers.length &&
+          prev.every((item, i) => item.id === openOffers[i]?.id && item.expiresAt === openOffers[i]?.expiresAt)
+        ) {
+          return;
+        }
+        set({ openOffers });
       },
       setAvailable: (available) => {
         const captain = get().captain;
@@ -1855,6 +1869,7 @@ export const useApp = create<Store>()(
           registeredAt: null,
           captain: null,
           captainJobs: [],
+          openOffers: [],
           role: "customer",
           gateOpen: false,
         });
@@ -1868,6 +1883,7 @@ export const useApp = create<Store>()(
           captain: null,
           requests: [],
           captainJobs: [],
+          openOffers: [],
           payments: [],
           saved: [],
           role: "customer",

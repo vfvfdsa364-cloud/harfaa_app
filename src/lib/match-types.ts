@@ -51,4 +51,5 @@ export type CaptainMatchView = {
   phase: "off" | "searching" | "offer" | "waiting" | "blocked";
   offer: MatchOfferCard | null;
   offers: MatchOfferCard[];
+  openOffers?: MatchOfferCard[];
 };

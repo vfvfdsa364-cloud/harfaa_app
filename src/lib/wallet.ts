@@ -90,9 +90,9 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const fee = cashCommission(priced);
   if (!/^07\d{9}$/.test(phone) || fee <= 0) return null;
   const { ZAIN_CASH_NUMBER } = await import("@/lib/owner-phone.server");
-  if (phone === ZAIN_CASH_NUMBER) {
+  if (phone === ZAIN_CASH_NUMBER && verifiedPhone !== phone) {
     const { accountPhone } = await import("@/lib/account-session.server");
-    const own = (await accountPhone()) || verifiedPhone;
+    const own = await accountPhone();
     if (own !== phone) throw new Error("محفظة حرفة مقفلة على هاتفها.");
   }
   const held = await sql<{ status: string }>`select status from wallet_holds where job_id = ${job.id} for update`;

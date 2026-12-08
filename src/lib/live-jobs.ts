@@ -306,7 +306,11 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     await assertCanUse(sql, row.phone, row.ownerPhone ?? "");
     const { chargeJob } = await import("@/lib/wallet");
     const { withTransaction } = await import("@/lib/db");
-    const verifiedCaptain = actor.role === "captain" || actor.role === "owner" ? actor.phone : "";
+    const verifiedCaptain = actor.role === "captain" || actor.role === "owner"
+      ? actor.phone
+      : prev && prev.makerId && prev.makerId === row.makerId && (prev.status === "accepted" || prev.status === "matched")
+        ? String(prev.makerId ?? "").replace(/\s/g, "")
+        : "";
     await withTransaction(async (tx) => {
       await chargeJob(tx, {
         id: row.id,

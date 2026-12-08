@@ -42,6 +42,12 @@ export function WorkMeter({
           ? `${iqd(due.rate)} لكل ${due.per}${cityId === "baghdad" && due.factor > 1 ? ` · زحام بغداد: ${due.rush ? "ذروة" : "خفيف"}` : ""}`
           : "سعر الاتفاق ثابت، لا يتغير مع الوقت."}
       </p>
+      {due.timed && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-[#f0c014]">
+          <span className="size-1.5 rounded-full bg-[#f0c014] animate-pulse" />
+          <span>الحرفة تعمل بالوقت ضمن نظام الحِرف الوقتية في العراق</span>
+        </div>
+      )}
     </div>
   );
 }

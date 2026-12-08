@@ -25,6 +25,7 @@ import { shopVisit } from "@/lib/visit";
 import { EndedSearch, OpenFound } from "@/components/match-desk";
 import { RADAR_KM, MATCH_OPEN_MS, searchStale } from "@/lib/match";
 import { splitRequestBoards } from "@/lib/request-board";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 export const Route = createFileRoute("/requests")({
   component: RequestsPage,
@@ -191,6 +192,11 @@ function RequestsPage() {
                       </p>
                     </div>
                   </div>
+                  {isTimedTrade(req.tradeId, req.byTime) && (
+                    <div className="mt-2">
+                      <TimedTradeBadge />
+                    </div>
+                  )}
                   {(req.offer ?? 0) > 0 && (
                     <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-[#f0c014] px-2 py-1 text-xs font-bold text-[#1c1712]">
                       <AppMark captain className="size-7 rounded-lg ring-2 ring-[#1c1712]" />

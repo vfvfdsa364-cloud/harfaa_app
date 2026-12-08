@@ -15,6 +15,7 @@ import { telHref } from "@/lib/phone";
 import { arNum, iqd, yearsLabel } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useApp } from "@/lib/store";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 export const Route = createFileRoute("/m/$id")({
   component: MakerPage,
@@ -90,6 +91,11 @@ function MakerPage() {
                 <MapPin className="size-4 text-copper" />
                 {maker.area}، {city.name}
               </p>
+              {isTimedTrade(trade.id) && (
+                <div className="mt-2">
+                  <TimedTradeBadge compact />
+                </div>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"

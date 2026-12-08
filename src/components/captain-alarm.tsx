@@ -31,7 +31,8 @@ export function CaptainAlarm({ active }: { active: boolean }) {
     let stop = false;
     const handleView = (row: CaptainMatchView | null | undefined) => {
       if (stop || !row) return;
-      const offer = (row.offers ?? []).find((item) => item.id && !item.revealed);
+      useApp.getState().setOpenOffers((row.openOffers ?? []).filter((item) => item.id && !item.revealed));
+      const offer = (row.offers ?? []).find((item) => item.id && !item.revealed && item.mode !== "open");
       if (!offer) {
         setJump("");
         return;

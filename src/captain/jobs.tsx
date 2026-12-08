@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CaptainJobCard } from "@/captain/job-card";
 import { JobRadar } from "@/captain/radar";
+import { CaptainOpenOffers } from "@/components/match-desk";
 import { Shell } from "@/components/shell";
 import { tradeById } from "@/data/catalog";
 import { cn } from "@/lib/cn";
@@ -60,6 +61,7 @@ export function CaptainJobs() {
           km={RADAR_KM}
           caption={`يبحث عن زبائن ${tradeById(captain.tradeId)?.name ?? "حرفتك"} ضمن ${RADAR_KM} كم`}
         />
+        <CaptainOpenOffers />
         {list.map((job) => (
           <CaptainJobCard key={job.id} job={job} />
         ))}

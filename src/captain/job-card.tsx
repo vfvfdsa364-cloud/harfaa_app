@@ -9,6 +9,7 @@ import { timeAgo } from "@/lib/format";
 import { CloudRain } from "lucide-react";
 import { WHEN_OPTIONS, droppedName, useApp, type CaptainJob } from "@/lib/store";
 import { orderStatusLabel, orderStatusTone } from "@/lib/order-status";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 export function CaptainJobCard({ job }: { job: CaptainJob }) {
   const city = cityById(job.cityId);
@@ -47,6 +48,11 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
           {when ? ` · ${when}` : ""}
         </p>
         <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>
+        {isTimedTrade(job.tradeId, job.byTime) && (
+          <div className="mt-2">
+            <TimedTradeBadge />
+          </div>
+        )}
         {customerVisits(job.tradeId) && <p className="mt-2 text-sm font-bold text-[#123a66]">{meetLabel(job.meet)}</p>}
       </div>
       <div className="flex items-center justify-end gap-2 border-t border-line px-3 py-2.5">

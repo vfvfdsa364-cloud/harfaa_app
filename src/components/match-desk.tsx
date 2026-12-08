@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { JobRadar } from "@/captain/radar";
-import { captainWatch, customerRespond, customerWatch, engageOpenOrder, heartbeat, holdSearch, releaseSearch, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
+import { captainWatch, customerRespond, customerWatch, engageOpenOrder, heartbeat, holdSearch, releaseSearch, respondOffer, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
 import type { CaptainMatchView, CustomerMatchView } from "@/lib/match-types";
 import { captainDeviceKey, deviceKey } from "@/lib/device-key";
 import { deviceLinkStatus } from "@/lib/device-bind";
@@ -20,6 +20,8 @@ import { replayCustomerRequest, useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
 import { showJobNotice } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
+import { TimedTradeBadge } from "@/lib/timed-trade";
+import type { MatchOfferCard } from "@/lib/match-types";
 
 function left(expiresAt: number, now: number) {
   return Math.max(0, Math.ceil((expiresAt - now) / 1000));
@@ -273,10 +275,44 @@ function PriceChoice({
   );
 }
 
+function saveRevealedOffer(offer: MatchOfferCard) {
+  const stage = offer.stage;
+  if (stage !== "ask" && stage !== "fee" && stage !== "go" && stage !== "arrived" && stage !== "pay" && stage !== "work" && stage !== "offer") return;
+  const id = `j${offer.orderId}`;
+  const state = useApp.getState();
+  if (state.captainJobs.some((job) => job.id === id || job.requestId === offer.orderId)) return;
+  const captain = state.captain;
+  if (!captain) return;
+  const saved: CaptainJob = {
+    id,
+    requestId: offer.orderId,
+    customerName: offer.fullName || offer.firstName,
+    phone: offer.phone,
+    area: offer.area,
+    cityId: captain.cityId,
+    when: "today",
+    note: offer.note,
+    tradeId: captain.tradeId,
+    lat: offer.lat,
+    lng: offer.lng,
+    rating: null,
+    failReason: "",
+    quote: offer.quote,
+    stage,
+    status: "accepted",
+    createdAt: Date.now(),
+    source: "customer",
+    syncedAt: Date.now(),
+    serverAt: 0,
+  };
+  useApp.setState({ captainJobs: [saved, ...state.captainJobs] });
+}
+
 export function CaptainMatch() {
   const here = useApp((s) => s.here);
   const captainPhone = useApp((s) => s.captain?.phone ?? "");
   const takenJobs = useApp((s) => s.captainJobs);
+  const openOffers = useApp((s) => s.openOffers);
   const copy = useBoardCopy();
   const keyRef = useRef("");
   const [view, setView] = useState<CaptainMatchView | null>(null);
@@ -291,6 +327,9 @@ export function CaptainMatch() {
       .then((row) => {
         setView(row);
         setError("");
+        if (row?.openOffers) {
+          useApp.getState().setOpenOffers(row.openOffers.filter((item) => item.id && !item.revealed));
+        }
         window.dispatchEvent(new CustomEvent("harfaa:captain-watch", { detail: row }));
       })
       .catch((reason) => setError(blame(reason, "/captain")));
@@ -310,38 +349,8 @@ export function CaptainMatch() {
   }, [captainPhone]);
 
   useEffect(() => {
-    const offer = view?.offer;
-    if (!offer?.revealed || !offer.orderId) return;
-    const stage = offer.stage;
-    if (stage !== "ask" && stage !== "fee" && stage !== "go" && stage !== "arrived" && stage !== "pay" && stage !== "work" && stage !== "offer") return;
-    const id = `j${offer.orderId}`;
-    const state = useApp.getState();
-    if (state.captainJobs.some((job) => job.id === id || job.requestId === offer.orderId)) return;
-    const captain = state.captain;
-    if (!captain) return;
-    const saved: CaptainJob = {
-      id,
-      requestId: offer.orderId,
-      customerName: offer.fullName || offer.firstName,
-      phone: offer.phone,
-      area: offer.area,
-      cityId: captain.cityId,
-      when: "today",
-      note: offer.note,
-      tradeId: captain.tradeId,
-      lat: offer.lat,
-      lng: offer.lng,
-      rating: null,
-      failReason: "",
-      quote: offer.quote,
-      stage,
-      status: "accepted",
-      createdAt: Date.now(),
-      source: "customer",
-      syncedAt: Date.now(),
-      serverAt: 0,
-    };
-    useApp.setState({ captainJobs: [saved, ...state.captainJobs] });
+    if (!view?.offer?.revealed) return;
+    saveRevealedOffer(view.offer);
   }, [view?.offer?.orderId, view?.offer?.revealed, view?.offer?.stage]);
 
   useMatchPulse(pull);
@@ -403,10 +412,28 @@ export function CaptainMatch() {
   const offer = view.offer && !takenOrder(takenJobs, view.offer.orderId) ? view.offer : null;
   const agreeMs = 5 * 60 * 1000;
   const alive = Boolean(offer?.revealed) && (!offer?.agreedAt || now - offer.agreedAt <= agreeMs);
+  const pendingOpen = openOffers.filter((row) => row.id && !row.revealed && !takenOrder(takenJobs, row.orderId));
   if ((view.phase === "searching" || offers.length === 0) && !(offer?.revealed && alive)) {
     return (
       <div className="mt-3">
         {error && <MatchError text={error} onRetry={pull} />}
+        {pendingOpen.length > 0 && (
+          <Link
+            to="/captain/jobs"
+            className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-amber-500/10 p-3 ring-1 ring-amber-500/30 text-amber-900 transition hover:bg-amber-500/15"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 items-center justify-center rounded-full bg-amber-500 text-white text-xs font-black">
+                {pendingOpen.length}
+              </span>
+              <div className="text-right">
+                <p className="text-xs font-black">يوجد {pendingOpen.length === 1 ? "طلب مفتوح محفوظ" : `${pendingOpen.length} طلبات مفتوحة محفوظة`} في «طلباتي»</p>
+                <p className="text-[11px] text-stone">يمكنك التواصل مع آخر زبون بانتظارك دون اعتراض الرادار</p>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-amber-800">عرض الطلبات ←</span>
+          </Link>
+        )}
         <JobRadar found={false} caption={copy.searching} />
       </div>
     );
@@ -425,6 +452,9 @@ export function CaptainMatch() {
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold leading-tight text-ink">{offer.fullName}</h2>
               <p className="mt-0.5 truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+              <div className="mt-1">
+                <TimedTradeBadge tradeIdOrName={offer.tradeName} />
+              </div>
             </div>
             {offer.quote ? (
               <span className="due-flash inline-flex flex-col items-center rounded-xl px-2.5 py-1 text-center font-bold">
@@ -477,6 +507,9 @@ export function CaptainMatch() {
               <div className="min-w-0">
                 <h2 className="truncate text-lg font-bold leading-tight text-ink">{offer.firstName}</h2>
                 <p className="mt-0.5 truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+                <div className="mt-1">
+                  <TimedTradeBadge tradeIdOrName={offer.tradeName} />
+                </div>
               </div>
               <div className="shrink-0 text-start">
                 {offer.quote ? (
@@ -622,7 +655,7 @@ export function OpenFound({ orderId, onFound }: { orderId: string; onFound?: (fo
 
 function liftExecution(orderId: string, view: CustomerMatchView) {
   if (view.phase !== "talk" || !view.captain) return;
-  const stage = view.stage && ["offer", "ask", "fee", "go", "arrived", "pay", "work"].includes(view.stage) ? view.stage : "ask";
+  const stage = (view.stage && ["offer", "ask", "fee", "go", "arrived", "pay", "work"].includes(view.stage) ? view.stage : "ask") as "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   useApp.setState((state) => ({
     requests: state.requests.map((item) =>
       item.id === orderId
@@ -885,3 +918,133 @@ export function CaptainReadiness() {
     </div>
   );
 }
+
+export function CaptainOpenOffers() {
+  const openOffers = useApp((s) => s.openOffers);
+  const takenJobs = useApp((s) => s.captainJobs);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const pending = openOffers.filter(
+    (offer) => offer.id && !offer.revealed && !takenOrder(takenJobs, offer.orderId),
+  );
+
+  if (pending.length === 0) return null;
+
+  async function handleAccept(offer: MatchOfferCard) {
+    if (busyId) return;
+    setBusyId(offer.id);
+    setError("");
+    try {
+      const key = deviceKey();
+      await settlePrice({
+        data: {
+          orderId: offer.orderId,
+          offerId: offer.id,
+          action: "agree",
+          amount: offer.quote ?? 0,
+          deviceKey: key,
+        },
+      });
+      saveRevealedOffer({ ...offer, revealed: true, stage: "ask" });
+      useApp.getState().setOpenOffers(openOffers.filter((item) => item.id !== offer.id));
+    } catch (reason) {
+      setError(blame(reason, "/captain/jobs"));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function handleDismiss(offer: MatchOfferCard) {
+    if (busyId) return;
+    setBusyId(offer.id);
+    try {
+      const key = deviceKey();
+      await respondOffer({ data: { offerId: offer.id, accept: false, deviceKey: key } }).catch(() => undefined);
+      useApp.getState().setOpenOffers(openOffers.filter((item) => item.id !== offer.id));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h2 className="text-xs font-bold text-amber-800 flex items-center gap-1.5">
+          <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
+          طلبات مفتوحة محفوظة ({pending.length})
+        </h2>
+        <span className="text-[11px] text-stone">يمكنك التواصل مع آخر زبون في أي وقت</span>
+      </div>
+      {error && <p className="rounded-xl bg-red-100 p-2 text-xs text-red-700 font-bold">{error}</p>}
+      {pending.map((offer) => (
+        <article
+          key={offer.id}
+          className="rounded-2xl border-2 border-amber-500/30 bg-gradient-to-b from-amber-50/70 to-paper p-3.5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-2">
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-900">
+              📂 طلب مفتوح محفوظ
+            </span>
+            <span className="text-xs font-medium text-stone">
+              📍 {offer.km >= 0 ? distanceLabel(offer.km) : "موقع الزبون"}
+            </span>
+          </div>
+
+          <div className="mt-2 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="truncate text-base font-bold text-ink">{offer.fullName || offer.firstName}</h3>
+              <p className="truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+              <div className="mt-1">
+                <TimedTradeBadge tradeIdOrName={offer.tradeName} />
+              </div>
+            </div>
+            {offer.quote ? (
+              <span className="inline-flex flex-col items-center rounded-xl bg-emerald-50 px-2.5 py-1 text-center font-bold ring-1 ring-emerald-200">
+                <span className="text-[10px] text-stone leading-tight">سعر مقترح</span>
+                <span className="text-sm font-extrabold text-[#146c36]">{iqd(offer.quote)}</span>
+              </span>
+            ) : null}
+          </div>
+
+          {offer.area && <p className="mt-1.5 text-xs text-stone">📍 {offer.area}</p>}
+          {offer.note && (
+            <div className="mt-2">
+              <CompactNote note={offer.note} />
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busyId === offer.id}
+              onClick={() => handleAccept(offer)}
+              className="flex-1 h-10 rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm transition hover:bg-[#115b2e] disabled:opacity-50"
+            >
+              {busyId === offer.id ? "جارِ القبول..." : "قبول والتواصل مع الزبون"}
+            </button>
+            {offer.phone && (
+              <a
+                href={`tel:${offer.phone}`}
+                className="flex h-10 items-center justify-center rounded-xl bg-stone/10 px-3 text-xs font-bold text-ink hover:bg-stone/20"
+                title="اتصال مباشر"
+              >
+                📞
+              </a>
+            )}
+            <button
+              type="button"
+              disabled={busyId === offer.id}
+              onClick={() => handleDismiss(offer)}
+              className="h-10 rounded-xl bg-stone/10 px-2.5 text-xs text-stone hover:bg-stone/20"
+              title="تجاهل"
+            >
+              ✕
+            </button>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+

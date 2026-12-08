@@ -375,9 +375,9 @@ async function pushOffer(
     async () => {
       const { alertPhones } = await import("@/lib/push-server");
       const sent = await alertPhones([input.captainId], {
-        title: input.open ? "طلب مفتوح قريب منك" : "طلب قريب منك",
-        body: input.open ? "الطلب مفتوح. أول قبول يغلقه أمام البقية." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
-        url: "/captain",
+        title: input.open ? "طلب مفتوح محفوظ في طلباتي" : "طلب قريب منك",
+        body: input.open ? "حُفظ في أيقونة طلباتي لتتواصل معه متى شئت." : "عرض لحرفتك. أمامك ٣٠ ثانية.",
+        url: input.open ? "/captain/jobs" : "/captain",
         tag: `harfaa-${input.offerId.replace(/[^a-z0-9-]/gi, "").slice(0, 40)}`,
       });
       const row = sent[0];
@@ -818,14 +818,29 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
   await expireOffers(sql);
   const now = Date.now();
   if (!data.accept) {
-    const rejected = await sql<OfferRow>`
+    let rejected = await sql<OfferRow>`
       update match_offers set status = 'rejected'
       where id = ${data.offerId} and captain_id = ${who.phone} and status = 'pending' and expires_at > ${now}
       returning id, order_id, captain_id, status, created_at, expires_at
     `;
+    let fromOpen = false;
+    if (!rejected[0]) {
+      rejected = await sql<OfferRow>`
+        update match_offers o set status = 'rejected'
+        from live_jobs j
+        where o.id = ${data.offerId}
+          and o.captain_id = ${who.phone}
+          and o.order_id = j.id
+          and j.mode = 'open'
+          and j.expires_at > ${now}
+          and o.status in ('pending', 'expired')
+        returning o.id, o.order_id, o.captain_id, o.status, o.created_at, o.expires_at
+      `;
+      fromOpen = Boolean(rejected[0]);
+    }
     const offer = rejected[0];
     if (!offer) throw new Error("هذا العرض ليس لك أو انتهت مهلة الثلاثين ثانية.");
-    await strike(sql, who.phone);
+    if (!fromOpen) await strike(sql, who.phone);
     const job = await readJob(sql, offer.order_id);
     const state = await stateOf(sql, offer.order_id);
     await offerNext(sql, job, skippedOf(state?.skipped ?? "[]"));
@@ -855,7 +870,8 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     if (row.status === "cancelled" || row.status === "declined" || row.status === "done") throw new Error("هذا الطلب مغلق.");
     if (row.accepted_captain && row.accepted_captain !== who.phone) throw new Error("قُبل الطلب من كابتن آخر.");
     if (row.accepted_captain === who.phone) return;
-    const openLate = row.mode === "open" && offer.status === "expired" && Number(row.expires_at ?? 0) > Date.now();
+    const isOpen = row.mode === "open";
+    const openLate = isOpen && offer.status === "expired" && Number(row.expires_at ?? 0) > Date.now();
     if (!openLate && (offer.status !== "pending" || Number(offer.expires_at) <= Date.now())) throw new Error("انتهت مهلة هذا العرض.");
     if (Number(row.expires_at ?? 0) <= Date.now()) throw new Error("انتهت مهلة الطلب.");
     const holdUntil = Date.now() + MATCH_OPEN_MS;
@@ -875,9 +891,17 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
       select availability, active_order_id from captain_settings where captain_id = ${who.phone} limit 1 for update
     `;
     const held = String(duty[0]?.active_order_id ?? "");
-    if (duty[0]?.availability === "BUSY" && held && held !== offer.order_id) throw new Error("أنت مرتبط بطلب آخر.");
-    const { markBusy } = await import("@/lib/captain-duty.server");
-    await markBusy(tx, who.phone, offer.order_id);
+    if (duty[0]?.availability === "BUSY" && held && held !== offer.order_id) {
+      const heldJob = await tx<{ status: string; stage: string }>`
+        select status, stage from live_jobs where id = ${held} limit 1
+      `.catch(() => []);
+      const onTrip = heldJob[0] && ["accepted", "matched"].includes(heldJob[0].status) && ["go", "arrived", "pay", "work"].includes(heldJob[0].stage);
+      if (onTrip) throw new Error("أنت مرتبط بطلب آخر.");
+    }
+    if (!isOpen) {
+      const { markBusy } = await import("@/lib/captain-duty.server");
+      await markBusy(tx, who.phone, offer.order_id);
+    }
     const taken = await tx`
       update match_offers set status = 'accepted'
       where id = ${offer.id} and captain_id = ${who.phone} and status = ${openLate ? "expired" : "pending"}
@@ -885,12 +909,14 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     `;
     if (!taken[0]) throw new Error("انتهت مهلة هذا العرض.");
     await tx`update match_offers set status = 'closed' where order_id = ${offer.order_id} and id <> ${offer.id} and status = 'pending'`;
-    const freed = await tx<{ order_id: string }>`
-      update match_offers set status = 'expired'
-      where captain_id = ${who.phone} and status = 'pending' and order_id <> ${offer.order_id}
-      returning order_id
-    `;
-    released.push(...freed.map((item) => item.order_id));
+    if (!isOpen) {
+      const freed = await tx<{ order_id: string }>`
+        update match_offers set status = 'expired'
+        where captain_id = ${who.phone} and status = 'pending' and order_id <> ${offer.order_id}
+        returning order_id
+      `;
+      released.push(...freed.map((item) => item.order_id));
+    }
     const job = await readJob(tx, offer.order_id);
     const member = await tx<{ name: string }>`select name from members where phone = ${who.phone} limit 1`;
     const quote = Math.max(0, Math.round(Number(job.quote) || 0));
@@ -1202,6 +1228,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
     phase: settings[0]?.radar_enabled ? "searching" : "off",
     offer: null,
     offers: [],
+    openOffers: [],
   };
   if (base.blockedUntil > Date.now()) return { ...base, phase: "blocked" };
   const pending = await sql<OfferRow>`
@@ -1210,17 +1237,19 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
     where captain_id = ${who.phone} and status = 'pending' and expires_at > ${Date.now()}
     order by created_at asc
   `;
+  const instantOffers: MatchOfferCard[] = [];
+  const pendingOpenOffers: MatchOfferCard[] = [];
   if (pending.length) {
-    const offers: MatchOfferCard[] = [];
     for (const row of pending) {
       const job = await readJob(sql, row.order_id).catch(() => null);
       if (!job || job.status === "cancelled" || job.status === "done" || job.status === "declined") continue;
       const clock = await jobClock(sql, job.id);
+      const isOpen = clock?.mode === "open";
       const place = customerPoint(job);
       const km = place && settings[0]?.last_lat != null && settings[0]?.last_lng != null
         ? kmBetween(place, { lat: Number(settings[0].last_lat), lng: Number(settings[0].last_lng) })
         : 0;
-      offers.push({
+      const card: MatchOfferCard = {
         id: row.id,
         orderId: job.id,
         expiresAt: Number(row.expires_at),
@@ -1234,32 +1263,35 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
         lat: null,
         lng: null,
         revealed: false,
-        mode: clock?.mode === "open" ? "open" : "instant",
+        mode: isOpen ? "open" : "instant",
         quote: job.quote ?? null,
-      });
+      };
+      if (isOpen) {
+        pendingOpenOffers.push(card);
+      } else {
+        instantOffers.push(card);
+      }
       void pushOffer(sql, {
         offerId: row.id,
         orderId: job.id,
         captainId: who.phone,
         now: Date.now(),
-        open: clock?.mode === "open",
+        open: isOpen,
       }).catch(() => undefined);
-    }
-    if (offers.length < CAPTAIN_SLOTS) {
-      const missed = await missedOpenOffers(sql, who.phone, settings[0]);
-      const seen = new Set(offers.map((row) => row.orderId));
-      for (const row of missed) {
-        if (offers.length >= CAPTAIN_SLOTS || seen.has(row.orderId)) continue;
-        offers.push(row);
-      }
-    }
-    if (offers.length) {
-      offers.sort((a, b) => a.km - b.km);
-      return { ...base, phase: "offer", offer: offers[0], offers };
     }
   }
   const missed = await missedOpenOffers(sql, who.phone, settings[0]);
-  if (missed.length) return { ...base, phase: "offer", offer: missed[0], offers: missed.slice(0, CAPTAIN_SLOTS) };
+  const openOffers: MatchOfferCard[] = [];
+  const seenOpen = new Set<string>();
+  for (const row of [...pendingOpenOffers.reverse(), ...missed]) {
+    if (openOffers.length >= CAPTAIN_SLOTS || seenOpen.has(row.orderId)) continue;
+    seenOpen.add(row.orderId);
+    openOffers.push(row);
+  }
+  if (instantOffers.length) {
+    instantOffers.sort((a, b) => a.km - b.km);
+    return { ...base, phase: "offer", offer: instantOffers[0], offers: instantOffers, openOffers };
+  }
   const waiting = await sql<{ order_id: string; updated_at: number }>`
     select order_id, updated_at from match_state
     where captain_id = ${who.phone} and status = 'matched'
@@ -1304,8 +1336,9 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
           agreedAt,
         },
         offers: [],
+        openOffers,
       };
     }
   }
-  return base;
+  return { ...base, openOffers };
 }

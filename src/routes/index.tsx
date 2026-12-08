@@ -18,6 +18,7 @@ import {
 } from "@/data/catalog";
 import { arNum, captainsLabel, iqd } from "@/lib/format";
 import { isBookingTrade } from "@/lib/visit";
+import { isTimedTrade } from "@/lib/timed-trade";
 import { cn } from "@/lib/cn";
 import { AppMark } from "@/lib/brand";
 import { useApp } from "@/lib/store";
@@ -494,6 +495,9 @@ function TradeLink({
         )}
         {isBookingTrade(trade.id) && (
           <span className="absolute bottom-1 end-1 rounded-full bg-[#123a66] px-2 py-0.5 text-[11px] font-bold text-white ring-2 ring-white">حجز</span>
+        )}
+        {isTimedTrade(trade.id) && (
+          <span className="absolute bottom-1 start-1 rounded-full bg-[#123a66] px-2 py-0.5 text-[10px] font-bold text-white ring-2 ring-white" title="الحرفة تعمل بالوقت ضمن نظام الحِرف الوقتية في العراق">وقتية</span>
         )}
       </span>
       <span className={cn("w-full font-semibold text-ink", equal ? "line-clamp-2 h-8 text-[11px] leading-4" : large ? "text-xs font-bold leading-4" : "line-clamp-2 text-sm")}>

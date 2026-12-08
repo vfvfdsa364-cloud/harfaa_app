@@ -20,6 +20,7 @@ import { isBookingTrade, shopVisit } from "@/lib/visit";
 import { VisitBill } from "@/components/visit-bill";
 import { familyNote, waHref } from "@/lib/whatsapp";
 import { WHEN_OPTIONS, useApp } from "@/lib/store";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 export function CaptainJobDetail({ id }: { id: string }) {
   const job = useApp((s) => s.captainJobs.find((item) => item.id === id));
@@ -113,6 +114,11 @@ export function CaptainJobDetail({ id }: { id: string }) {
             </p>
             {quote > 0 && <p className="due-flash mt-2 inline-block w-fit rounded-xl px-3 py-1.5 text-sm font-bold">المبلغ {iqd(quote)}</p>}
             <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel(job)}</p>
+            {isTimedTrade(job.tradeId, job.byTime) && (
+              <div className="mt-2">
+                <TimedTradeBadge />
+              </div>
+            )}
             {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
           </div>
           )}

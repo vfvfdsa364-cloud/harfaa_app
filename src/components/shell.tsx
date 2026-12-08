@@ -134,7 +134,12 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
         (job.source === "customer" || !job.tradeId || sameTrade(job.tradeId, captainTrade)),
     ).length,
   );
-  const badge = captainMode ? freshJobs : requests;
+  const openOffersCount = useApp((s) =>
+    s.openOffers.filter(
+      (offer) => !s.captainJobs.some((job) => job.requestId === offer.orderId && (job.status === "accepted" || job.status === "done")),
+    ).length,
+  );
+  const badge = captainMode ? freshJobs + openOffersCount : requests;
   const badgeTo = captainMode ? "/captain/jobs" : "/requests";
   const phone = useApp((s) => s.phone);
   const captainCity = useApp((s) => s.captain?.cityId ?? "");

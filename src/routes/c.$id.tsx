@@ -10,6 +10,7 @@ import { TradePicture } from "@/components/trade-picture";
 import { cityById, makersOf, tradeById, type Maker } from "@/data/catalog";
 import { captainsLabel } from "@/lib/format";
 import { bookingTitle, isBookingTrade, type MeetWay } from "@/lib/visit";
+import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { cn } from "@/lib/cn";
 import { useApp } from "@/lib/store";
 import { rosterPulse } from "@/lib/match-api";
@@ -107,6 +108,12 @@ function TradePage() {
         </div>
         <ExitMark label="خروج" onClick={() => void navigate({ to: "/" })} />
       </div>
+
+      {isTimedTrade(trade.id) && (
+        <div className="mt-3">
+          <TimedTradeBadge />
+        </div>
+      )}
 
       {booking && (
         <section className="mt-4 rounded-3xl bg-[#123a66] p-4 text-white">
