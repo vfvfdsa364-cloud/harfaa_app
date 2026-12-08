@@ -774,6 +774,41 @@ async function runSearch(data: { orderId: string; deviceKey: string; clientKey?:
   return customerWatch(job.id, data.deviceKey, who.phone);
 }
 
+export async function engageOpenOrder(data: { orderId: string; deviceKey: string; phone?: string }) {
+  const who = await actor(data.deviceKey, data.phone);
+  if (who.role !== "customer" && who.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  await tables(sql);
+  const job = await readJob(sql, data.orderId);
+  if (who.phone !== job.phone.replace(/\s/g, "") && who.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
+  if (job.status === "cancelled" || job.status === "done" || job.status === "declined") throw new Error("هذا الطلب مغلق.");
+  const state = await stateOf(sql, job.id);
+  const clock = await jobClock(sql, job.id);
+  const captain = String(clock?.accepted_captain || state?.captain_id || job.makerId || "");
+  const liveStage = ["offer", "ask", "fee", "go", "arrived", "pay", "work"].includes(job.stage);
+  if (captain && (state?.status === "matched" || job.status === "accepted" || job.status === "matched")) {
+    if (!liveStage) {
+      await writeJob(sql, { ...job, status: "accepted", stage: "ask", makerId: captain });
+      await saveState(sql, { orderId: job.id, status: "matched", captainId: captain, skipped: skippedOf(state?.skipped ?? "[]"), missed: false });
+    }
+    return customerWatch(job.id, data.deviceKey, who.phone);
+  }
+  const now = Date.now();
+  const left = Number(clock?.expires_at ?? 0);
+  const until = left > now ? left : now + MATCH_OPEN_MS;
+  await sql`
+    update live_jobs
+    set mode = 'open', opened_at = ${now}, expires_at = ${until}, status = 'searching', updated_at = ${now}
+    where id = ${job.id} and coalesce(accepted_captain, '') = ''
+      and status not in ('cancelled', 'done', 'declined', 'accepted', 'matched')
+  `;
+  await saveState(sql, { orderId: job.id, status: "searching", skipped: skippedOf(state?.skipped ?? "[]"), missed: false });
+  await fillWave(sql, { ...job, status: "searching" }, skippedOf(state?.skipped ?? "[]"));
+  tell(job.phone, "customer", job.id);
+  return customerWatch(job.id, data.deviceKey, who.phone);
+}
+
 export async function respondOffer(data: { offerId: string; accept: boolean; deviceKey: string }) {
   const who = await actor(data.deviceKey);
   if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
@@ -1003,7 +1038,7 @@ export async function customerWatch(orderId: string, deviceKey: string, phone?: 
   if (talk && state.captain_id) {
     const card = await captainCard(sql, state.captain_id, 0, true);
     if (place && card.lat != null && card.lng != null) card.km = kmBetween(place, { lat: card.lat, lng: card.lng });
-    return { orderId, phase: "talk", expiresAt: 0, captain: card, quote: job.quote, mode };
+    return { orderId, phase: "talk", expiresAt: 0, captain: card, quote: job.quote, mode, stage: job.stage };
   }
   if (state.status === "matched" && state.captain_id) {
     const card = await captainCard(sql, state.captain_id, 0, false);

@@ -40,6 +40,7 @@ export type CustomerMatchView = {
   captain: MatchCaptainCard | null;
   quote: number | null;
   mode: "instant" | "open";
+  stage?: string;
 };
 
 export type CaptainMatchView = {

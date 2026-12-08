@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { JobRadar } from "@/captain/radar";
-import { captainWatch, customerRespond, customerWatch, heartbeat, holdSearch, releaseSearch, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
+import { captainWatch, customerRespond, customerWatch, engageOpenOrder, heartbeat, holdSearch, releaseSearch, searchRunning, setRadar, settlePrice, startSearch } from "@/lib/match-api";
 import type { CaptainMatchView, CustomerMatchView } from "@/lib/match-types";
 import { captainDeviceKey, deviceKey } from "@/lib/device-key";
 import { deviceLinkStatus } from "@/lib/device-bind";
@@ -620,6 +620,27 @@ export function OpenFound({ orderId, onFound }: { orderId: string; onFound?: (fo
   return <FoundCard orderId={orderId} view={view} busy={busy} onDone={(row) => { setBusy(false); setView(row); onFound?.(row.phase === "found"); }} />;
 }
 
+function liftExecution(orderId: string, view: CustomerMatchView) {
+  if (view.phase !== "talk" || !view.captain) return;
+  const stage = view.stage && ["offer", "ask", "fee", "go", "arrived", "pay", "work"].includes(view.stage) ? view.stage : "ask";
+  useApp.setState((state) => ({
+    requests: state.requests.map((item) =>
+      item.id === orderId
+        ? {
+            ...item,
+            status: "accepted",
+            stage,
+            quote: view.quote ?? item.quote,
+            makerName: view.captain?.name ?? item.makerName,
+            makerPhone: view.captain?.phone ?? item.makerPhone,
+            makerPhoto: view.captain?.photo ?? item.makerPhoto,
+            makerId: view.captain?.phone ?? item.makerId,
+          }
+        : item,
+    ),
+  }));
+}
+
 export function CustomerMatch({ orderId, createdAt, status }: { orderId: string; createdAt?: number; status?: string }) {
   const [view, setView] = useState<CustomerMatchView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -640,6 +661,7 @@ export function CustomerMatch({ orderId, createdAt, status }: { orderId: string;
               .finally(() => releaseSearch(orderId));
           }
           setView(row);
+          if (row.phase === "talk") liftExecution(orderId, row);
         })
         .catch((reason) => setError(blame(reason, "/requests")));
     });
@@ -654,6 +676,19 @@ export function CustomerMatch({ orderId, createdAt, status }: { orderId: string;
       .then(setView)
       .catch((reason) => setError(blame(reason, "/requests")))
       .finally(() => releaseSearch(orderId));
+  }
+
+  function engage() {
+    if (busy || view?.mode !== "open") return;
+    setBusy(true);
+    setError("");
+    void engageOpenOrder({ data: { orderId, deviceKey: deviceKey(), phone: customerPhone() } })
+      .then((row) => {
+        setView(row);
+        if (row.phase === "talk") liftExecution(orderId, row);
+      })
+      .catch((reason) => setError(blame(reason, "/requests")))
+      .finally(() => setBusy(false));
   }
 
   useMatchPulse(pull, orderId);
@@ -673,7 +708,13 @@ export function CustomerMatch({ orderId, createdAt, status }: { orderId: string;
     const seconds = view?.expiresAt ? left(view.expiresAt, now) : null;
     return (
       <div className="mb-4">
-        <p className="flex h-11 items-center justify-center rounded-full bg-[#123a66] px-4 text-sm font-bold text-white">{view?.mode === "open" ? "الطلب مفتوح أمام الكباتن" : "جارِ البحث عن أقرب كابتن حرفة على موقعك"}</p>
+        {view?.mode === "open" ? (
+          <button type="button" disabled={busy} onClick={engage} className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#146c36] px-4 text-base font-bold text-white disabled:opacity-60">
+            {busy ? "جارٍ النقل إلى التنفيذ…" : "الطلب مفتوح أمام الكباتن"}
+          </button>
+        ) : (
+          <p className="flex h-11 items-center justify-center rounded-full bg-[#123a66] px-4 text-sm font-bold text-white">جارِ البحث عن أقرب كابتن حرفة على موقعك</p>
+        )}
         {seconds != null && view && <p className="mt-2 text-center text-sm font-bold">{leftLabel(view.expiresAt, now)}</p>}
       </div>
     );

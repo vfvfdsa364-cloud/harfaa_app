@@ -127,6 +127,16 @@ export const customerWatch = createServerFn({ method: "POST" })
     return run(data.orderId, data.deviceKey, data.phone);
   });
 
+export const engageOpenOrder = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
+    return { orderId: orderOf(input), deviceKey: deviceOf(input), phone: /^07\d{9}$/.test(phone) ? phone : "" };
+  })
+  .handler(async ({ data }) => {
+    const { engageOpenOrder: run } = await import("@/lib/match-desk.server");
+    return run(data);
+  });
+
 export const captainWatch = createServerFn({ method: "POST" })
   .validator((input: unknown) => ({ deviceKey: deviceOf(input) }))
   .handler(async ({ data }) => {
