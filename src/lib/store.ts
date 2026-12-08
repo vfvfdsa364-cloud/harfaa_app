@@ -1479,6 +1479,7 @@ export const useApp = create<Store>()(
               freshGuest ||
               request.status !== status ||
               request.quote !== row.quote ||
+              (request.bids?.length ?? 0) !== (row.bids?.length ?? 0) ||
               Boolean(request.hardship) !== Boolean(row.hardship) ||
               (request.offer ?? 0) !== (row.offer ?? 0) ||
               request.stage !== stage ||
@@ -1644,6 +1645,7 @@ export const useApp = create<Store>()(
               next.status !== existing.status ||
               next.stage !== existing.stage ||
               next.quote !== existing.quote ||
+              (next.bids?.length ?? 0) !== (existing.bids?.length ?? 0) ||
               next.failReason !== existing.failReason ||
               next.lat !== existing.lat ||
               next.lng !== existing.lng ||

@@ -16,12 +16,22 @@ import { requestsClosed } from "@/lib/credit";
 import { duePull } from "@/lib/delivery-rules";
 import { RADAR_KM, searchStale } from "@/lib/match";
 import { orderStatusLabel } from "@/lib/order-status";
+import { pullLiveJobs } from "@/lib/live-jobs";
 import { replayCustomerRequest, useApp, type CaptainJob } from "@/lib/store";
 import { iqd, yearsLabel } from "@/lib/format";
 import { showJobNotice } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
 import { TimedTradeBadge } from "@/lib/timed-trade";
 import type { MatchOfferCard } from "@/lib/match-types";
+
+async function syncCaptainJobsNow(key: string) {
+  const cap = useApp.getState().captain;
+  if (!cap) return;
+  const rows = await pullLiveJobs({
+    data: { tradeId: cap.tradeId, cityId: cap.cityId, wide: true, captainPhone: cap.phone, since: 0, deviceKey: key },
+  }).catch(() => []);
+  if (rows.length) useApp.getState().ingestLive(rows);
+}
 
 function left(expiresAt: number, now: number) {
   return Math.max(0, Math.ceil((expiresAt - now) / 1000));
@@ -217,19 +227,22 @@ function PriceChoice({
   onRun: (action: "agree" | "counter" | "decline", amount?: number) => void;
 }) {
   const copy = useBoardCopy();
-  const [open, setOpen] = useState(false);
+  const hasQuote = quote != null && quote >= 1000;
+  const [open, setOpen] = useState(!hasQuote);
   const [amount, setAmount] = useState("");
   return (
     <div className="mt-3 grid gap-2">
-      <button
-        type="button"
-        disabled={busy || !quote}
-        onClick={() => onRun("agree")}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#146c36] text-sm font-bold text-white shadow-sm transition-all active:scale-[0.99] disabled:opacity-50"
-      >
-        <span>{copy.agree}</span>
-        {quote ? <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold text-white">{iqd(quote)}</span> : null}
-      </button>
+      {hasQuote && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onRun("agree")}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#146c36] text-sm font-bold text-white shadow-sm transition-all active:scale-[0.99] disabled:opacity-50"
+        >
+          <span>{copy.agree}</span>
+          <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold text-white">{iqd(quote)}</span>
+        </button>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -259,7 +272,6 @@ function PriceChoice({
             onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
             placeholder={copy.amount}
             className="h-10 rounded-xl bg-sand px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-copper"
-            autoFocus
           />
           <button
             type="button"
@@ -280,9 +292,31 @@ function saveRevealedOffer(offer: MatchOfferCard) {
   if (stage !== "ask" && stage !== "fee" && stage !== "go" && stage !== "arrived" && stage !== "pay" && stage !== "work" && stage !== "offer") return;
   const id = `j${offer.orderId}`;
   const state = useApp.getState();
-  if (state.captainJobs.some((job) => job.id === id || job.requestId === offer.orderId)) return;
   const captain = state.captain;
   if (!captain) return;
+  const existing = state.captainJobs.find((job) => job.id === id || job.requestId === offer.orderId);
+  if (existing) {
+    useApp.setState({
+      captainJobs: state.captainJobs.map((job) =>
+        job.id === existing.id
+          ? {
+              ...job,
+              customerName: offer.fullName || offer.firstName || job.customerName,
+              phone: offer.phone || job.phone,
+              area: offer.area || job.area,
+              lat: offer.lat ?? job.lat,
+              lng: offer.lng ?? job.lng,
+              quote: offer.quote ?? job.quote,
+              bids: offer.bids ?? job.bids,
+              stage,
+              status: "accepted",
+              syncedAt: Date.now(),
+            }
+          : job,
+      ),
+    });
+    return;
+  }
   const saved: CaptainJob = {
     id,
     requestId: offer.orderId,
@@ -298,6 +332,7 @@ function saveRevealedOffer(offer: MatchOfferCard) {
     rating: null,
     failReason: "",
     quote: offer.quote,
+    bids: offer.bids ?? [],
     stage,
     status: "accepted",
     createdAt: Date.now(),
@@ -413,6 +448,7 @@ export function CaptainMatch() {
   const agreeMs = 5 * 60 * 1000;
   const alive = Boolean(offer?.revealed) && (!offer?.agreedAt || now - offer.agreedAt <= agreeMs);
   const pendingOpen = openOffers.filter((row) => row.id && !row.revealed && !takenOrder(takenJobs, row.orderId));
+  const hasActiveAccepted = takenJobs.some((job) => job.status === "accepted");
   if ((view.phase === "searching" || offers.length === 0) && !(offer?.revealed && alive)) {
     return (
       <div className="mt-3">
@@ -434,7 +470,13 @@ export function CaptainMatch() {
             <span className="text-xs font-bold text-amber-800">عرض الطلبات ←</span>
           </Link>
         )}
-        <JobRadar found={false} caption={copy.searching} />
+        {hasActiveAccepted ? (
+          <p className="rounded-xl bg-sand/70 px-3 py-2 text-center text-xs font-semibold text-stone">
+            الرادار يعمل بالخلفية لاستقبال أي طلب لحظي جديد
+          </p>
+        ) : (
+          <JobRadar found={false} caption={copy.searching} />
+        )}
       </div>
     );
   }
@@ -543,9 +585,16 @@ export function CaptainMatch() {
                 quote={offer.quote}
                 onRun={(action, amount) => {
                   setBusy(true);
-                  void settlePrice({ data: { orderId: offer.orderId, offerId: offer.id, action, amount: amount ?? 0, deviceKey: deviceKey() } })
-                    .then((row) => {
-                      if (row && typeof row === "object" && "offers" in row) setView(row);
+                  setError("");
+                  void (captainPhone ? captainDeviceKey(captainPhone) : Promise.resolve(keyRef.current || deviceKey()))
+                    .then(async (key) => {
+                      keyRef.current = key;
+                      const row = await settlePrice({ data: { orderId: offer.orderId, offerId: offer.id, action, amount: amount ?? 0, deviceKey: key } });
+                      if (row && typeof row === "object" && "offers" in row) {
+                        setView(row);
+                        if (row.offer?.revealed) saveRevealedOffer(row.offer);
+                      }
+                      void syncCaptainJobsNow(key);
                     })
                     .catch((reason) => setError(blame(reason, "/captain")))
                     .finally(() => setBusy(false));
@@ -638,6 +687,7 @@ export function OpenFound({ orderId, onFound }: { orderId: string; onFound?: (fo
       .then((row) => {
         setView(row);
         setError("");
+        if (row.phase === "talk") liftExecution(orderId, row);
         onFound?.(row.phase === "found");
       })
       .catch((reason) => {
@@ -650,7 +700,7 @@ export function OpenFound({ orderId, onFound }: { orderId: string; onFound?: (fo
   }, [view?.phase, view?.captain?.name]);
   if (error && view?.phase !== "found") return <MatchError text={error} onRetry={pull} />;
   if (!view || view.phase !== "found") return null;
-  return <FoundCard orderId={orderId} view={view} busy={busy} onDone={(row) => { setBusy(false); setView(row); onFound?.(row.phase === "found"); }} />;
+  return <FoundCard orderId={orderId} view={view} busy={busy} onDone={(row) => { setBusy(false); setView(row); if (row.phase === "talk") liftExecution(orderId, row); onFound?.(row.phase === "found"); }} />;
 }
 
 function liftExecution(orderId: string, view: CustomerMatchView) {
@@ -664,6 +714,7 @@ function liftExecution(orderId: string, view: CustomerMatchView) {
             status: "accepted",
             stage,
             quote: view.quote ?? item.quote,
+            bids: view.bids ?? item.bids,
             makerName: view.captain?.name ?? item.makerName,
             makerPhone: view.captain?.phone ?? item.makerPhone,
             makerPhoto: view.captain?.photo ?? item.makerPhoto,
@@ -897,7 +948,8 @@ export function CaptainReadiness() {
           window.setTimeout(() => setToast(""), 5000);
         }
         if (sessionStorage.getItem("harfaa-order-why") !== body) {
-          void saveOrderNotice({ data: { phone, deviceKey: deviceKey(), title: "لماذا لا يصل الطلب", body } })
+          void captainDeviceKey(phone)
+            .then((key) => saveOrderNotice({ data: { phone, deviceKey: key, title: "لماذا لا يصل الطلب", body } }))
             .then(() => sessionStorage.setItem("harfaa-order-why", body))
             .catch((reason) => blame(reason, "/captain"));
         }
@@ -922,8 +974,11 @@ export function CaptainReadiness() {
 export function CaptainOpenOffers() {
   const openOffers = useApp((s) => s.openOffers);
   const takenJobs = useApp((s) => s.captainJobs);
+  const captainPhone = useApp((s) => s.captain?.phone ?? "");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [customQuotes, setCustomQuotes] = useState<Record<string, string>>({});
+  const [counterOpen, setCounterOpen] = useState<Record<string, boolean>>({});
 
   const pending = openOffers.filter(
     (offer) => offer.id && !offer.revealed && !takenOrder(takenJobs, offer.orderId),
@@ -931,23 +986,38 @@ export function CaptainOpenOffers() {
 
   if (pending.length === 0) return null;
 
-  async function handleAccept(offer: MatchOfferCard) {
+  async function resolveKey() {
+    return captainPhone ? await captainDeviceKey(captainPhone) : deviceKey();
+  }
+
+  async function handleAccept(offer: MatchOfferCard, counterAmount?: number) {
     if (busyId) return;
+    const useCounter = typeof counterAmount === "number" && counterAmount >= 1000;
+    const agreedAmount = Math.round(Number(offer.quote) || 0);
+    if (!useCounter && agreedAmount < 1000) {
+      setCounterOpen((prev) => ({ ...prev, [offer.id]: true }));
+      setError("الزبون لم يحدد سعراً. اكتب السعر ثم أرسل.");
+      return;
+    }
     setBusyId(offer.id);
     setError("");
     try {
-      const key = deviceKey();
-      await settlePrice({
+      const key = await resolveKey();
+      const row = await settlePrice({
         data: {
           orderId: offer.orderId,
           offerId: offer.id,
-          action: "agree",
-          amount: offer.quote ?? 0,
+          action: useCounter ? "counter" : "agree",
+          amount: useCounter ? counterAmount : agreedAmount,
           deviceKey: key,
         },
       });
-      saveRevealedOffer({ ...offer, revealed: true, stage: "ask" });
+      const revealed = row && typeof row === "object" && "offer" in row && row.offer?.orderId === offer.orderId && row.offer.revealed
+        ? row.offer
+        : { ...offer, revealed: true, stage: useCounter ? ("offer" as const) : ("ask" as const), quote: useCounter ? counterAmount : agreedAmount };
+      saveRevealedOffer(revealed);
       useApp.getState().setOpenOffers(openOffers.filter((item) => item.id !== offer.id));
+      void syncCaptainJobsNow(key);
     } catch (reason) {
       setError(blame(reason, "/captain/jobs"));
     } finally {
@@ -958,10 +1028,13 @@ export function CaptainOpenOffers() {
   async function handleDismiss(offer: MatchOfferCard) {
     if (busyId) return;
     setBusyId(offer.id);
+    setError("");
     try {
-      const key = deviceKey();
-      await respondOffer({ data: { offerId: offer.id, accept: false, deviceKey: key } }).catch(() => undefined);
+      const key = await resolveKey();
+      await respondOffer({ data: { offerId: offer.id, accept: false, deviceKey: key } });
       useApp.getState().setOpenOffers(openOffers.filter((item) => item.id !== offer.id));
+    } catch (reason) {
+      setError(blame(reason, "/captain/jobs"));
     } finally {
       setBusyId("");
     }
@@ -977,73 +1050,111 @@ export function CaptainOpenOffers() {
         <span className="text-[11px] text-stone">يمكنك التواصل مع آخر زبون في أي وقت</span>
       </div>
       {error && <p className="rounded-xl bg-red-100 p-2 text-xs text-red-700 font-bold">{error}</p>}
-      {pending.map((offer) => (
-        <article
-          key={offer.id}
-          className="rounded-2xl border-2 border-amber-500/30 bg-gradient-to-b from-amber-50/70 to-paper p-3.5 shadow-sm"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-2">
-            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-900">
-              📂 طلب مفتوح محفوظ
-            </span>
-            <span className="text-xs font-medium text-stone">
-              📍 {offer.km >= 0 ? distanceLabel(offer.km) : "موقع الزبون"}
-            </span>
-          </div>
-
-          <div className="mt-2 flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="truncate text-base font-bold text-ink">{offer.fullName || offer.firstName}</h3>
-              <p className="truncate text-xs font-bold text-copper">{offer.tradeName}</p>
-              <div className="mt-1">
-                <TimedTradeBadge tradeIdOrName={offer.tradeName} />
-              </div>
-            </div>
-            {offer.quote ? (
-              <span className="inline-flex flex-col items-center rounded-xl bg-emerald-50 px-2.5 py-1 text-center font-bold ring-1 ring-emerald-200">
-                <span className="text-[10px] text-stone leading-tight">سعر مقترح</span>
-                <span className="text-sm font-extrabold text-[#146c36]">{iqd(offer.quote)}</span>
+      {pending.map((offer) => {
+        const hasQuote = offer.quote != null && offer.quote >= 1000;
+        const showInput = !hasQuote || Boolean(counterOpen[offer.id]);
+        const draft = customQuotes[offer.id] ?? "";
+        return (
+          <article
+            key={offer.id}
+            className="rounded-2xl border-2 border-amber-500/30 bg-gradient-to-b from-amber-50/70 to-paper p-3.5 shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-2">
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-900">
+                📂 طلب مفتوح محفوظ
               </span>
-            ) : null}
-          </div>
-
-          {offer.area && <p className="mt-1.5 text-xs text-stone">📍 {offer.area}</p>}
-          {offer.note && (
-            <div className="mt-2">
-              <CompactNote note={offer.note} />
+              <span className="text-xs font-medium text-stone">
+                📍 {offer.km >= 0 ? distanceLabel(offer.km) : "موقع الزبون"}
+              </span>
             </div>
-          )}
 
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              disabled={busyId === offer.id}
-              onClick={() => handleAccept(offer)}
-              className="flex-1 h-10 rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm transition hover:bg-[#115b2e] disabled:opacity-50"
-            >
-              {busyId === offer.id ? "جارِ القبول..." : "قبول والتواصل مع الزبون"}
-            </button>
-            {offer.phone && (
-              <a
-                href={`tel:${offer.phone}`}
-                className="flex h-10 items-center justify-center rounded-xl bg-stone/10 px-3 text-xs font-bold text-ink hover:bg-stone/20"
-                title="اتصال مباشر"
-              >
-                📞
-              </a>
+            <div className="mt-2 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-bold text-ink">{offer.fullName || offer.firstName}</h3>
+                <p className="truncate text-xs font-bold text-copper">{offer.tradeName}</p>
+                <div className="mt-1">
+                  <TimedTradeBadge tradeIdOrName={offer.tradeName} />
+                </div>
+              </div>
+              {hasQuote ? (
+                <span className="inline-flex flex-col items-center rounded-xl bg-emerald-50 px-2.5 py-1 text-center font-bold ring-1 ring-emerald-200">
+                  <span className="text-[10px] text-stone leading-tight">سعر الزبون</span>
+                  <span className="text-sm font-extrabold text-[#146c36]">{iqd(offer.quote ?? 0)}</span>
+                </span>
+              ) : (
+                <span className="rounded-lg bg-sand px-2 py-1 text-[11px] font-bold text-stone">
+                  لم يحدد سعراً
+                </span>
+              )}
+            </div>
+
+            {offer.area && <p className="mt-1.5 text-xs text-stone">📍 {offer.area}</p>}
+            {offer.note && (
+              <div className="mt-2">
+                <CompactNote note={offer.note} />
+              </div>
             )}
-            <button
-              type="button"
-              disabled={busyId === offer.id}
-              onClick={() => handleDismiss(offer)}
-              className="h-10 rounded-xl bg-stone/10 px-2.5 text-xs text-stone hover:bg-stone/20"
-              title="تجاهل"
-            >
-              ✕
-            </button>
-          </div>
-        </article>
-      ))}
+
+            <div className="mt-3 grid gap-2">
+              <div className="flex items-center gap-2">
+                {hasQuote ? (
+                  <button
+                    type="button"
+                    disabled={busyId === offer.id}
+                    onClick={() => void handleAccept(offer)}
+                    className="flex-1 h-10 rounded-xl bg-[#146c36] text-xs font-bold text-white shadow-sm transition hover:bg-[#115b2e] disabled:opacity-50"
+                  >
+                    {busyId === offer.id ? "جارِ القبول..." : `قبول بـ ${iqd(offer.quote ?? 0)}`}
+                  </button>
+                ) : null}
+                {hasQuote && (
+                  <button
+                    type="button"
+                    disabled={busyId === offer.id}
+                    onClick={() => setCounterOpen((prev) => ({ ...prev, [offer.id]: !prev[offer.id] }))}
+                    className="h-10 rounded-xl bg-[#123a66] px-3 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    اقتراح سعر
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busyId === offer.id}
+                  onClick={() => void handleDismiss(offer)}
+                  className="h-10 rounded-xl bg-stone/10 px-2.5 text-xs font-bold text-stone hover:bg-stone/20"
+                  title="إزالة الطلب"
+                >
+                  ✕
+                </button>
+              </div>
+              {showInput && (
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <input
+                    inputMode="numeric"
+                    value={draft}
+                    onChange={(event) =>
+                      setCustomQuotes((prev) => ({
+                        ...prev,
+                        [offer.id]: event.target.value.replace(/[^\d]/g, "").slice(0, 6),
+                      }))
+                    }
+                    placeholder="سعرك بالدينار (مثلاً 20000)"
+                    className="h-10 rounded-xl bg-sand px-3 text-xs font-semibold outline-none ring-1 ring-line focus:ring-copper"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyId === offer.id || Number(draft) < 1000}
+                    onClick={() => void handleAccept(offer, Number(draft))}
+                    className="h-10 rounded-xl bg-copper px-3.5 text-xs font-bold text-on-copper disabled:opacity-50"
+                  >
+                    {busyId === offer.id ? "جارِ الإرسال..." : "إرسال وقبول"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

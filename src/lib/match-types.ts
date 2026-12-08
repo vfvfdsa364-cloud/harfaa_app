@@ -1,3 +1,5 @@
+import type { PriceBid } from "@/lib/deal";
+
 export type MatchCaptainCard = {
   name: string;
   tradeId: string;
@@ -31,6 +33,7 @@ export type MatchOfferCard = {
   quote: number | null;
   stage?: "confirm" | "offer" | "ask" | "fee" | "go" | "arrived" | "pay" | "work";
   agreedAt?: number;
+  bids?: PriceBid[];
 };
 
 export type CustomerMatchView = {
@@ -41,6 +44,7 @@ export type CustomerMatchView = {
   quote: number | null;
   mode: "instant" | "open";
   stage?: string;
+  bids?: PriceBid[];
 };
 
 export type CaptainMatchView = {

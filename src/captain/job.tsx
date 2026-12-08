@@ -13,13 +13,14 @@ import { HomeReturn, WorkBoard } from "@/components/work-board";
 import { WorkMeter } from "@/components/work-meter";
 import { DealChat } from "@/components/deal-chat";
 import { newMessageId } from "@/lib/chat-message";
-import { deviceKey } from "@/lib/device-key";
+import { captainDeviceKey, deviceKey } from "@/lib/device-key";
 import { pushJobMessage } from "@/lib/job-chat";
+import { settlePrice } from "@/lib/match-api";
 import { Dispute } from "@/components/dispute";
 import { isBookingTrade, shopVisit } from "@/lib/visit";
 import { VisitBill } from "@/components/visit-bill";
 import { familyNote, waHref } from "@/lib/whatsapp";
-import { WHEN_OPTIONS, useApp } from "@/lib/store";
+import { WHEN_OPTIONS, useApp, type CaptainJob } from "@/lib/store";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 
 export function CaptainJobDetail({ id }: { id: string }) {
@@ -103,7 +104,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
       )}
 
       {job.status !== "new" && job.status !== "declined" && job.status !== "cancelled" && job.status !== "done" && !boarded && (
-        <section className="mt-4 box-border grid min-w-0 max-w-full gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line">
+        <section className="mt-4 box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line">
           {stage !== "ask" && (
           <div>
             <h1 className="text-xl font-bold">{job.customerName || "الزبون"}</h1>
@@ -139,7 +140,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
             </a>
           )}
           {(stage === "confirm" || stage === "offer") && (
-            <p className="text-sm font-bold">{stage === "offer" ? "بانتظار رد الزبون على السعر." : "السعر لم يُغلق بعد. وافق من الرادار أو انتظر رد الزبون."}</p>
+            <CaptainOfferReply job={job} captainPhone={captain?.phone ?? ""} />
           )}
           {stage === "ask" && (
             <Agreement
@@ -170,9 +171,13 @@ export function CaptainJobDetail({ id }: { id: string }) {
                 onClick={() => {
                   signalArrival(job.id);
                   if (!job.requestId) return;
-                  void pushJobMessage({
-                    data: { id: newMessageId(), jobId: job.requestId, sender: "captain", kind: "text", body: "لقد وصلت", deviceKey: deviceKey() },
-                  }).catch(() => undefined);
+                  void (captain?.phone ? captainDeviceKey(captain.phone) : Promise.resolve(deviceKey()))
+                    .then((key) =>
+                      pushJobMessage({
+                        data: { id: newMessageId(), jobId: job.requestId!, sender: "captain", kind: "text", body: "لقد وصلت", deviceKey: key },
+                      }),
+                    )
+                    .catch(() => undefined);
                 }}
                 className="h-12 rounded-xl bg-white font-bold text-[#146c36] ring-1 ring-[#146c36]"
               >
@@ -486,6 +491,116 @@ function FareSlip({
       <p>الأجرة: {iqd(due.rate)} لكل {due.per}</p>
       {due.factor > 1 ? <p>زحام بغداد: {due.rush ? "ذروة" : "خفيف"} · ×{due.factor}</p> : null}
       <p className="due-flash mt-1 inline-block rounded-xl px-3 py-1.5 text-lg font-bold">الكروة كاملة: {iqd(earned ?? due.money)}</p>
+    </div>
+  );
+}
+
+function CaptainOfferReply({ job, captainPhone }: { job: CaptainJob; captainPhone: string }) {
+  const lastBid = job.bids?.[job.bids.length - 1];
+  const customerCountered = lastBid?.by === "customer" && lastBid.kind === "counter";
+  const customerRejected = lastBid?.by === "customer" && lastBid.kind === "reject";
+  const [openCounter, setOpenCounter] = useState(customerRejected);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const orderId = job.requestId ?? job.id.replace(/^j/, "");
+  const quote = Math.round(Number(job.quote) || 0);
+
+  async function send(action: "agree" | "counter", nextAmount = 0) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const key = captainPhone ? await captainDeviceKey(captainPhone) : deviceKey();
+      const row = await settlePrice({
+        data: {
+          orderId,
+          offerId: "",
+          action,
+          amount: action === "agree" ? quote : nextAmount,
+          deviceKey: key,
+        },
+      });
+      const finalQuote = action === "agree" ? quote : nextAmount;
+      const bid = { amount: finalQuote, by: "captain" as const, at: Date.now(), kind: action === "agree" ? ("agree" as const) : ("counter" as const) };
+      useApp.setState((state) => ({
+        captainJobs: state.captainJobs.map((item) =>
+          item.id === job.id
+            ? {
+                ...item,
+                stage: action === "agree" ? "ask" : "offer",
+                quote: finalQuote,
+                bids: [...(item.bids ?? []), bid],
+                syncedAt: Date.now(),
+              }
+            : item,
+        ),
+      }));
+      if (row && typeof row === "object" && "offer" in row && row.offer?.revealed) {
+        setOpenCounter(false);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر إرسال السعر.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+      {customerCountered ? (
+        <p className="text-sm font-bold text-[#123a66]">
+          الزبون اقترح سعراً جديداً: {iqd(quote)}
+        </p>
+      ) : customerRejected ? (
+        <p className="text-sm font-bold text-[#9f1d1d]">
+          الزبون رفض السعر السابق ({iqd(lastBid?.amount ?? quote)}). اقترح سعراً بديلاً أو اعتذر.
+        </p>
+      ) : (
+        <p className="text-sm font-bold text-[#123a66]">
+          {quote >= 1000 ? `بانتظار موافقة الزبون على ${iqd(quote)}` : "السعر لم يُغلق بعد. حدد سعراً واضحاً."}
+        </p>
+      )}
+      {error && <p className="text-xs font-bold text-[#9f1d1d]">{error}</p>}
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {customerCountered && quote >= 1000 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void send("agree")}
+            className="h-11 min-w-[140px] flex-1 rounded-xl bg-[#146c36] px-3 text-sm font-bold text-white disabled:opacity-50"
+          >
+            {busy ? "جارِ التأكيد..." : `أوافق على ${iqd(quote)}`}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setOpenCounter((v) => !v)}
+          className="h-11 shrink-0 rounded-xl bg-[#123a66] px-4 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {customerCountered || customerRejected ? "أقترح سعراً آخر" : "تعديل السعر"}
+        </button>
+      </div>
+      {openCounter && (
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <input
+            inputMode="numeric"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+            placeholder="السعر بالدينار (مثلاً 25000)"
+            className="h-11 w-full min-w-0 rounded-xl bg-white px-3 text-sm font-semibold text-[#10233d] outline-none ring-1 ring-line focus:ring-copper"
+          />
+          <button
+            type="button"
+            disabled={busy || Number(amount) < 1000}
+            onClick={() => void send("counter", Number(amount))}
+            className="h-11 shrink-0 rounded-xl bg-copper px-4 text-sm font-bold text-on-copper disabled:opacity-50"
+          >
+            إرسال
+          </button>
+        </div>
+      )}
     </div>
   );
 }

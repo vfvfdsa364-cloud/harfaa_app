@@ -176,11 +176,24 @@ function RequestsPage() {
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-stone">{timeAgo(req.createdAt)}</span>
                     {canCancel && (
-                      <ExitMark label="إلغاء الطلب" onClick={() => askCancel(req.id)} />
+                      <ExitMark label="إلغاء" onClick={() => askCancel(req.id)} />
                     )}
                   </div>
                 </div>
                 <div className="px-4 py-3">
+                  {canCancel && confirmId === req.id && (
+                    <div className="mb-3 grid gap-2 rounded-2xl bg-[#9f1d1d]/10 p-3 ring-1 ring-[#9f1d1d]/30">
+                      <p className="text-sm font-bold text-[#9f1d1d]">متأكد تريد تلغي الطلب؟</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => void confirmCancel(req.id)} className="h-10 rounded-xl bg-[#9f1d1d] text-xs font-bold text-white">
+                          نعم، ألغِ الطلب
+                        </button>
+                        <button type="button" onClick={() => setConfirmId(null)} className="h-10 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line">
+                          تراجع
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {(!req.status || req.status === "sent") && <OpenHunt id={req.id} status={req.status} createdAt={req.createdAt} />}
                   <div className="flex items-start gap-3">
                     {trade ? <TradeMark id={trade.id} icon={trade.icon} /> : null}
@@ -204,7 +217,7 @@ function RequestsPage() {
                     </p>
                   )}
                   {req.rig && <p className="mt-2 rounded-xl bg-[#e7f6ee] px-3 py-2 text-xs font-bold leading-5 text-[#10233d]">مركبة الكابتن للتحقق: {req.rig}</p>}
-                  {asking && <CustomerPrice orderId={req.id} quote={req.quote ?? 0} />}
+                  {asking && <CustomerPrice orderId={req.id} quote={req.quote ?? 0} bids={req.bids} />}
                   {sealed && !activeTrip && !shopVisit(req.tradeId, req.meet) && req.status !== "done" && validPoint(req.lat, req.lng) && (
                     <a href={wazeNav(validPoint(req.lat, req.lng)!)} target="_blank" rel="noreferrer" className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
                       شاهد الطريق على ويز
@@ -315,23 +328,6 @@ function RequestsPage() {
                       طمئن العائلة عبر واتساب
                     </a>
                   )}
-                  {canCancel && (
-                    confirmId === req.id ? (
-                      <div className="mt-2 grid gap-2">
-                        <p className="text-sm font-bold text-[#9f1d1d]">متأكد تريد تلغي الطلب؟</p>
-                        <button type="button" onClick={() => void confirmCancel(req.id)} className="h-11 w-full rounded-xl bg-[#9f1d1d] text-sm font-bold text-white">
-                          إلغاء الطلب
-                        </button>
-                        <button type="button" onClick={() => setConfirmId(null)} className="h-11 w-full rounded-xl bg-white text-sm font-bold ring-1 ring-line">
-                          رجوع
-                        </button>
-                      </div>
-                    ) : (
-                      <button type="button" onClick={() => askCancel(req.id)} className="mt-2 h-11 w-full rounded-xl bg-[#9f1d1d]/10 text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">
-                        إلغاء الطلب
-                      </button>
-                    )
-                  )}
                   {terminal && (
                     <button type="button" onClick={() => removeRequest(req.id)} className="mt-2 h-11 w-full rounded-xl bg-white text-sm font-bold text-ink ring-1 ring-line">
                       حذف
@@ -361,26 +357,120 @@ function OpenHunt({ id, status, createdAt }: { id: string; status?: string; crea
   );
 }
 
-function CustomerPrice({ orderId, quote }: { orderId: string; quote: number }) {
+function CustomerPrice({
+  orderId,
+  quote,
+  bids,
+}: {
+  orderId: string;
+  quote: number;
+  bids?: { amount: number; by: "customer" | "captain"; at: number; kind: string }[];
+}) {
+  const lastBid = bids?.[bids.length - 1];
+  const customerCountered = lastBid?.by === "customer" && lastBid.kind === "counter";
+  const customerRejected = lastBid?.by === "customer" && lastBid.kind === "reject";
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
-  function send(action: "accept" | "reject" | "rebid", next = 0) {
+  const [open, setOpen] = useState(customerRejected);
+  const [busy, setBusy] = useState(false);
+
+  async function send(action: "accept" | "reject" | "rebid", next = 0) {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    void settlePrice({ data: { orderId, offerId: "", action, amount: next, deviceKey: deviceKey() } })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "تعذر إرسال السعر"));
+    try {
+      const row = await settlePrice({
+        data: { orderId, offerId: "", action, amount: action === "accept" ? quote : next, deviceKey: deviceKey() },
+      });
+      const cust = row && typeof row === "object" && "captain" in row ? row : null;
+      useApp.setState((state) => ({
+        requests: state.requests.map((item) =>
+          item.id === orderId
+            ? {
+                ...item,
+                status: "accepted",
+                stage: cust?.stage === "ask" ? "ask" : "offer",
+                quote: cust?.quote ?? (action === "rebid" ? next : item.quote),
+                bids: cust?.bids ?? item.bids,
+                makerName: cust?.captain?.name ?? item.makerName,
+                makerPhone: cust?.captain?.phone ?? item.makerPhone,
+                makerPhoto: cust?.captain?.photo ?? item.makerPhoto,
+              }
+            : item,
+        ),
+      }));
+      if (action === "rebid") {
+        setOpen(false);
+        setAmount("");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر إرسال السعر");
+    } finally {
+      setBusy(false);
+    }
   }
+
   return (
     <div className="mt-3 grid gap-2">
-      <p className="due-flash rounded-xl px-3 py-2 text-sm font-bold">سعر الكابتن {iqd(quote)}</p>
-      {error && <p className="text-sm text-[#9f1d1d]">{error}</p>}
-      <button type="button" onClick={() => send("accept")} className="h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white">قبول السعر</button>
-      <button type="button" onClick={() => send("reject")} className="h-12 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]">رفض السعر</button>
-      <button type="button" onClick={() => setOpen((value) => !value)} className="h-12 rounded-xl bg-[#123a66] text-sm font-bold text-white">اقتراح جديد</button>
+      {customerCountered ? (
+        <p className="rounded-xl bg-[#123a66] px-3 py-2.5 text-sm font-bold text-white">
+          اقترحت على الكابتن: {iqd(quote)} · بانتظار موافقته
+        </p>
+      ) : customerRejected ? (
+        <p className="rounded-xl bg-[#9f1d1d]/10 px-3 py-2 text-sm font-bold text-[#9f1d1d]">
+          رفضت السعر السابق · اقترح سعراً يناسبك
+        </p>
+      ) : (
+        <p className="due-flash rounded-xl px-3 py-2 text-sm font-bold">عرض الكابتن: {iqd(quote)}</p>
+      )}
+      {error && <p className="text-sm font-bold text-[#9f1d1d]">{error}</p>}
+      {!customerCountered && !customerRejected && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void send("accept")}
+          className="h-12 rounded-xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-50"
+        >
+          {busy ? "جارِ التأكيد..." : `موافق على ${iqd(quote)}`}
+        </button>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setOpen((value) => !value)}
+          className="h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white disabled:opacity-50"
+        >
+          {customerCountered ? "تعديل اقتراحي" : "اقتراح سعر ثاني"}
+        </button>
+        {!customerRejected && !customerCountered && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void send("reject")}
+            className="h-11 rounded-xl bg-white text-xs font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d] disabled:opacity-50"
+          >
+            رفض السعر
+          </button>
+        )}
+      </div>
       {open && (
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <input inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))} placeholder="مبلغك بالدينار" className="h-12 rounded-xl bg-sand px-3" />
-          <button type="button" disabled={Number(amount) < 1000} onClick={() => send("rebid", Number(amount))} className="h-12 rounded-xl bg-copper px-4 text-sm font-bold text-on-copper">إرسال</button>
+          <input
+            inputMode="numeric"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+            placeholder="مبلغك بالدينار (مثلاً 20000)"
+            className="h-12 rounded-xl bg-sand px-3 text-sm font-semibold outline-none ring-1 ring-line"
+          />
+          <button
+            type="button"
+            disabled={busy || Number(amount) < 1000}
+            onClick={() => void send("rebid", Number(amount))}
+            className="h-12 rounded-xl bg-copper px-4 text-sm font-bold text-on-copper disabled:opacity-50"
+          >
+            إرسال
+          </button>
         </div>
       )}
     </div>

@@ -222,6 +222,7 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     disputeReason: next.disputeReason || prev.disputeReason,
     disputeState: next.disputeState || prev.disputeState,
     cue: next.cue || prev.cue,
+    bids: next.bids && next.bids.length > 0 ? next.bids : prev.bids,
     rig: next.rig || prev.rig || "",
     meet: next.meet === "captain" || next.meet === "shop" ? next.meet : prev.meet,
     phone: closed ? "" : prev.phone || next.phone,

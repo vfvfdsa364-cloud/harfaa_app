@@ -843,7 +843,15 @@ export async function respondOffer(data: { offerId: string; accept: boolean; dev
     if (!fromOpen) await strike(sql, who.phone);
     const job = await readJob(sql, offer.order_id);
     const state = await stateOf(sql, offer.order_id);
-    await offerNext(sql, job, skippedOf(state?.skipped ?? "[]"));
+    const skipped = [...new Set([...skippedOf(state?.skipped ?? "[]"), who.phone])];
+    await saveState(sql, {
+      orderId: offer.order_id,
+      status: state?.status ?? "searching",
+      captainId: state?.captain_id ?? "",
+      skipped,
+      missed: Boolean(state?.missed),
+    });
+    await offerNext(sql, job, skipped);
     tell(who.phone, "captain", offer.order_id);
     tell(job.phone, "customer", offer.order_id);
     return captainWatch(data.deviceKey);
@@ -1004,11 +1012,41 @@ export async function settlePrice(data: {
   await tables(sql);
   if (data.action === "agree" || data.action === "counter") {
     if (who.role !== "captain" && who.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
-    if (data.offerId.length < 4) throw new Error("العرض غير موجود.");
-    await respondOffer({ offerId: data.offerId, accept: true, deviceKey: data.deviceKey });
+    if (data.offerId.length >= 4) {
+      const preJob = await readJob(sql, data.orderId);
+      const preAmount = data.action === "agree" ? Math.round(Number(preJob.quote) || 0) : Math.round(data.amount);
+      if (preAmount < 1000) {
+        throw new Error(data.action === "agree" ? "الزبون لم يحدد سعراً. اقترح سعراً بديلاً." : "اكتب سعراً واضحاً.");
+      }
+      await respondOffer({ offerId: data.offerId, accept: true, deviceKey: data.deviceKey });
+      const job = await readJob(sql, data.orderId);
+      const amount = data.action === "agree" ? Math.round(Number(job.quote) || 0) : Math.round(data.amount);
+      if (amount < 1000) throw new Error("اكتب سعراً واضحاً.");
+      const bids = [...(job.bids ?? []), { amount, by: "captain" as const, at: Date.now(), kind: data.action === "agree" ? "agree" as const : "counter" as const }];
+      await writeJob(sql, {
+        ...job,
+        status: "accepted",
+        stage: data.action === "agree" ? "ask" : "offer",
+        quote: amount,
+        bids,
+        makerId: who.phone,
+      });
+      tell(job.phone, "customer", job.id);
+      tell(who.phone, "captain", job.id);
+      return captainWatch(data.deviceKey);
+    }
     const job = await readJob(sql, data.orderId);
+    const assigned = (job.makerId ?? "").replace(/\s/g, "") === who.phone || who.role === "owner";
+    if (!assigned || (job.status !== "accepted" && job.status !== "matched")) {
+      throw new Error("العرض غير موجود.");
+    }
+    if (job.stage === "go" || job.stage === "work" || job.stage === "arrived" || job.stage === "pay") {
+      throw new Error("الاتفاق مغلقة. التنفيذ بدأ.");
+    }
     const amount = data.action === "agree" ? Math.round(Number(job.quote) || 0) : Math.round(data.amount);
-    if (amount < 1000) throw new Error("اكتب سعراً واضحاً.");
+    if (amount < 1000) {
+      throw new Error(data.action === "agree" ? "لا يوجد سعر لقبوله. اقترح سعراً." : "اكتب سعراً واضحاً.");
+    }
     const bids = [...(job.bids ?? []), { amount, by: "captain" as const, at: Date.now(), kind: data.action === "agree" ? "agree" as const : "counter" as const }];
     await writeJob(sql, {
       ...job,
@@ -1029,6 +1067,10 @@ export async function settlePrice(data: {
   if (job.stage === "go" || job.stage === "work" || job.stage === "arrived" || job.stage === "pay") throw new Error("الاتفاق مغلقة. التنفيذ بدأ.");
   const now = Date.now();
   if (data.action === "accept") {
+    const lastBid = job.bids?.[job.bids.length - 1];
+    if (lastBid?.by === "customer" && lastBid.kind === "counter") {
+      throw new Error("بانتظار رد الكابتن على السعر الذي اقترحته.");
+    }
     const amount = Math.round(Number(job.quote) || 0);
     if (amount < 1000) throw new Error("لا يوجد سعر لقبوله.");
     await writeJob(sql, { ...job, status: "accepted", stage: "ask", quote: amount, bids: [...(job.bids ?? []), { amount, by: "customer", at: now, kind: "agree" }] });
@@ -1064,7 +1106,7 @@ export async function customerWatch(orderId: string, deviceKey: string, phone?: 
   if (talk && state.captain_id) {
     const card = await captainCard(sql, state.captain_id, 0, true);
     if (place && card.lat != null && card.lng != null) card.km = kmBetween(place, { lat: card.lat, lng: card.lng });
-    return { orderId, phase: "talk", expiresAt: 0, captain: card, quote: job.quote, mode, stage: job.stage };
+    return { orderId, phase: "talk", expiresAt: 0, captain: card, quote: job.quote, mode, stage: job.stage, bids: job.bids ?? [] };
   }
   if (state.status === "matched" && state.captain_id) {
     const card = await captainCard(sql, state.captain_id, 0, false);
@@ -1176,11 +1218,20 @@ async function missedOpenOffers(
       and j.mode = 'open'
       and j.expires_at > ${now}
       and j.status not in ('cancelled', 'done', 'declined', 'accepted', 'matched')
+      and not exists (
+        select 1 from match_offers o2
+        where o2.order_id = o.order_id
+          and o2.captain_id = ${phone}
+          and o2.status in ('rejected', 'pending', 'accepted', 'confirmed', 'closed')
+      )
     order by o.created_at desc
-    limit ${CAPTAIN_SLOTS}
+    limit ${CAPTAIN_SLOTS * 3}
   `.catch(() => []);
   const offers: MatchOfferCard[] = [];
+  const seen = new Set<string>();
   for (const row of rows) {
+    if (offers.length >= CAPTAIN_SLOTS || seen.has(row.order_id)) continue;
+    seen.add(row.order_id);
     const job = await readJob(sql, row.order_id).catch(() => null);
     if (!job) continue;
     const place = customerPoint(job);
@@ -1203,6 +1254,7 @@ async function missedOpenOffers(
       revealed: false,
       mode: "open",
       quote: job.quote ?? null,
+      bids: job.bids ?? [],
     });
   }
   return offers;
@@ -1334,6 +1386,7 @@ export async function captainWatch(deviceKey: string): Promise<CaptainMatchView>
           quote: job.quote ?? null,
           stage,
           agreedAt,
+          bids: job.bids ?? [],
         },
         offers: [],
         openOffers,

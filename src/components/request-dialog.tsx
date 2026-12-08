@@ -8,7 +8,6 @@ import { Map, MapPinned } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { briefsFor, briefText } from "@/data/briefs";
 import { cityPoint, makerById, tradeById } from "@/data/catalog";
-import { TradePicture } from "@/components/trade-picture";
 import { FormAlert } from "@/components/form-alert";
 import { CaptainMap } from "@/components/captain-map";
 import { cn } from "@/lib/cn";
@@ -17,7 +16,7 @@ import { telHref } from "@/lib/phone";
 import { customerVisits, meetLabel, shopVisit, type MeetWay } from "@/lib/visit";
 import { AppMark } from "@/lib/brand";
 import { WorkMeter } from "@/components/work-meter";
-import { dealChoices, iqd, billUnit, timedBill } from "@/lib/format";
+import { iqd, billUnit, timedBill } from "@/lib/format";
 import { deliveryTrade, passengerTrade } from "@/lib/order-status";
 import { WHEN_OPTIONS, useApp, type JobRequest, type WhenId } from "@/lib/store";
 import { APP_VERSION } from "@/lib/app-admin";
@@ -25,6 +24,8 @@ import { playSuccess, primeAudio } from "@/lib/chime";
 import { waHref } from "@/lib/whatsapp";
 import { LiveTrack } from "@/components/live-track";
 import { CustomerMatch } from "@/components/match-desk";
+import { settlePrice } from "@/lib/match-api";
+import { deviceKey } from "@/lib/device-key";
 import { enableLivePush } from "@/lib/wake-push";
 import { reportFault } from "@/lib/faults";
 import { useT } from "@/lib/i18n";
@@ -68,6 +69,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const t = useT();
   const [shift, setShift] = useState(0);
   const [help, setHelp] = useState(false);
+  const [editInfo, setEditInfo] = useState(false);
+  const [forOther, setForOther] = useState(false);
   const drag = useRef<{ y: number; base: number } | null>(null);
   const sentGuard = useRef("");
   const booking = customerVisits(tradeId);
@@ -117,14 +120,20 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     }
     const state = useApp.getState();
     const cleanPhone = state.phone.replace(/\s/g, "");
-    const ready = fromSub && state.customerName.trim().length >= 2 && /^07\d{9}$/.test(cleanPhone);
+    const hasSavedIdentity = state.customerName.trim().length >= 2 && /^07\d{9}$/.test(cleanPhone);
+    const ready = fromSub && hasSavedIdentity;
     const customSubNote = subNote.trim();
     const noteText = customSubNote
       ? `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} · ${customSubNote}`.slice(0, 500)
       : `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
     setName(state.customerName);
     setPhone(state.phone);
+    setEditInfo(!hasSavedIdentity);
+    setForOther(Boolean(receiverName.trim() || receiverPhone.trim()));
+    setHostName(receiverName);
+    setHostPhone(receiverPhone);
     setNote(fromSub ? noteText : "");
+    setPrice("");
     setPicks({});
     setWhen("today");
     setPinMode(fromSub || state.homePin ? "home" : "here");
@@ -162,36 +171,46 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setSent(false);
     setRequestId(null);
     setFoundName("");
-    if (!state.here) void state.locate();
+    if (!state.here && !state.homePin) void state.locate();
   }, [open, tradeId, makerId, fromSub, addRequest, makerName, receiverName, receiverPhone, subNote]);
 
   const homePin = useApp((s) => s.homePin);
+  const here = useApp((s) => s.here);
   const [savingHome, setSavingHome] = useState(false);
 
   if (!trade) return null;
+
+  const basePrice = Math.max(1000, Math.round((trade.base || 10000) / 1000) * 1000);
+  const pricePresets = Array.from(
+    new Set([basePrice, basePrice + 5000, basePrice + 10000]),
+  );
 
   function fields() {
     const customerName = name.trim();
     const cleanPhone = phone.replace(/\s/g, "");
     const briefs = briefsFor(tradeId, trade?.skills ?? []);
     const cleanNote = briefText(briefs, picks, note);
-    const missing = briefs.find((item) => !picks[item.id]);
+    const hasTypedDetail = note.trim().length >= 8;
+    const missing = hasTypedDetail ? undefined : briefs.find((item) => !picks[item.id]);
     if (!fromSub && missing) {
-      setError(`اختر ${missing.ask} حتى يفهم الحرفي طلبك بدقة.`);
+      setError(`اختر «${missing.ask}» أو اكتب تفاصيل الشغل بالملاحظة.`);
       document.getElementById(`ask-${missing.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return null;
     }
     if (customerName.length < 2) {
+      setEditInfo(true);
       setError("اكتب اسمك حتى يعرّفك الحرفي.");
       return null;
     }
     if (!/^07\d{9}$/.test(cleanPhone)) {
+      setEditInfo(true);
       setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
       return null;
     }
     const host = (fromSub ? receiverName : hostName).trim().slice(0, 80);
     const hostTel = (fromSub ? receiverPhone : hostPhone).replace(/\s/g, "");
     if (hostTel && !/^07\d{9}$/.test(hostTel)) {
+      setForOther(true);
       setError("هاتف المستلم عراقي من 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.");
       return null;
     }
@@ -203,13 +222,13 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       setError("اختر مجيء الكابتن أو مجيء الزبون إلى المحل.");
       return null;
     }
-    if (cleanNote.length < 8) {
-      setError("أكمل تفاصيل العمل حتى يصل إلى الحرفي وصف دقيق.");
+    if (cleanNote.length < 4) {
+      setError("اختر تفاصيل الطلب أو اكتب وصفاً بسيطاً للشغل.");
       return null;
     }
     const ask = Math.round(Number(price) || 0);
     if (ask < 1000) {
-      setError("اكتب السعر الذي تستطيع دفعه، وأقله ألف دينار.");
+      setError("اختر أو اكتب السعر الذي يناسبك (أقل شي ١,٠٠٠ دينار).");
       return null;
     }
     return { customerName, cleanPhone, cleanNote, ask, host, hostTel };
@@ -344,22 +363,45 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             </form>
           ) : (
             <form onSubmit={submit} className="grid gap-3">
-              <TradePicture id={trade.id} label={Object.values(picks).find(Boolean) || trade.name} className="h-36" />
               {isTimedTrade(trade.id) && (
-                <div className="rounded-2xl bg-[#123a66]/10 p-3 ring-1 ring-[#123a66]/20">
+                <div className="rounded-2xl bg-[#123a66]/10 p-2.5 ring-1 ring-[#123a66]/20">
                   <TimedTradeBadge />
                   <p className="mt-1 text-[11px] leading-4 text-stone">
-                    يُحسب الاستحقاق بالوقت لضمان حقك وحق الكابتن بالساعة أو اليوم.
+                    الحساب بالوقت لضمان حقك وحق الكابتن بالساعة أو اليوم.
                   </p>
                 </div>
               )}
               {maker && <CaptainMap maker={maker} />}
-              <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
-              <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
-              <section className="rounded-3xl bg-sand p-3 ring-1 ring-line">
-                <p className="px-1 text-sm font-bold text-ink">وجهة الكابتن</p>
-                <p className="mt-0.5 px-1 text-xs text-stone">إلى أين يصل الحرفي؟</p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
+
+              {!editInfo && name.trim().length >= 2 && /^07\d{9}$/.test(phone.replace(/\s/g, "")) ? (
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#f4f8fc] px-3.5 py-2.5 ring-1 ring-[#8eb4d4]">
+                  <div className="min-w-0 text-sm">
+                    <p className="truncate font-bold text-[#10233d]">{name}</p>
+                    <p className="text-xs font-medium text-[#4e5d6e]" dir="ltr">{phone}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditInfo(true)}
+                    className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-[#123a66] ring-1 ring-[#8eb4d4]"
+                  >
+                    تعديل
+                  </button>
+                </div>
+              ) : (
+                <div className="grid gap-2.5 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                  <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك الكامل" />
+                  <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
+                </div>
+              )}
+
+              <section className="rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[#10233d]">وين يجي الكابتن؟</p>
+                  <span className="text-[11px] font-bold text-[#146c36]">
+                    {pinMode === "home" && (homePin || here) ? "✓ الموقع جاهز" : "حدد الموقع"}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={savingHome}
@@ -370,21 +412,18 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                       const point = await useApp.getState().locate(true);
                       setSavingHome(false);
                       if (!point) {
-                        setError("اسمح بالموقع ليصل الكابتن إلى بيتك.");
+                        setError("اسمح بالموقع ليصل الكابتن إلى مكانك.");
                         return;
                       }
                       useApp.getState().setHomePin(point, "بيتي");
                     }}
                     className={cn(
-                      "grid min-h-28 justify-items-center gap-1.5 rounded-2xl px-2 py-3 text-center",
+                      "flex items-center justify-center gap-2 rounded-xl px-2.5 py-2.5 text-xs font-bold transition",
                       pinMode === "home" ? "bg-[#146c36] text-white" : "bg-white text-ink ring-1 ring-line",
                     )}
                   >
-                    <span className={cn("flex size-11 items-center justify-center rounded-2xl", pinMode === "home" ? "bg-white/15" : "bg-[#e7f1fa] text-[#146c36]")}>
-                      <Map className="size-5" />
-                    </span>
-                    <span className="text-sm font-bold">{savingHome ? "جاري تحديث موقعك…" : "البيت"}</span>
-                    <span className={cn("text-[11px] leading-4", pinMode === "home" ? "text-white/80" : "text-stone")}>بيت الزبون</span>
+                    <Map className="size-4 shrink-0" />
+                    <span>{savingHome ? "يتحدد…" : "موقعي الحالي"}</span>
                   </button>
                   <button
                     type="button"
@@ -392,62 +431,87 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                       onOpenChange(false);
                       void navigate({ to: "/sub" });
                     }}
-                    className="grid min-h-28 justify-items-center gap-1.5 rounded-2xl bg-white px-2 py-3 text-center text-ink ring-1 ring-line active:bg-[#146c36] active:text-white"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-white px-2.5 py-2.5 text-xs font-bold text-ink ring-1 ring-line active:bg-[#146c36] active:text-white"
                   >
-                    <span className="flex size-11 items-center justify-center rounded-2xl bg-[#e7f1fa] text-[#146c36]">
-                      <MapPinned className="size-5" />
-                    </span>
-                    <span className="text-sm font-bold">إرسال الطلب إلى موقع آخر</span>
-                    <span className="text-[11px] leading-4 text-stone">دبوس على الخريطة</span>
+                    <MapPinned className="size-4 shrink-0 text-[#123a66]" />
+                    <span>مكان ثاني بالخريطة</span>
                   </button>
                 </div>
-                <label className="grid gap-1.5 text-sm font-medium">
-                  اسم المستلم في الموقع
-                  <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="إن كان الأهل أو غيرك" className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none" />
-                </label>
-                <label className="grid gap-1.5 text-sm font-medium">
-                  هاتف المستلم
-                  <input inputMode="tel" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="07 اختياري" className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none" dir="ltr" />
-                </label>
+                {!forOther ? (
+                  <button
+                    type="button"
+                    onClick={() => setForOther(true)}
+                    className="mt-2 text-xs font-bold text-[#123a66]"
+                  >
+                    + إذا الطلب لشخص ثاني (أهلك / صديقك)
+                  </button>
+                ) : (
+                  <div className="mt-2.5 grid gap-2 border-t border-line pt-2.5">
+                    <label className="grid gap-1 text-xs font-medium">
+                      اسم المستلم بالموقع
+                      <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="مثلاً: أبو علي" className="h-11 rounded-xl bg-[#e7f1fa] px-3 text-sm font-normal text-ink outline-none" />
+                    </label>
+                    <label className="grid gap-1 text-xs font-medium">
+                      رقم المستلم (اختياري)
+                      <input inputMode="tel" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="07xxxxxxxxx" className="h-11 rounded-xl bg-[#e7f1fa] px-3 text-sm font-normal text-ink outline-none" dir="ltr" />
+                    </label>
+                  </div>
+                )}
               </section>
-              <label className="grid gap-1.5 text-sm font-medium">
-                {t("req.time")}
-                <select value={when} onChange={(e) => setWhen(e.target.value as WhenId)} className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink">
+
+              <div>
+                <p className="mb-1.5 text-sm font-bold">متى تريد الكابتن؟</p>
+                <div className="grid grid-cols-3 gap-2">
                   {WHEN_OPTIONS.map((item) => (
-                    <option key={item.id} value={item.id}>
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setWhen(item.id)}
+                      className={cn(
+                        "h-10 rounded-xl text-xs font-bold transition",
+                        when === item.id ? "bg-[#123a66] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
+                      )}
+                    >
                       {item.label}
-                    </option>
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
+
               {booking && (
                 <div className="grid gap-2">
-                  <p className="text-sm font-bold">من يذهب لمن؟ العمولة نفسها في الاختيارين.</p>
-                  <button type="button" onClick={() => setWay("captain")} className={way === "captain" ? "h-12 rounded-2xl bg-[#146c36] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
-                    مجيء الكابتن
-                  </button>
-                  <button type="button" onClick={() => setWay("shop")} className={way === "shop" ? "h-12 rounded-2xl bg-[#123a66] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
-                    مجيء الزبون إلى المحل
-                  </button>
-                  <p className="text-xs text-stone">{meetLabel(way)}</p>
+                  <p className="text-sm font-bold">طريقة اللقاء</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setWay("captain")} className={way === "captain" ? "h-11 rounded-xl bg-[#146c36] text-xs font-bold text-white" : "h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                      الكابتن يجيك للبيت
+                    </button>
+                    <button type="button" onClick={() => setWay("shop")} className={way === "shop" ? "h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white" : "h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                      إنت تروح للمحل
+                    </button>
+                  </div>
+                  {way && <p className="text-xs text-stone">{meetLabel(way)}</p>}
                 </div>
               )}
-              <fieldset className="grid gap-4">
-                <legend className="text-sm font-bold">
-                  تفاصيل الطلب · {briefsFor(trade.id, trade.skills).filter((item) => picks[item.id]).length} من {briefsFor(trade.id, trade.skills).length}
+
+              <fieldset className="grid gap-3 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                <legend className="rounded-lg bg-white px-2 text-sm font-bold text-[#10233d]">
+                  شنو الشغل؟ ({briefsFor(trade.id, trade.skills).filter((item) => picks[item.id]).length}/{briefsFor(trade.id, trade.skills).length})
                 </legend>
                 {briefsFor(trade.id, trade.skills).map((item, index) => (
-                  <div key={item.id} id={`ask-${item.id}`} className={error?.includes(item.ask) ? "grid gap-2 rounded-2xl p-2 ring-2 ring-[#9f1d1d]" : "grid gap-2"}>
-                    <span className="text-sm font-bold">{index + 1}. {item.ask}</span>
-                    <div className="flex flex-wrap gap-2">
+                  <div key={item.id} id={`ask-${item.id}`} className={error?.includes(item.ask) ? "grid gap-1.5 rounded-xl p-1.5 ring-2 ring-[#9f1d1d]" : "grid gap-1.5"}>
+                    <span className="text-xs font-bold text-[#10233d]">{index + 1}. {item.ask}</span>
+                    <div className="flex flex-wrap gap-1.5">
                       {item.options.map((option) => {
                         const on = picks[item.id] === option;
                         return (
                           <button
                             key={option}
                             type="button"
-                            onClick={() => setPicks((prev) => ({ ...prev, [item.id]: option }))}
-                            className={on ? "min-h-12 rounded-full bg-[#146c36] px-4 text-base font-bold text-white" : "min-h-12 rounded-full bg-[#e7f1fa] px-4 text-base font-medium text-ink ring-1 ring-[#8eb4d4]"}
+                            onClick={() => {
+                              setError("");
+                              setPicks((prev) => ({ ...prev, [item.id]: option }));
+                            }}
+                            className={on ? "h-10 rounded-xl bg-[#146c36] px-3 text-xs font-bold text-white" : "h-10 rounded-xl bg-[#e7f1fa] px-3 text-xs font-semibold text-ink ring-1 ring-[#8eb4d4]"}
                           >
                             {option}
                           </button>
@@ -456,36 +520,61 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                     </div>
                   </div>
                 ))}
+                <textarea
+                  value={note}
+                  onChange={(e) => {
+                    setError("");
+                    setNote(e.target.value);
+                  }}
+                  placeholder="أو اكتب مشكلتك باختصار (مثلاً: السبلت يطلع هوا حار)"
+                  className="min-h-14 rounded-xl bg-[#e7f1fa] px-3 py-2 text-sm font-normal text-ink outline-none"
+                />
               </fieldset>
-              <label className="grid gap-1.5 text-sm font-medium">
-                السعر الذي تقترحه بالدينار
+
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold">السعر اللي يناسبك</span>
+                  <span className="text-xs text-stone">المتوسط {iqd(basePrice)}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {pricePresets.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setError("");
+                        setPrice(String(preset));
+                      }}
+                      className={cn(
+                        "h-10 rounded-xl text-xs font-bold transition",
+                        Number(price) === preset ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
+                      )}
+                    >
+                      {iqd(preset)}
+                    </button>
+                  ))}
+                </div>
                 <input
                   inputMode="numeric"
                   value={price}
-                  onChange={(event) => setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
-                  placeholder="مثال: 25000"
-                  className="h-12 rounded-xl bg-[#e7f1fa] px-3 font-normal text-ink outline-none"
+                  onChange={(event) => {
+                    setError("");
+                    setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 6));
+                  }}
+                  placeholder={`أو اكتب مبلغاً آخر (مثلاً ${basePrice})`}
+                  className="h-11 rounded-xl bg-[#e7f1fa] px-3 text-sm font-semibold text-ink outline-none"
                 />
-              </label>
-              <label className="grid gap-1.5 text-sm font-medium">
-                {t("req.note")}
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="تفصيل إضافي إن وجد"
-                  className="min-h-20 rounded-xl bg-[#e7f1fa] px-3 py-2 font-normal text-ink outline-none"
-                />
-              </label>
-              <div className="sticky bottom-0 -mx-5 bg-paper px-5 pb-1 pt-3">
+              </div>
+
+              <div className="sticky bottom-0 -mx-5 bg-paper px-5 pb-1 pt-2.5 border-t border-line/60">
                 <FormAlert text={error} />
-                <button type="submit" className="h-14 w-full rounded-2xl bg-copper text-base font-bold text-on-copper">
-                  أرسل الطلب
+                <button type="submit" className="h-14 w-full rounded-2xl bg-copper text-base font-bold text-on-copper shadow-sm">
+                  إرسال الطلب الآن
                 </button>
               </div>
-              <p className="text-center text-xs text-stone">
-                {pinMode === "home" && homePin ? "موقع هاتفك هو الوجهة. الكابتن يتوجه إليه بالرقم." : "اسمح بموقع الهاتف، أو حدّد دبوساً على الخريطة."}
+              <p className="text-center text-[11px] text-stone">
+                رقمك محفوظ على جهازك. الدفع مباشر بعد الاتفاق مع الكابتن.
               </p>
-              <p className="text-center text-xs text-stone">رقمك يبقى على جهازك. الدفع للكابتن من صفحته ويطلع وصل.</p>
             </form>
           )}
         </Dialog.Content>
@@ -495,10 +584,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 }
 
 function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefined; foundName: string; tradeId: string; fromSub: boolean }) {
-  const lockDeal = useApp((s) => s.lockDeal);
   const breakDeal = useApp((s) => s.breakDeal);
   const navigate = useNavigate();
-  const [pick, setPick] = useState<number | null>(null);
   const quote = live?.quote ?? null;
   const stage = live?.stage;
   const refused = live?.status === "declined" || live?.status === "cancelled";
@@ -552,7 +639,7 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
       )}
       {live && searching && <CustomerMatch orderId={live.id} createdAt={live.createdAt} status={live.status} />}
       {searching ? null : choosing && quote != null && live ? (
-        <PricePick quote={quote} offer={live.offer} hardship={Boolean(live.hardship)} pick={pick} onPick={setPick} onLock={() => pick != null && lockDeal(live.id, pick)} />
+        <PricePick orderId={live.id} quote={quote} bids={live.bids} offer={live.offer} onCancel={() => breakDeal(live.id)} />
       ) : (coming || riding) && live ? (
         <Ride
           name={live.makerName || foundName}
@@ -596,44 +683,130 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
 }
 
 function PricePick({
+  orderId,
   quote,
+  bids,
   offer,
-  hardship,
-  pick,
-  onPick,
-  onLock,
+  onCancel,
 }: {
+  orderId: string;
   quote: number;
+  bids?: JobRequest["bids"];
   offer?: number;
-  hardship: boolean;
-  pick: number | null;
-  onPick: (amount: number) => void;
-  onLock: () => void;
+  onCancel: () => void;
 }) {
+  const lastBid = bids?.[bids.length - 1];
+  const customerWaiting = lastBid?.by === "customer" && lastBid.kind === "counter";
+  const [counterOpen, setCounterOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function send(action: "accept" | "rebid", next = 0) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const row = await settlePrice({
+        data: {
+          orderId,
+          offerId: "",
+          action,
+          amount: action === "accept" ? quote : next,
+          deviceKey: deviceKey(),
+        },
+      });
+      const cust = row && typeof row === "object" && "captain" in row ? row : null;
+      useApp.setState((state) => ({
+        requests: state.requests.map((item) =>
+          item.id === orderId
+            ? {
+                ...item,
+                status: "accepted",
+                stage: cust?.stage === "ask" ? "ask" : "offer",
+                quote: cust?.quote ?? (action === "accept" ? quote : next),
+                bids: cust?.bids ?? item.bids,
+                makerName: cust?.captain?.name ?? item.makerName,
+                makerPhone: cust?.captain?.phone ?? item.makerPhone,
+                makerPhoto: cust?.captain?.photo ?? item.makerPhoto,
+              }
+            : item,
+        ),
+      }));
+      setCounterOpen(false);
+      setAmount("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر إرسال الرد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="grid gap-2 text-start">
-      <p className="flex h-14 items-center justify-center rounded-xl bg-copper text-base font-bold text-on-copper">اختَر المبلغ</p>
       {(offer ?? 0) > 0 && (
         <p className="inline-flex items-center gap-2 rounded-full bg-[#f0c014] px-2 py-1 text-xs font-bold text-[#1c1712]">
           <AppMark captain className="size-7 rounded-lg ring-2 ring-[#1c1712]" />
           الكابتن الذهبي · خصم {offer}٪
         </p>
       )}
-      <p className="due-flash rounded-xl px-3 py-2 text-sm font-bold">الحرفي يطلب {iqd(quote)}. اختر ثم أكّد.</p>
-      {dealChoices(quote, hardship).map((item) => (
+      {customerWaiting ? (
+        <p className="rounded-xl bg-[#123a66] px-3 py-3 text-sm font-bold text-white">
+          اقترحت على الكابتن {iqd(quote)} · بانتظار موافقته
+        </p>
+      ) : (
+        <p className="due-flash rounded-xl px-3 py-2.5 text-sm font-bold">
+          الكابتن يقترح: {iqd(quote)}
+        </p>
+      )}
+      {error && <p className="text-xs font-bold text-[#9f1d1d]">{error}</p>}
+      {!customerWaiting && (
         <button
-          key={item.label}
           type="button"
-          onClick={() => onPick(item.amount)}
-          className={cn("flex h-12 items-center justify-between rounded-xl px-3 font-bold ring-1", pick === item.amount ? "bg-[#146c36] text-white ring-[#146c36]" : "bg-sand ring-line")}
+          disabled={busy}
+          onClick={() => void send("accept")}
+          className="h-12 rounded-xl bg-[#146c36] font-bold text-white disabled:opacity-50"
         >
-          <span>{item.label}</span>
-          <span>{iqd(item.amount)}</span>
+          {busy ? "جارِ التأكيد..." : `موافق على ${iqd(quote)}`}
         </button>
-      ))}
-      <button type="button" disabled={pick == null} onClick={onLock} className="h-12 rounded-xl bg-[#1c1712] font-bold text-white disabled:opacity-40">
-        هل تم الاتفاق
-      </button>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setCounterOpen((v) => !v)}
+          className="h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white disabled:opacity-50"
+        >
+          {customerWaiting ? "تعديل اقتراحي" : "أقترح سعراً آخر"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="h-11 rounded-xl bg-[#9f1d1d]/10 text-xs font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]/25 disabled:opacity-50"
+        >
+          إلغاء الطلب
+        </button>
+      </div>
+      {counterOpen && (
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <input
+            inputMode="numeric"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+            placeholder="مبلغك بالدينار"
+            className="h-11 rounded-xl bg-sand px-3 text-sm font-semibold outline-none ring-1 ring-line"
+          />
+          <button
+            type="button"
+            disabled={busy || Number(amount) < 1000}
+            onClick={() => void send("rebid", Number(amount))}
+            className="h-11 rounded-xl bg-copper px-4 text-sm font-bold text-on-copper disabled:opacity-50"
+          >
+            إرسال
+          </button>
+        </div>
+      )}
     </div>
   );
 }
