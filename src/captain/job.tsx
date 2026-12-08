@@ -22,6 +22,7 @@ import { VisitBill } from "@/components/visit-bill";
 import { familyNote, waHref } from "@/lib/whatsapp";
 import { WHEN_OPTIONS, useApp, type CaptainJob } from "@/lib/store";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
+import { ReverseCaptainArrivalPanel } from "@/components/reverse-arrival-alert";
 
 export function CaptainJobDetail({ id }: { id: string }) {
   const job = useApp((s) => s.captainJobs.find((item) => item.id === id));
@@ -114,7 +115,7 @@ export function CaptainJobDetail({ id }: { id: string }) {
               {when ? ` · ${when}` : ""}
             </p>
             {quote > 0 && <p className="due-flash mt-2 inline-block w-fit rounded-xl px-3 py-1.5 text-sm font-bold">المبلغ {iqd(quote)}</p>}
-            <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel(job)}</p>
+            <p className={dealStatusOf(job) === "IN_PROGRESS" ? "work-flash mt-2 inline-block w-fit rounded-full px-3 py-1 text-sm font-bold" : "mt-1 text-sm font-bold text-[#123a66]"}>{dealLabel({ ...job, role: "captain" })}</p>
             {isTimedTrade(job.tradeId, job.byTime) && (
               <div className="mt-2">
                 <TimedTradeBadge />
@@ -202,7 +203,13 @@ export function CaptainJobDetail({ id }: { id: string }) {
             </div>
           )}
           {(stage === "go" || stage === "arrived") && shop && (
-            <p className="text-sm font-bold text-[#146c36]">الزبون يأتي إليك. لا تذهب إليه.</p>
+            <ReverseCaptainArrivalPanel
+              jobId={job.id}
+              stage={stage}
+              customerName={job.customerName}
+              cue={job.cue}
+              onConfirmArrival={() => payWorkFee(job.id)}
+            />
           )}
           {stage === "arrived" && !passenger && !shop && (
             job.entry ? (
@@ -212,11 +219,6 @@ export function CaptainJobDetail({ id }: { id: string }) {
             ) : (
               <p className="text-center text-sm font-bold text-[#146c36]">أكّد الزبون وصولك ليظهر بدء العمل</p>
             )
-          )}
-          {!passenger && shop && (stage === "go" || stage === "arrived" || stage === "fee" || stage === "pay") && (
-            <button type="button" onClick={() => payWorkFee(job.id)} className="h-12 w-full rounded-xl bg-[#146c36] font-bold text-white">
-              وصل الزبون وابدأ العمل
-            </button>
           )}
           {job.life === "REVIEW" && job.status === "accepted" && (
             <p className="rounded-xl bg-[#fff4e5] px-3 py-3 text-center text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>

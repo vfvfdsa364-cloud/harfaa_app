@@ -24,7 +24,7 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
   return (
     <article className="overflow-hidden rounded-2xl bg-paper ring-1 ring-line">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-        <span className={cn("rounded-full px-2.5 py-1 text-xs font-bold", orderStatusTone(job))}>{orderStatusLabel(job)}</span>
+        <span className={cn("rounded-full px-2.5 py-1 text-xs font-bold", orderStatusTone(job))}>{orderStatusLabel({ ...job, role: "captain" })}</span>
         <div className="flex items-center gap-2">
           <span className="text-xs text-stone">{timeAgo(job.createdAt)}</span>
           <ExitMark label="إغلاق البطاقة" onClick={() => hideCard(job.id)} className="size-8" />
@@ -61,6 +61,17 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
         ) : (
           <>
             {going && !shopVisit(job.tradeId, job.meet) && <WazeGo compact href={wazeNav(place)} />}
+            {going && shopVisit(job.tradeId, job.meet) && (
+              <span className="rounded-xl bg-[#123a66]/10 px-3 py-1.5 text-xs font-bold text-[#123a66]">
+                الزبون قادم إلى موقعك
+              </span>
+            )}
+            {job.status === "accepted" && job.stage === "arrived" && shopVisit(job.tradeId, job.meet) && (
+              <span className="arrive-pulse inline-flex items-center gap-1.5 rounded-xl bg-[#146c36] px-3 py-1.5 text-xs font-bold text-white">
+                <span className="size-2 rounded-full bg-[#f0c014] animate-ping" />
+                الزبون وصل للموقع!
+              </span>
+            )}
             <Link
               to="/captain/j/$id"
               params={{ id: job.id }}

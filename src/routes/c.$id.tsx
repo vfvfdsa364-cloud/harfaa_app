@@ -196,7 +196,14 @@ function TradePage() {
         </div>
       )}
 
-      <RequestDialog open={open} onOpenChange={setOpen} tradeId={trade.id} meet={meet} />
+      <RequestDialog
+        open={open}
+        onOpenChange={setOpen}
+        tradeId={trade.id}
+        meet={meet}
+        makerId={meet === "shop" && specialists[0] ? specialists[0].id : null}
+        makerName={meet === "shop" && specialists[0] ? specialists[0].name : null}
+      />
     </Shell>
   );
 }

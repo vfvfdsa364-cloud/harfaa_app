@@ -128,10 +128,19 @@ export function playIncoming() {
   }
 }
 
+let lastSpoken = "";
+let lastSpokenAt = 0;
+
 export function speakLine(text: string) {
   try {
     if (typeof window === "undefined" || !window.speechSynthesis) return;
-    const line = new SpeechSynthesisUtterance(text);
+    const clean = text.trim();
+    if (!clean) return;
+    const now = Date.now();
+    if (clean === lastSpoken && now - lastSpokenAt < 1500) return;
+    lastSpoken = clean;
+    lastSpokenAt = now;
+    const line = new SpeechSynthesisUtterance(clean);
     line.lang = "ar";
     line.rate = 0.95;
     window.speechSynthesis.cancel();
@@ -146,6 +155,51 @@ export function playApproved() {
     const current = audio();
     if (!current) return;
     playNotes(current, [659.25, 830.61, 987.77], 0.11, 0.2, 0.22);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
+/** نغمة وصول الزبون في المسار المعكوس: نغمة ترحيبية متصاعدة مع اهتزاز تفاعلي لطيف. */
+export function playCustomerArrival() {
+  try {
+    if (typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate([55, 40, 110]);
+    }
+    const current = audio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      bell(current, master, t, 523.25, 0.22, 0.28);
+      bell(current, master, t + 0.11, 659.25, 0.24, 0.3);
+      bell(current, master, t + 0.22, 783.99, 0.26, 0.34);
+      bell(current, master, t + 0.34, 1046.5, 0.28, 0.55);
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
+/** تنبيه الكابتن بوصول الزبون إلى المحل/الموقع في المسار المعكوس. */
+export function playCaptainArrivePing() {
+  try {
+    if (typeof navigator !== "undefined" && navigator.vibrate && useApp.getState().vibrate) {
+      navigator.vibrate([120, 70, 180]);
+    }
+    const current = audio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      bell(current, master, t, 659.25, 0.24, 0.32);
+      bell(current, master, t + 0.14, 880, 0.28, 0.45);
+      bell(current, master, t + 0.34, 1046.5, 0.24, 0.6);
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
   } catch {
     /* الصوت اختياري */
   }

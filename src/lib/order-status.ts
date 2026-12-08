@@ -63,7 +63,9 @@ const TONE: Record<OrderStatus, string> = {
   CANCELLED: "bg-[#9f1d1d] text-white",
 };
 
-type StatusRow = { status?: string; stage?: string; tradeId?: string };
+import { shopVisit } from "@/lib/visit";
+
+type StatusRow = { status?: string; stage?: string; tradeId?: string; meet?: string | null; role?: "customer" | "captain" };
 
 export function passengerTrade(tradeId?: string) {
   return tradeById(tradeId ?? "")?.group === PASSENGER;
@@ -96,9 +98,18 @@ export function deliveryTrade(tradeId?: string) {
 }
 
 export function orderStatusLabel(row?: StatusRow | null) {
-  const words = row && deliveryTrade(row.tradeId) ? DELIVER : row && passengerTrade(row.tradeId) ? RIDE : CRAFT;
-  if (!row) return words.IDLE;
-  return words[orderStatusOf(row)];
+  if (!row) return CRAFT.IDLE;
+  const status = orderStatusOf(row);
+  if (row.tradeId && shopVisit(row.tradeId, row.meet)) {
+    if (status === ORDER_STATUS.CAPTAIN_ON_WAY) {
+      return row.role === "captain" ? "الزبون في الطريق إلى المحل" : "أنت في الطريق إلى المحل";
+    }
+    if (status === ORDER_STATUS.ARRIVED) {
+      return row.role === "captain" ? "وصل الزبون إلى المحل" : "وصلت إلى المحل";
+    }
+  }
+  const words = deliveryTrade(row.tradeId) ? DELIVER : passengerTrade(row.tradeId) ? RIDE : CRAFT;
+  return words[status];
 }
 
 export function orderStatusTone(row?: StatusRow | null) {

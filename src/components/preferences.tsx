@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { primeAudio } from "@/lib/chime";
+import { playCaptainArrivePing, primeAudio, speakLine } from "@/lib/chime";
 import { notice, onNotice, type NoticeTone } from "@/lib/notice";
 import { helpFor } from "@/lib/guides";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
+import { shopVisit } from "@/lib/visit";
 import { useApp, type ThemeMode } from "@/lib/store";
 
 export function Preferences() {
@@ -81,11 +82,21 @@ export function Preferences() {
       for (const job of state.captainJobs) {
         if (role !== "captain") continue;
         const old = prev.captainJobs.find((item) => item.id === job.id);
-        if (!old || old.status === job.status) continue;
-        if (job.status === "cancelled") {
-          say(job.failReason.startsWith("الكابتن:") ? "تم إلغاء الاتفاق." : "تحذير: الزبون ألغى الاتفاق.", false);
+        if (old && old.status !== job.status) {
+          if (job.status === "cancelled") {
+            say(job.failReason.startsWith("الكابتن:") ? "تم إلغاء الاتفاق." : "تحذير: الزبون ألغى الاتفاق.", false);
+          }
+          if (job.status === "declined") say("تحذير: تم رفض الطلب.", false);
         }
-        if (job.status === "declined") say("تحذير: تم رفض الطلب.", false);
+        if (old && shopVisit(job.tradeId, job.meet)) {
+          const arrivedNow = job.stage === "arrived" && old.stage !== "arrived";
+          const cuePing = Boolean(job.cue?.startsWith("ز:")) && job.cue !== old.cue;
+          if (arrivedNow || cuePing) {
+            playCaptainArrivePing();
+            speakLine(job.cue?.startsWith("ز:") ? job.cue.slice(2) : "وصل الزبون إلى المحل وهو بانتظارك الآن");
+            notice(`🔔 ${job.customerName || "الزبون"} وصل إلى المحل وهو بانتظارك الآن!`, "ok");
+          }
+        }
       }
     });
     let lastAlert = "";
@@ -114,8 +125,8 @@ export function Preferences() {
       role="status"
       className={
         toast.tone === "warn"
-          ? "fixed inset-x-4 bottom-24 z-[80] rounded-2xl bg-[#9f1d1d] px-4 py-3 text-center text-sm font-bold text-white shadow-lg"
-          : "fixed inset-x-4 bottom-24 z-[80] rounded-2xl bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg"
+          ? "arrive-enter fixed inset-x-4 bottom-24 z-[80] rounded-2xl bg-[#9f1d1d] px-4 py-3 text-center text-sm font-bold text-white shadow-lg"
+          : "arrive-enter arrive-pulse fixed inset-x-4 bottom-24 z-[80] rounded-2xl bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg ring-2 ring-[#f0c014]/60"
       }
     >
       {toast.text}

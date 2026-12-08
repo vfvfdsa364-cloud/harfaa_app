@@ -42,8 +42,19 @@ export function dealStatusOf(row: { status?: string | null; stage?: string | nul
   return "CREATED";
 }
 
-export function dealLabel(row: { status?: string | null; stage?: string | null }) {
-  return DEAL_LABEL[dealStatusOf(row)];
+import { shopVisit } from "@/lib/visit";
+
+export function dealLabel(row: { status?: string | null; stage?: string | null; tradeId?: string | null; meet?: string | null; role?: "customer" | "captain" }) {
+  const code = dealStatusOf(row);
+  if (row.tradeId && shopVisit(row.tradeId, row.meet)) {
+    if (code === "CAPTAIN_ON_THE_WAY") {
+      return row.role === "captain" ? "الزبون في الطريق إلى المحل" : "في الطريق إلى المحل";
+    }
+    if (code === "ARRIVED") {
+      return row.role === "captain" ? "وصل الزبون إلى المحل" : "وصلت إلى المحل";
+    }
+  }
+  return DEAL_LABEL[code];
 }
 
 export function cleanBids(value: unknown): PriceBid[] {

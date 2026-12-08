@@ -50,3 +50,61 @@ test("captain order desk uses captainDeviceKey and customer OpenFound lifts talk
   assert.match(capJob, /function CaptainOfferReply/);
   assert.match(requests, /customerCountered/);
 });
+
+test("reversed flow applies exclusively to shop visits while keeping normal visits untouched", () => {
+  const orderStatus = readFileSync(new URL("./order-status.ts", import.meta.url), "utf8");
+  const deal = readFileSync(new URL("./deal.ts", import.meta.url), "utf8");
+  const store = readFileSync(new URL("./store.ts", import.meta.url), "utf8");
+  const chime = readFileSync(new URL("./chime.ts", import.meta.url), "utf8");
+  const requests = readFileSync(new URL("../routes/requests.tsx", import.meta.url), "utf8");
+  const dialog = readFileSync(new URL("../components/request-dialog.tsx", import.meta.url), "utf8");
+  const capJob = readFileSync(new URL("../captain/job.tsx", import.meta.url), "utf8");
+  const capCard = readFileSync(new URL("../captain/job-card.tsx", import.meta.url), "utf8");
+  const alertUi = readFileSync(new URL("../components/reverse-arrival-alert.tsx", import.meta.url), "utf8");
+  const prefs = readFileSync(new URL("../components/preferences.tsx", import.meta.url), "utf8");
+
+  // 1. Reversed flow status labels for customer and captain
+  assert.match(orderStatus, /row\.tradeId && shopVisit\(row\.tradeId, row\.meet\)/);
+  assert.match(orderStatus, /row\.role === "captain" \? "الزبون في الطريق إلى المحل" : "أنت في الطريق إلى المحل"/);
+  assert.match(orderStatus, /row\.role === "captain" \? "وصل الزبون إلى المحل" : "وصلت إلى المحل"/);
+
+  // 2. Deal labels
+  assert.match(deal, /row\.tradeId && shopVisit\(row\.tradeId, row\.meet\)/);
+  assert.match(deal, /row\.role === "captain" \? "الزبون في الطريق إلى المحل" : "في الطريق إلى المحل"/);
+  assert.match(deal, /row\.role === "captain" \? "وصل الزبون إلى المحل" : "وصلت إلى المحل"/);
+
+  // 3. Normal flow preserved
+  assert.match(orderStatus, /CAPTAIN_ON_WAY:\s*"الحرفي في الطريق إليك"/);
+  assert.match(orderStatus, /ARRIVED:\s*"وصل الحرفي"/);
+
+  // 4. Store actions for reversed flow
+  assert.match(store, /draft\.meet === "shop"/);
+  assert.match(store, /makerById\(draft\.makerId\)/);
+  assert.match(store, /initialStatus = autoAcceptShop \? \("accepted" as const\)/);
+  assert.match(store, /initialStage = autoAcceptShop \? \("go" as const\)/);
+  assert.match(store, /cue = shop \? "ز:وصل الزبون إلى المحل"/);
+
+  // 5. Customer UI & interactive arrival visual/audio alerts
+  assert.match(requests, /<ReverseCustomerArrivalCard/);
+  assert.match(dialog, /<ReverseCustomerArrivalCard/);
+  assert.match(alertUi, /التوجه إلى موقع الكابتن عبر ويز/);
+  assert.match(alertUi, /لقد وصلت/);
+  assert.match(alertUi, /بانتظار تأكيد الكابتن لوصولك وبدء الخدمة/);
+  assert.match(alertUi, /playCustomerArrival\(\)/);
+  assert.match(alertUi, /notice\("تم إشعار الكابتن بوصولك للموقع ✓", "ok"\)/);
+  assert.match(alertUi, /arrive-enter arrive-pulse/);
+  assert.match(alertUi, /إعادة تنبيه الكابتن/);
+
+  // 6. Captain UI & global reverse-flow arrival audio/visual feedback
+  assert.match(capJob, /<ReverseCaptainArrivalPanel/);
+  assert.match(alertUi, /المسار المعكوس · تأكيد وصول الزبون/);
+  assert.match(alertUi, /تأكيد وصول الزبون \(وصل الزبون وابدأ العمل\)/);
+  assert.match(alertUi, /playCaptainArrivePing\(\)/);
+  assert.match(capCard, /الزبون قادم إلى موقعك/);
+  assert.match(capCard, /الزبون وصل للموقع!/);
+  assert.match(prefs, /playCaptainArrivePing\(\)/);
+  assert.match(chime, /export function playCustomerArrival\(\)/);
+  assert.match(chime, /export function playCaptainArrivePing\(\)/);
+});
+
+

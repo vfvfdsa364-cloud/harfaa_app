@@ -9,7 +9,7 @@ import { ExitMark } from "@/components/exit-mark";
 import { Shell } from "@/components/shell";
 import { TradeMark } from "@/components/trade-mark";
 import { AppMark } from "@/lib/brand";
-import { cityById, tradeById } from "@/data/catalog";
+import { cityById, cityPoint, tradeById } from "@/data/catalog";
 import { billUnit, iqd, timeAgo, timedBill } from "@/lib/format";
 import { mapsNav, validPoint, wazeNav } from "@/lib/geo";
 import { dealLabel, dealStatusOf } from "@/lib/deal";
@@ -26,6 +26,7 @@ import { EndedSearch, OpenFound } from "@/components/match-desk";
 import { RADAR_KM, MATCH_OPEN_MS, searchStale } from "@/lib/match";
 import { splitRequestBoards } from "@/lib/request-board";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
+import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 
 export const Route = createFileRoute("/requests")({
   component: RequestsPage,
@@ -158,7 +159,7 @@ function RequestsPage() {
             const timeMeter = timedBill(trade?.unit ?? "", req.byTime);
             const activeTrip = req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived");
             const stale = searchStale(req.status, req.createdAt, now);
-            const state = refused ? orderStatusLabel(req) : stale ? "انتهى البحث" : dealLabel(req);
+            const state = refused ? orderStatusLabel({ ...req, role: "customer" }) : stale ? "انتهى البحث" : dealLabel({ ...req, role: "customer" });
             const inProgress = !refused && !stale && dealStatusOf(req) === "IN_PROGRESS";
             const tone = refused
               ? "bg-[#9f1d1d] text-white"
@@ -223,6 +224,14 @@ function RequestsPage() {
                       شاهد الطريق على ويز
                     </a>
                   )}
+                  {sealed && shopVisit(req.tradeId, req.meet) && req.status !== "done" && (
+                    <ReverseCustomerArrivalCard
+                      orderId={req.id}
+                      stage={req.stage}
+                      workAt={req.workAt}
+                      wazeUrl={wazeNav(validPoint(req.captainLat, req.captainLng) ?? cityPoint(req.cityId))}
+                    />
+                  )}
                   {req.stage === "arrived" && !req.workAt && !req.entry && !shopVisit(req.tradeId, req.meet) && (
                     <ArriveNotice onYes={() => useApp.getState().allowEntry(req.id)} />
                   )}
@@ -247,7 +256,16 @@ function RequestsPage() {
                       ) : (
                         <p className="due-flash rounded-2xl px-3 py-3 text-sm font-bold">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
                       )}
-                      {validPoint(req.lat, req.lng) && (
+                      {shopVisit(req.tradeId, req.meet) ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <a href={wazeNav(validPoint(req.captainLat, req.captainLng) ?? cityPoint(req.cityId))} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
+                            موقع الكابتن
+                          </a>
+                          <a href={mapsNav(validPoint(req.captainLat, req.captainLng) ?? cityPoint(req.cityId))} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-white text-sm font-bold text-[#146c36] ring-1 ring-[#146c36]">
+                            خرائط
+                          </a>
+                        </div>
+                      ) : validPoint(req.lat, req.lng) ? (
                         <div className="grid grid-cols-2 gap-2">
                           <a href={wazeNav(validPoint(req.lat, req.lng)!)} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center rounded-xl bg-[#146c36] text-sm font-bold text-white">
                             ويز
@@ -256,7 +274,7 @@ function RequestsPage() {
                             خرائط
                           </a>
                         </div>
-                      )}
+                      ) : null}
                       <LiveTrack
                         tradeId={req.tradeId}
                         status={req.status}

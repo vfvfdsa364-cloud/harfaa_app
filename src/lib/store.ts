@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { askHere, chooseFix, kmBetween, type Point } from "@/lib/geo";
-import { CITIES, TRADES, cityPoint, sameTrade } from "@/data/catalog";
+import { CITIES, TRADES, cityPoint, makerById, sameTrade } from "@/data/catalog";
 import { APP_FEE_RATE, appFeeSplit } from "@/lib/app-admin";
 import { LOW_WALLET_MESSAGE, cashCommission, requestsClosed } from "@/lib/credit";
 import { pulseLive, pushLiveJob, saveCaptainScore, type LiveJob } from "@/lib/live-jobs";
@@ -13,7 +13,7 @@ import { holdCredit, settleCash } from "@/lib/wallet";
 import { shouldTakeLive } from "@/lib/live-sync";
 import { billUnit, meterDue } from "@/lib/format";
 import { saveMember } from "@/lib/members";
-import { FREE_GUEST_VISITS, customerVisits, meetOf, type MeetWay } from "@/lib/visit";
+import { FREE_GUEST_VISITS, customerVisits, meetOf, shopVisit, type MeetWay } from "@/lib/visit";
 import { tripExpired, withoutOldTrip } from "@/lib/trip-keep";
 import { pointsNear, RADAR_KM } from "@/lib/match";
 import { heartbeat, holdSearch, releaseSearch, setRadar, startSearch } from "@/lib/match-api";
@@ -657,6 +657,15 @@ export const useApp = create<Store>()(
         const createdAt = Date.now();
         const remote = Boolean(draft.remote);
         const pin = remote ? draft.pin ?? get().subPin : draft.pin ?? get().here ?? cityPoint(draft.cityId);
+        const isShop = draft.meet === "shop";
+        const named = draft.makerId ? makerById(draft.makerId) : undefined;
+        const autoAcceptShop = isShop && Boolean(draft.makerId || named);
+        const initialStatus = autoAcceptShop ? ("accepted" as const) : ("sent" as const);
+        const initialStage = autoAcceptShop ? ("go" as const) : ("confirm" as const);
+        const captainLat = named?.lat ?? (draft as { captainLat?: number | null }).captainLat ?? null;
+        const captainLng = named?.lng ?? (draft as { captainLng?: number | null }).captainLng ?? null;
+        const makerName = named?.name ?? draft.makerName ?? null;
+        const makerPhone = named?.phone ?? (draft as { makerPhone?: string | null }).makerPhone ?? null;
         const job: CaptainJob = {
           id: `j${id}`,
           requestId: id,
@@ -678,16 +687,37 @@ export const useApp = create<Store>()(
           failReason: "",
           quote: draft.quote ?? null,
           bids: draft.quote && draft.quote > 0 ? [{ amount: Math.round(draft.quote), by: "customer", at: createdAt, kind: "ask" }] : [],
-          stage: "confirm",
-          status: "new",
+          stage: initialStage,
+          status: autoAcceptShop ? "accepted" : "new",
           createdAt,
           source: "customer",
           syncedAt: createdAt,
+          captainLat,
+          captainLng,
         };
         set({
           customerName: draft.customerName,
           phone: draft.phone,
-          requests: [{ ...draft, id, createdAt, lat: job.lat, lng: job.lng, pinned: job.pinned, status: "sent", rating: null, failReason: "", syncedAt: createdAt }, ...get().requests],
+          requests: [
+            {
+              ...draft,
+              id,
+              createdAt,
+              lat: job.lat,
+              lng: job.lng,
+              pinned: job.pinned,
+              status: initialStatus,
+              stage: initialStage,
+              makerName,
+              makerPhone,
+              captainLat,
+              captainLng,
+              rating: null,
+              failReason: "",
+              syncedAt: createdAt,
+            },
+            ...get().requests,
+          ],
           liveError: "",
         });
         holdSearch(id);
@@ -902,15 +932,33 @@ export const useApp = create<Store>()(
       },
       signalArrival: (id) => {
         const job = get().captainJobs.find((item) => item.id === id || item.requestId === id);
-        if (!job) return;
+        const req = get().requests.find((item) => item.id === id || item.id === job?.requestId);
+        if (!job && !req) return;
         const syncedAt = Date.now();
-        const cue = "ك:لقد وصل الكابتن إلى موقعك";
-        const next = { ...job, stage: "arrived" as const, cue, syncedAt };
+        const tradeId = job?.tradeId || req?.tradeId || "";
+        const meet = job?.meet ?? req?.meet;
+        const shop = shopVisit(tradeId, meet);
+        const cue = shop ? "ز:وصل الزبون إلى المحل" : "ك:لقد وصل الكابتن إلى موقعك";
+        const nextJob = job ? { ...job, stage: "arrived" as const, status: "accepted" as const, cue, syncedAt } : undefined;
+        const nextReq = req
+          ? {
+              ...req,
+              stage: "arrived" as const,
+              status: (req.status === "sent" ? "accepted" : req.status),
+              cue,
+              syncedAt,
+            }
+          : undefined;
         set({
-          captainJobs: get().captainJobs.map((item) => (item.id === job.id ? next : item)),
-          requests: get().requests.map((req) => (req.id === job.requestId ? { ...req, stage: "arrived", cue, syncedAt } : req)),
+          captainJobs: job
+            ? get().captainJobs.map((item) => (item.id === job.id ? nextJob! : item))
+            : get().captainJobs,
+          requests: req
+            ? get().requests.map((item) => (item.id === req.id ? nextReq! : item))
+            : get().requests,
         });
-        shareLive(next);
+        const shared = nextJob ?? (req ? requestAsJob(nextReq!) : null);
+        if (shared) shareLive(shared);
       },
       sayCue: (id, cue) => {
         const clean = cue.trim().slice(0, 80);

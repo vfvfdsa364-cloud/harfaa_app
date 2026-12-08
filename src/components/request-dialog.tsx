@@ -30,6 +30,7 @@ import { enableLivePush } from "@/lib/wake-push";
 import { reportFault } from "@/lib/faults";
 import { useT } from "@/lib/i18n";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
+import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 
 type Props = {
   open: boolean;
@@ -858,10 +859,15 @@ function Ride({
   syncedAt?: number;
   onCancel: () => void;
 }) {
-  const showArriveConfirm = !passengerTrade(tradeId) && !shopVisit(tradeId ?? "", meet) && stage === "arrived" && !startedAt && !entry;
+  const isShop = shopVisit(tradeId ?? "", meet);
+  const showArriveConfirm = !passengerTrade(tradeId) && !isShop && stage === "arrived" && !startedAt && !entry;
+  const shopDest = captain ?? place;
   return (
     <div className="grid gap-3">
       <LiveTrack tradeId={tradeId} status={status} stage={stage} captain={captain} place={place} updatedAt={syncedAt} />
+      {isShop && (stage === "go" || (stage === "arrived" && !startedAt)) && (
+        <ReverseCustomerArrivalCard orderId={jobId} stage={stage} workAt={startedAt} />
+      )}
       {showArriveConfirm && (
         <div className="grid gap-2">
           <p className="rounded-2xl bg-[#146c36] px-3 py-3 text-sm font-bold text-white">لقد وصل الكابتن إلى موقعك</p>
@@ -902,8 +908,8 @@ function Ride({
           <p className="due-flash mt-2 rounded-xl px-3 py-1.5 text-sm font-bold">{iqd(quote)} لكل {unit}. يبدأ مع ركوب الزبون.</p>
         </div>
       ))}
-      <a href={wazeNav(place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
-        الوجهة على ويز
+      <a href={wazeNav(isShop ? shopDest : place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
+        {isShop ? "التوجه إلى موقع الكابتن عبر ويز" : "الوجهة على ويز"}
       </a>
       <CaptainCard name={name} car={car} />
       {phone && telHref(phone) && (
