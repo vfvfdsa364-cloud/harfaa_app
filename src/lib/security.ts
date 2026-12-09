@@ -48,10 +48,12 @@ export function lockoutMs(fails: number) {
 export function isSensitivePath(pathname: string) {
   const path = String(pathname || "").split("?")[0]?.toLowerCase() ?? "";
   if (!path.startsWith("/") || path.includes("..") || path.includes("\\") || path.includes("\0")) return true;
-  if (/\/(\.env|\.git|\.svn|\.hg)(\/|$)/.test(path)) return true;
+  if (/\/(\.env|\.git|\.svn|\.hg|\.github|\.vercel|\.aistudio)(\/|$)/.test(path)) return true;
   if (/\/(wp-admin|wp-login\.php|xmlrpc\.php|wp-json|phpmyadmin|phpinfo|pma)(\/|$)/.test(path)) return true;
+  if (/\/(package\.json|package-lock\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|vercel\.json|dockerfile|docker-compose\.ya?ml|agents\.md|agents\.project\.md)$/.test(path)) return true;
+  if (/\/(migrations|scripts|server)\//.test(path)) return true;
   if (/\/config\.(php|inc|bak|old|sql)$/.test(path)) return true;
-  if (/\.(bak|sql|old|swp|ini|env)$/.test(path)) return true;
+  if (/\.(bak|sql|old|swp|ini|env|map|pem|key|jks|keystore)$/.test(path)) return true;
   if (/backup\.(zip|tar|gz|sql|bak)$/.test(path)) return true;
   if (/source-snapshot|\.aws|id_rsa|wp-config/.test(path)) return true;
   return false;
@@ -69,14 +71,14 @@ export function isAttackUrl(pathname: string, search = "") {
 }
 
 export function isScanner(userAgent: string) {
-  return /(sqlmap|nikto|nmap|masscan|acunetix|dirbuster|gobuster|wpscan|nessus|zgrab|havij)/i.test(userAgent);
+  return /(sqlmap|nikto|nmap|masscan|acunetix|dirbuster|gobuster|wpscan|nessus|zgrab|havij|nuclei|ffuf|feroxbuster|wfuzz|dalfox|commix|xsstrike|burpsuite|hydra|medusa)/i.test(userAgent);
 }
 
 export function requestBudget(pathname: string) {
   const path = pathname.split("?")[0] || "/";
   if (path.startsWith("/api/auth")) return { limit: 10, windowMs: 60_000 };
   if (path === "/owner" || path.startsWith("/owner/") || path === "/owner-action" || path === "/review" || path.startsWith("/review/")) return { limit: 12, windowMs: 60_000 };
-  if (/ownerLogin|unlockReview|requestAccessCode|confirmAccess|eraseAccount|requestDeleteCode|mintVoucher|startZaincash|startWalletTopup|startAsiaTopup|confirmAsiaTopup|redeemVoucher|revealCard|startSearch|heartbeat/i.test(path)) {
+  if (/ownerLogin|unlockReview|requestAccessCode|confirmAccess|eraseAccount|requestDeleteCode|mintVoucher|startZaincash|startWalletTopup|startAsiaTopup|confirmAsiaTopup|redeemVoucher|revealCard|startSearch|heartbeat|submitCaptainIdentityProfile|sendMySupportMessage|decideOwnerCaptainIdentityForm|replyOwnerSupportThread/i.test(path)) {
     return { limit: 8, windowMs: 60_000 };
   }
   if (path.startsWith("/_serverFn/")) return { limit: 6000, windowMs: 60_000 };

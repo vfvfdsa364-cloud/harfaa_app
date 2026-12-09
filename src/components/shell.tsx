@@ -1,6 +1,17 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bookmark, ClipboardList, Home, Inbox, MapPin, MapPinned, Search, Settings, UserRound, Wallet, Wrench } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
+import {
+  HarfaaBookmarkIcon,
+  HarfaaClipboardIcon,
+  HarfaaHomeIcon,
+  HarfaaInboxIcon,
+  HarfaaPinIcon,
+  HarfaaProfileIcon,
+  HarfaaSettingsIcon,
+  HarfaaWalletIcon,
+  HarfaaWrenchIcon,
+} from "@/components/artisan-icons";
 import { GateExit } from "@/components/exit-mark";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CITIES, inCity, sameTrade } from "@/data/catalog";
@@ -22,17 +33,17 @@ import { useT } from "@/lib/i18n";
 import { droppedName, useApp } from "@/lib/store";
 
 const NAV = [
-  { to: "/", label: "nav.home", icon: Home },
-  { to: "/sub", label: "nav.sub", icon: MapPinned },
-  { to: "/requests", label: "nav.requests", icon: ClipboardList },
-  { to: "/wallet", label: "nav.wallet", icon: Wallet },
-  { to: "/saved", label: "nav.saved", icon: Bookmark },
+  { to: "/", label: "nav.home", icon: HarfaaHomeIcon },
+  { to: "/sub", label: "nav.sub", icon: HarfaaPinIcon },
+  { to: "/requests", label: "nav.requests", icon: HarfaaClipboardIcon },
+  { to: "/wallet", label: "nav.wallet", icon: HarfaaWalletIcon },
+  { to: "/saved", label: "nav.saved", icon: HarfaaBookmarkIcon },
 ] as const;
 
 const CAPTAIN_NAV = [
-  { to: "/captain", label: "nav.board", icon: Wrench },
-  { to: "/captain/jobs", label: "nav.jobs", icon: Inbox },
-  { to: "/captain/earn", label: "nav.pay", icon: Wallet },
+  { to: "/captain", label: "nav.board", icon: HarfaaWrenchIcon },
+  { to: "/captain/jobs", label: "nav.jobs", icon: HarfaaInboxIcon },
+  { to: "/captain/earn", label: "nav.pay", icon: HarfaaWalletIcon },
 ] as const;
 
 export function Mark({ className, captain = false }: { className?: string; captain?: boolean }) {
@@ -502,14 +513,14 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 aria-label="الملف الشخصي"
                 className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
               >
-                <UserRound className="size-5" />
+                <HarfaaProfileIcon className="size-5" />
               </Link>
               <Link
                 to="/settings"
                 aria-label={t("settings.title")}
                 className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white")}
               >
-                <Settings className="size-5" />
+                <HarfaaSettingsIcon className="size-5" />
               </Link>
             </div>
             ) : (
@@ -518,7 +529,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
               aria-label="الملف الشخصي"
               className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
             >
-              <UserRound className="size-5" />
+              <HarfaaProfileIcon className="size-5" />
             </Link>
             )}
           </div>

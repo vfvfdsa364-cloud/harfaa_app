@@ -89,7 +89,7 @@ function plain(value: unknown, max: number) {
   return clip(value, max).replace(/[<>]/g, "");
 }
 
-const STATUSES = new Set(["new", "accepted", "declined", "done", "cancelled"]);
+const STATUSES = new Set(["new", "matched", "accepted", "arrived", "working", "declined", "done", "cancelled"]);
 const STAGES = new Set(["confirm", "offer", "ask", "fee", "go", "arrived", "pay", "work"]);
 
 function asLive(input: unknown): LiveJob {
@@ -303,8 +303,13 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const sql = await getSql();
     await ready(sql);
     void import("@/lib/storage-prune.server").then((m) => m.maybePruneStorage(sql)).catch(() => undefined);
-    const prevRows = await sql<{ payload: string }>`select payload from live_jobs where id = ${data.id} limit 1`;
+    const prevRows = await sql<{ payload: string; accepted_captain?: string }>`
+      select payload, accepted_captain from live_jobs where id = ${data.id} limit 1
+    `.catch(() =>
+      sql<{ payload: string }>`select payload from live_jobs where id = ${data.id} limit 1`,
+    );
     const prev = prevRows[0]?.payload ? (JSON.parse(prevRows[0].payload) as LiveJob) : null;
+    const acceptedCaptain = String((prevRows[0] as { accepted_captain?: string } | undefined)?.accepted_captain ?? "").replace(/\s/g, "");
     if (!prev && data.touch !== "captain") {
       const { accountHold } = await import("@/lib/access.server");
       if (actor.role !== "owner" && await accountHold(sql, actor.phone, "customer")) throw new Error("حسابك قيد المراجعة");
@@ -326,11 +331,15 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const rowMaker = String(row.makerId ?? "").replace(/\s/g, "");
     const verifiedCaptain = (actor.role === "captain" || actor.role === "owner") && actor.phone === rowMaker
       ? actor.phone
-      : prev && prev.makerId && prev.makerId === row.makerId && (prev.status === "accepted" || prev.status === "matched")
-        ? prevMaker
-        : prev && prevMaker && prevMaker === rowMaker && (prev.status === "accepted" || prev.status === "matched" || prev.status === "arrived" || prev.status === "working")
-          ? prevMaker
-          : "";
+      : actor.phone && actor.phone === rowMaker
+        ? actor.phone
+        : acceptedCaptain && acceptedCaptain === rowMaker
+          ? acceptedCaptain
+          : prev && prev.makerId && prev.makerId === row.makerId && (prev.status === "accepted" || prev.status === "matched")
+            ? prevMaker
+            : prev && prevMaker && prevMaker === rowMaker && (prev.status === "accepted" || prev.status === "matched" || prev.status === "arrived" || prev.status === "working")
+              ? prevMaker
+              : "";
     await withTransaction(async (tx) => {
       await chargeJob(tx, {
         id: row.id,

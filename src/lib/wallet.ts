@@ -83,6 +83,41 @@ async function walletRow(sql: Sql, phone: string) {
   return { balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
 }
 
+async function captainConfirmedJob(sql: Sql, jobId: string, phone: string) {
+  const clean = phone.replace(/\s/g, "");
+  if (!jobId || !/^07\d{9}$/.test(clean)) return false;
+  const accepted = await sql<{ id: string }>`
+    select id from live_jobs where id = ${jobId} and accepted_captain = ${clean} limit 1
+  `.catch(() => []);
+  if (accepted[0]) return true;
+  const offers = await sql<{ id: string }>`
+    select id from match_offers
+    where order_id = ${jobId} and captain_id = ${clean} and status in ('accepted', 'confirmed')
+    limit 1
+  `.catch(() => []);
+  if (offers[0]) return true;
+  const state = await sql<{ order_id: string }>`
+    select order_id from match_state
+    where order_id = ${jobId} and captain_id = ${clean} and status in ('matched', 'accepted')
+    limit 1
+  `.catch(() => []);
+  if (state[0]) return true;
+  const live = await sql<{ status: string; payload: string }>`
+    select status, payload from live_jobs where id = ${jobId} limit 1
+  `.catch(() => []);
+  const row = live[0];
+  if (!row) return false;
+  if (row.status === "accepted" || row.status === "matched" || row.status === "arrived" || row.status === "working") {
+    try {
+      const parsed = JSON.parse(row.payload) as { makerId?: string | null };
+      if (String(parsed.makerId ?? "").replace(/\s/g, "") === clean) return true;
+    } catch {
+      /* ignore malformed payload */
+    }
+  }
+  return false;
+}
+
 async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: number }, verifiedPhone = "") {
   const phone = job.phone.replace(/\s/g, "");
   const quote = Math.max(0, Math.round(job.quote));
@@ -95,8 +130,10 @@ async function holdQuote(sql: Sql, job: { id: string; phone: string; quote: numb
   const { ZAIN_CASH_NUMBER } = await import("@/lib/owner-phone.server");
   if (phone === ZAIN_CASH_NUMBER && verifiedPhone !== phone) {
     const { accountPhone } = await import("@/lib/account-session.server");
-    const own = await accountPhone();
-    if (own !== phone) throw new Error("محفظة حرفة مقفلة على هاتفها.");
+    const own = await accountPhone().catch(() => "");
+    if (own !== phone && !(await captainConfirmedJob(sql, job.id, phone))) {
+      throw new Error("محفظة حرفة مقفلة على هاتفها.");
+    }
   }
   const wallet = await walletRow(sql, phone);
   if (wallet.balance < fee) throw new Error("رصيد حرفة لا يكفي. اشحن رصيدك حتى تبدأ العمل.");

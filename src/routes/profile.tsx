@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { Shell } from "@/components/shell";
+import { HarfaaShieldSealIcon } from "@/components/artisan-icons";
 import { SupportChatCard } from "@/components/support-chat-card";
 import { CITIES, TRADES, cityById, tradeById } from "@/data/catalog";
 import { AppMark, squareJpeg } from "@/lib/brand";
@@ -128,6 +129,10 @@ function ProfilePage() {
             onSetCity={setCity}
           />
         )}
+        <p className="flex items-center justify-center gap-1.5 pt-1 text-xs text-stone">
+          <HarfaaShieldSealIcon className="size-4 text-[#146c36]" />
+          <span>منظومة حرفة محمية باتصال مشفر وتدقيق خادم مستمر</span>
+        </p>
       </div>
     </Shell>
   );

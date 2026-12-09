@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { HarfaaShieldSealIcon } from "@/components/artisan-icons";
 
 export type Brand = { customer: string; captain: string };
 
@@ -80,10 +81,13 @@ export function AppMark({ captain = false, className = "" }: { captain?: boolean
       {open ? (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4" onClick={() => setOpen(false)}>
           <div className="w-full max-w-xs rounded-3xl bg-[#10233d] p-5 text-center text-white" onClick={(event) => event.stopPropagation()} role="dialog" aria-label="ختم أصالة حرفة">
-            <p className="text-sm font-bold text-[#f0c014]">ممنوعة من التزوير</p>
-            <p className="mt-2 text-lg font-bold">أيقونة حرفة الأصلية</p>
+            <span className="mx-auto mb-2 grid size-11 place-items-center rounded-2xl bg-[#f0c014]/15 text-[#f0c014]">
+              <HarfaaShieldSealIcon className="size-6" />
+            </span>
+            <p className="text-sm font-bold text-[#f0c014]">محمية وممنوعة من التزوير</p>
+            <p className="mt-1.5 text-lg font-bold">ختم حرفة الأصلي</p>
             <p className="mt-3 text-sm font-bold">العلامة الحية: {stamp}</p>
-            <p className="mt-2 text-xs leading-5 text-white/75">بريق الإطار الذهبي يدور حول الأيقونة، والعلامة تتغيّر كل ثانية. الصورة الثابتة لا تطابق الختم الحي.</p>
+            <p className="mt-2 text-xs leading-5 text-white/75">بريق الإطار الذهبي يدور حول الأيقونة، والعلامة تتغيّر كل ثانية. اتصال مشفر وحماية خادم كاملة ضد النسخ والتزوير.</p>
             <a href="/" className="mt-4 flex h-11 items-center justify-center rounded-xl bg-[#f0c014] text-sm font-bold text-[#1c1712]">
               افتح حرفة
             </a>

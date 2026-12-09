@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         if (!isOnline()) Toast.makeText(this, R.string.offline, Toast.LENGTH_LONG).show()
 
+        WebView.setWebContentsDebuggingEnabled(false)
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -71,6 +72,9 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url ?: return true
                 if (isAppHost(url)) return false
+                val scheme = url.scheme?.lowercase() ?: return true
+                val allowedExternal = scheme == "https" || scheme == "tel" || scheme == "mailto" || scheme == "geo" || scheme == "waze"
+                if (!allowedExternal) return true
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                 } catch (_: Exception) {

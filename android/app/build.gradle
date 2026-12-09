@@ -17,25 +17,26 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val store = System.getenv("HARFAA_KEYSTORE")
-            if (!store.isNullOrBlank()) {
-                storeFile = file(store)
-                storePassword = System.getenv("HARFAA_STORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("HARFAA_KEY_ALIAS") ?: "harfaa"
-                keyPassword = System.getenv("HARFAA_KEY_PASSWORD") ?: ""
+        release {
+            def store = System.getenv("HARFAA_KEYSTORE")
+            if (store != null && !store.trim().isEmpty()) {
+                storeFile file(store)
+                storePassword System.getenv("HARFAA_STORE_PASSWORD") ?: ""
+                keyAlias System.getenv("HARFAA_KEY_ALIAS") ?: "harfaa"
+                keyPassword System.getenv("HARFAA_KEY_PASSWORD") ?: ""
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            val store = System.getenv("HARFAA_KEYSTORE")
-            if (!store.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("release")
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            def store = System.getenv("HARFAA_KEYSTORE")
+            if (store != null && !store.trim().isEmpty()) {
+                signingConfig signingConfigs.release
             }
         }
     }

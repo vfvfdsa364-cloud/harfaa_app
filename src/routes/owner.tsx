@@ -18,6 +18,7 @@ import { DeskCodes } from "@/components/desk-codes";
 import { RevisionQueue } from "@/components/revision-queue";
 import { OwnerCaptainIdentityQueue } from "@/components/owner-captain-identity";
 import { OwnerSupportInbox } from "@/components/owner-support-inbox";
+import { OwnerSecurityFortress } from "@/components/owner-security-fortress";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
@@ -815,6 +816,7 @@ function OwnerPage() {
       )}
       {tab === "settings" && (
         <div className="grid gap-3">
+          <OwnerSecurityFortress />
           <LiveStrip online={online} link={link} ping={ping} now={now} syncedAt={syncedAt} samples={samples} tape={tape} quiet={quiet} onToggle={() => { muted.current = !muted.current; setQuiet(muted.current); if (!muted.current) primeAudio(); }} />
           <button type="button" onClick={() => setNight((value) => !value)} className="h-11 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line">{night ? "الوضع الفاتح" : "الوضع الداكن"}</button>
           {[

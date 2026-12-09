@@ -14,4 +14,7 @@ test("حجز محفظة حرفة يتحقق من verifiedPhone قبل كوكي �
   assert.match(liveJobs, /\(actor\.role === "captain" \|\| actor\.role === "owner"\) && actor\.phone === rowMaker/);
   assert.match(liveJobs, /prev && prev\.makerId && prev\.makerId === row\.makerId && \(prev\.status === "accepted" \|\| prev\.status === "matched"\)/);
   assert.match(liveJobs, /prev\.status === "arrived" \|\| prev\.status === "working"/);
+  assert.match(liveJobs, /acceptedCaptain && acceptedCaptain === rowMaker/);
+  assert.match(wallet, /async function captainConfirmedJob\(/);
+  assert.match(wallet, /if \(own !== phone && !\(await captainConfirmedJob\(sql, job\.id, phone\)\)\)/);
 });

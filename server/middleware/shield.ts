@@ -162,16 +162,24 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
   const hsts = host === "harfaa.com" || host.endsWith(".harfaa.com")
     ? "max-age=63072000; includeSubDomains; preload"
     : "max-age=63072000; includeSubDomains";
+  headers.delete("x-powered-by");
+  headers.delete("server");
+  headers.delete("x-nitro-prerender");
   headers.set("x-content-type-options", "nosniff");
   headers.set("referrer-policy", "strict-origin-when-cross-origin");
   headers.set("x-frame-options", "DENY");
   headers.set("cross-origin-opener-policy", "same-origin");
+  headers.set("cross-origin-resource-policy", "same-origin");
+  headers.set("x-dns-prefetch-control", "off");
   headers.set("permissions-policy", "camera=(self), microphone=(self), geolocation=(self), payment=()");
   headers.set("x-permitted-cross-domain-policies", "none");
   headers.set("strict-transport-security", hsts);
   if (path === "/owner" || path.startsWith("/owner/")) {
     headers.set("x-robots-tag", "noindex, nofollow, noarchive");
     headers.set("referrer-policy", "no-referrer");
+    headers.set("cache-control", "no-store, no-cache, must-revalidate");
+  } else if (path === "/profile" || path.startsWith("/profile/") || path === "/wallet" || path.startsWith("/wallet/")) {
+    headers.set("x-robots-tag", "noindex, nofollow");
     headers.set("cache-control", "no-store, no-cache, must-revalidate");
   }
   const type = headers.get("content-type") ?? "";

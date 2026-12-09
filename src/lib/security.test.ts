@@ -81,3 +81,17 @@ test("push payload rejects external urls and unknown types", () => {
   assert.equal(safeSameOriginPath("https://evil.example"), "/");
   assert.equal(safeSameOriginPath("/captain/jobs"), "/captain/jobs");
 });
+
+test("hardened shield blocks config/source-map probes, modern scanners, and rate-limits identity/support endpoints", () => {
+  assert.equal(isSensitivePath("/package.json"), true);
+  assert.equal(isSensitivePath("/vercel.json"), true);
+  assert.equal(isSensitivePath("/.github/workflows/deploy.yml"), true);
+  assert.equal(isSensitivePath("/assets/app.js.map"), true);
+  assert.equal(isSensitivePath("/migrations/0001_init.sql"), true);
+  assert.equal(isSensitivePath("/AGENTS.md"), true);
+  assert.equal(isSensitivePath("/profile"), false);
+  assert.equal(isScanner("Nuclei - Open-source project"), true);
+  assert.equal(isScanner("ffuf/2.1.0"), true);
+  assert.equal(requestBudget("/_serverFn/submitCaptainIdentityProfile").limit, 8);
+  assert.equal(requestBudget("/_serverFn/sendMySupportMessage").limit, 8);
+});
