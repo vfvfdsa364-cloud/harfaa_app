@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bookmark, ClipboardList, Home, Inbox, MapPin, MapPinned, Search, Settings, Wallet, Wrench } from "lucide-react";
+import { Bookmark, ClipboardList, Home, Inbox, MapPin, MapPinned, Search, Settings, UserRound, Wallet, Wrench } from "lucide-react";
 import { GateExit } from "@/components/exit-mark";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CITIES, inCity, sameTrade } from "@/data/catalog";
@@ -119,7 +119,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   const navigate = useNavigate();
   const role = useApp((s) => s.role);
   const setRole = useApp((s) => s.setRole);
-  const captainMode = path.startsWith("/captain") || (path.startsWith("/settings") && role === "captain");
+  const captainMode = path.startsWith("/captain") || ((path.startsWith("/settings") || path.startsWith("/profile")) && role === "captain");
   const brand = useBrand();
   const items = captainMode ? CAPTAIN_NAV : NAV;
   const t = useT();
@@ -493,10 +493,17 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 );
               })}
             </nav>
-            {(captainMode || tools) && (
+            {(captainMode || tools) ? (
             <div className="flex items-center gap-1">
               <SafetyButton role={captainMode ? "captain" : "customer"} />
               <CityButton />
+              <Link
+                to="/profile"
+                aria-label="الملف الشخصي"
+                className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
+              >
+                <UserRound className="size-5" />
+              </Link>
               <Link
                 to="/settings"
                 aria-label={t("settings.title")}
@@ -505,6 +512,14 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 <Settings className="size-5" />
               </Link>
             </div>
+            ) : (
+            <Link
+              to="/profile"
+              aria-label="الملف الشخصي"
+              className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
+            >
+              <UserRound className="size-5" />
+            </Link>
             )}
           </div>
         </div>

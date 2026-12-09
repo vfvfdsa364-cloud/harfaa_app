@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Navigation } from "lucide-react";
+import { Navigation, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CaptainJobCard } from "@/captain/job-card";
 import { CaptainMatch, CaptainReadiness } from "@/components/match-desk";
@@ -197,6 +197,21 @@ function Board({ captain }: { captain: CaptainProfile }) {
           <WakeSwitch captain={captain} />
         </div>
       </section>
+      <Link
+        to="/profile"
+        className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-paper px-4 py-3 text-ink shadow-sm ring-1 ring-line"
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#123a66] text-white">
+            <UserRound className="size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold">الملف الشخصي والرقم الوطني</span>
+            <span className="block truncate text-xs text-stone">معلوماتك الصريحة · ومراسلة فريق حرفة</span>
+          </span>
+        </span>
+        <span className="shrink-0 rounded-xl bg-[#146c36]/10 px-2.5 py-1 text-xs font-bold text-[#146c36]">فتح</span>
+      </Link>
       <CaptainMatch />
       {accepted.map((job) => (
         <div key={job.id} className="mt-3">

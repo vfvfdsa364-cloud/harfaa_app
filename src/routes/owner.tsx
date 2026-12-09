@@ -16,6 +16,8 @@ import { AsiaHawalaLine, ZaincashVerify } from "@/components/zaincash-pay";
 import { OwnerZainCashTreasury } from "@/components/owner-zaincash-treasury";
 import { DeskCodes } from "@/components/desk-codes";
 import { RevisionQueue } from "@/components/revision-queue";
+import { OwnerCaptainIdentityQueue } from "@/components/owner-captain-identity";
+import { OwnerSupportInbox } from "@/components/owner-support-inbox";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
@@ -559,6 +561,7 @@ function OwnerPage() {
           <LiveStrip online={online} link={link} ping={ping} now={now} syncedAt={syncedAt} samples={samples} tape={tape} quiet={quiet} onToggle={() => { muted.current = !muted.current; setQuiet(muted.current); if (!muted.current) primeAudio(); }} />
           <RaidList rows={raids} />
           <RevisionQueue />
+          <OwnerCaptainIdentityQueue />
           <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
             <h2 className="text-sm font-bold">الرسم البياني للطلبات</h2>
             <DemandChart brief={brief} />
@@ -599,6 +602,7 @@ function OwnerPage() {
       )}
       {tab === "captains" && (
         <>
+          <OwnerCaptainIdentityQueue />
           <RevisionQueue />
           <FileQueue
             files={files}
@@ -704,6 +708,8 @@ function OwnerPage() {
         </div>
       )}
       {tab === "mail" && (
+        <div className="grid gap-3">
+        <OwnerSupportInbox />
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
           <h2 className="text-sm font-bold">رسائل حرفة</h2>
           <p className="mt-1 text-xs leading-6 text-stone">تصل إشعاراً للمستخدم، ثم تُحفظ في رسائل الإدارة داخل الإعدادات.</p>
@@ -750,6 +756,7 @@ function OwnerPage() {
             ))}
           </div>
         </section>
+        </div>
       )}
       {tab === "bans" && (
         <div className="grid gap-3">

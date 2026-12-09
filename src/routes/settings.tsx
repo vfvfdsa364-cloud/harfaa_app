@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
+import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, UserRound, Wallet, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { VehiclePapers } from "@/components/vehicle-papers";
 import { CaptainRegister } from "@/captain/register";
@@ -393,6 +393,26 @@ function SettingsPage() {
           </details>
         </div>
       </header>
+
+      <Link
+        to="/profile"
+        className="mt-4 flex items-center justify-between gap-3 rounded-[1.5rem] bg-paper px-4 py-3.5 text-ink shadow-sm ring-1 ring-line"
+      >
+        <span className="flex items-center gap-3 min-w-0">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#123a66] text-white">
+            <UserRound className="size-5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold">الملف الشخصي ومراسلة فريق حرفة</span>
+            <span className="block truncate text-xs text-stone">
+              {captainMode
+                ? "عرض معلوماتك الكاملة، استمارة الاسم الصريح والرقم الوطني، ومراسلة الإدارة"
+                : "عرض معلوماتك بسهولة ومراسلة فريق حرفة مباشرة"}
+            </span>
+          </span>
+        </span>
+        <span className="shrink-0 rounded-xl bg-[#146c36] px-3 py-1.5 text-xs font-bold text-white">فتح</span>
+      </Link>
 
       <AdminMail />
       {!captainMode && (
