@@ -1,17 +1,8 @@
-import { createRouter, Link } from "@tanstack/react-router";
+import { createRouter } from "@tanstack/react-router";
 import { AppErrorComponent } from "@/lib/error-component";
+import { MissingPage } from "@/lib/missing-page";
 import { previewPathRewrite } from "@/lib/preview-path-prefix";
 import { routeTree } from "./routeTree.gen";
-
-function MissingPage() {
-  return (
-    <main dir="rtl" className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-3 bg-[#fbfaf6] px-6 text-center text-[#123524]">
-      <h1 className="text-2xl font-bold">الصفحة غير موجودة</h1>
-      <p className="text-sm">هذا الرابط لا يطابق صفحة في حرفة.</p>
-      <Link to="/" className="font-bold text-[#a33b12]">العودة إلى الرئيسية</Link>
-    </main>
-  );
-}
 
 export function getRouter() {
   return createRouter({
