@@ -20,7 +20,7 @@ import { JobRadar } from "@/captain/radar";
 import { droppedName, useApp } from "@/lib/store";
 import { waHref, familyNote } from "@/lib/whatsapp";
 import { VisitBill } from "@/components/visit-bill";
-import { orderStatusLabel, passengerTrade } from "@/lib/order-status";
+import { distanceFareTrade, orderStatusLabel } from "@/lib/order-status";
 import { shopVisit } from "@/lib/visit";
 import { EndedSearch, OpenFound } from "@/components/match-desk";
 import { RADAR_KM, MATCH_OPEN_MS, searchStale } from "@/lib/match";
@@ -161,8 +161,8 @@ function RequestsPage() {
               req.status === "working";
             const asking = req.stage === "offer" && req.quote != null;
             const agreed = req.stage === "ask";
-            const rideMeter = passengerTrade(req.tradeId);
-            const timeMeter = timedBill(trade?.unit ?? "", req.byTime);
+            const rideMeter = distanceFareTrade(req.tradeId);
+            const timeMeter = !rideMeter && timedBill(trade?.unit ?? "", req.byTime);
             const stale = searchStale(req.status, req.createdAt, now);
             const state = refused ? orderStatusLabel({ ...req, role: "customer" }) : stale ? "انتهى البحث" : dealLabel({ ...req, role: "customer" });
             const inProgress = !refused && !stale && dealStatusOf(req) === "IN_PROGRESS";
@@ -239,10 +239,18 @@ function RequestsPage() {
                   {req.status === "arrived" && !req.workAt && <ArrivalNote name={req.makerName || "الكابتن"} meter={rideMeter} />}
                   {req.status !== "done" && req.status !== "cancelled" && (req.status === "accepted" || req.status === "working" || req.stage === "go" || req.stage === "work" || req.stage === "arrived") && (
                     <div className="mt-3 grid gap-2">
-                      {(rideMeter || timeMeter) && req.workAt ? (
+                      {rideMeter ? (
+                        <div className="rounded-2xl bg-[#10233d] px-4 py-3 text-white">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-xs font-bold text-white/80">الكروة المتفق عليها</span>
+                            <span className="due-flash rounded-xl px-3 py-1 text-lg font-bold tabular-nums">{iqd(req.quote ?? 0)}</span>
+                          </div>
+                          <p className="mt-1.5 text-xs text-white/80">الكروة ثابتة حسب المسافة والخوارزمية — لا تتغير مع الوقت.</p>
+                        </div>
+                      ) : timeMeter && req.workAt ? (
                         <>
                           <WorkMeter
-                            banner={rideMeter ? "المستحق" : "وقت العمل"}
+                            banner="وقت العمل"
                             startedAt={req.workAt}
                             quote={req.quote ?? 0}
                             unit={billUnit(trade?.unit ?? "", req.byTime)}
@@ -250,12 +258,10 @@ function RequestsPage() {
                             pausedAt={req.pausedAt ?? 0}
                             cityId={req.cityId}
                           />
-                          {!rideMeter && <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />}
+                          <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                         </>
-                      ) : agreed || !rideMeter ? (
-                        <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       ) : (
-                        <p className="due-flash rounded-2xl px-3 py-3 text-sm font-bold">المستحق يظهر مع العداد بعد الركوب. {iqd(req.quote ?? 0)}</p>
+                        <VisitBill tradeId={req.tradeId} quote={req.quote ?? 0} />
                       )}
                       {!shopVisit(req.tradeId, req.meet) && validPoint(req.lat, req.lng) && (
                         <div className="grid grid-cols-2 gap-2">

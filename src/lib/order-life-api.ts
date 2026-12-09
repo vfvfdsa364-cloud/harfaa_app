@@ -107,15 +107,18 @@ export const confirmWork = createServerFn({ method: "POST" })
       if (next.status === "done") {
         const { TRADES } = await import("@/data/catalog");
         const { billUnit, meterDue } = await import("@/lib/format");
+        const { distanceFareTrade } = await import("@/lib/order-status");
         const rawUnit = TRADES.find((item) => item.id === prev.tradeId)?.unit ?? "";
         const unit = billUnit(rawUnit, prev.byTime);
         const pausedMs = (prev.pausedMs ?? 0) + (prev.pausedAt ? Math.max(0, now - prev.pausedAt) : 0);
         const earned =
           prev.earned != null
             ? prev.earned
-            : prev.workAt
-              ? meterDue(prev.quote ?? 0, unit, prev.workAt, prev.finishedAt || now, pausedMs, 0, prev.cityId ?? "").money
-              : (prev.quote ?? 0);
+            : distanceFareTrade(prev.tradeId)
+              ? (prev.quote ?? 0)
+              : prev.workAt
+                ? meterDue(prev.quote ?? 0, unit, prev.workAt, prev.finishedAt || now, pausedMs, 0, prev.cityId ?? "").money
+                : (prev.quote ?? 0);
         row = { ...row, earned, pausedAt: null, pausedMs };
         if (prev.status !== "done" && row.makerId) {
           const { chargeJob } = await import("@/lib/wallet");

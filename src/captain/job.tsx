@@ -8,7 +8,7 @@ import { telHref } from "@/lib/phone";
 import { billUnit, iqd, meterDue, timedBill } from "@/lib/format";
 import { distanceLabel, kmBetween, validPoint, wazeNav } from "@/lib/geo";
 import { dealLabel, dealStatusOf } from "@/lib/deal";
-import { passengerTrade } from "@/lib/order-status";
+import { distanceFareTrade } from "@/lib/order-status";
 import { HomeReturn, WorkBoard } from "@/components/work-board";
 import { WorkMeter } from "@/components/work-meter";
 import { DealChat } from "@/components/deal-chat";
@@ -88,8 +88,8 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
   const stage = job.stage ?? (job.status === "accepted" ? "confirm" : "confirm");
   const quote = job.quote ?? suggested;
   const shop = shopVisit(job.tradeId, job.meet);
-  const passenger = passengerTrade(job.tradeId || captain?.tradeId || "");
-  const timed = timedBill(trade?.unit ?? "", job.byTime);
+  const passenger = distanceFareTrade(job.tradeId || captain?.tradeId || "");
+  const timed = !passenger && timedBill(trade?.unit ?? "", job.byTime);
   const boarded = passenger && job.status === "accepted" && stage === "work" && Boolean(job.workAt);
   const sectionClass = embedded
     ? "box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden"
@@ -264,15 +264,16 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
               <p className="mt-1 text-sm text-stone">{trade?.name}{job.phone ? ` · ${job.phone}` : ""}</p>
             </div>
           )}
-          <WorkMeter
-            banner="جار توصيل الزبون"
-            startedAt={job.workAt}
-            quote={job.quote ?? 0}
-            unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)}
-            pausedMs={job.pausedMs ?? 0}
-            pausedAt={job.pausedAt ?? 0}
-            cityId={job.cityId}
-          />
+          <div className="rounded-2xl bg-[#10233d] px-4 py-3 text-white">
+            <p className="work-flash mb-2 rounded-xl px-3 py-1.5 text-center text-sm font-bold">
+              {job.tradeId === "kia-cargo" ? "جارٍ النقل بكيا حمل" : "جار توصيل الزبون"}
+            </p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-white/75">الكروة المتفق عليها</p>
+              <p className="due-flash inline-block rounded-xl px-3 py-1 text-2xl font-bold tabular-nums">{iqd(job.quote ?? 0)}</p>
+            </div>
+            <p className="mt-2 text-xs text-white/80">الكروة ثابتة حسب المسافة والخوارزمية — لا تتغير مع الوقت.</p>
+          </div>
           <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#146c36] font-bold text-white">
             <MapPinned className="size-5" />
             الوجهة
@@ -337,8 +338,13 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
       {job.status === "done" && (
         <div className={embedded ? "mt-2 rounded-2xl bg-[#146c36] p-3.5 text-white" : "mt-4 rounded-3xl bg-[#146c36] p-4 text-white"}>
           <p className="font-semibold">تم العمل بنجاح.</p>
-          {passenger && job.workAt && job.quote != null ? (
-            <FareSlip quote={job.quote} unit={billUnit(trade?.unit ?? "ساعة", job.byTime !== false)} startedAt={job.workAt} endedAt={job.syncedAt ?? Date.now()} pausedMs={job.pausedMs ?? 0} cityId={job.cityId} earned={job.earned} />
+          {passenger && job.quote != null && job.quote > 0 ? (
+            <div className="mt-2 rounded-2xl bg-white/15 p-3 text-white">
+              <p className="text-sm font-bold">ملخص الكروة الثابتة</p>
+              <p className="due-flash mt-1.5 inline-block rounded-xl px-3 py-1.5 text-lg font-bold">
+                الكروة كاملة: {iqd(job.earned ?? job.quote)}
+              </p>
+            </div>
           ) : job.quote != null && job.quote > 0 ? (
             <p className="due-flash mt-2 rounded-2xl px-3 py-2.5 text-lg font-bold">
               استحقاقك {iqd(job.earned ?? (job.workAt ? meterDue(job.quote, billUnit(trade?.unit ?? "", job.byTime), job.workAt, job.syncedAt ?? Date.now(), job.pausedMs ?? 0, 0).money : job.quote))}

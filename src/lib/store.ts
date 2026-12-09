@@ -19,7 +19,7 @@ import { pointsNear, RADAR_KM } from "@/lib/match";
 import { heartbeat, holdSearch, releaseSearch, setRadar, startSearch } from "@/lib/match-api";
 import { reportFault } from "@/lib/faults";
 import { type PriceBid } from "@/lib/deal";
-import { canFinishStage, normalizeLiveStatus } from "@/lib/order-status";
+import { canFinishStage, distanceFareTrade, normalizeLiveStatus } from "@/lib/order-status";
 import type { MatchOfferCard } from "@/lib/match-types";
 
 export const WHEN_OPTIONS = [
@@ -1138,7 +1138,12 @@ export const useApp = create<Store>()(
         const syncedAt = Date.now();
         const unit = billUnit(TRADES.find((item) => item.id === job.tradeId)?.unit ?? "", job.byTime);
         const pausedMs = (job.pausedMs ?? 0) + (job.pausedAt ? Math.max(0, syncedAt - job.pausedAt) : 0);
-        const earned = job.workAt ? meterDue(job.quote ?? 0, unit, job.workAt, syncedAt, pausedMs, 0, job.cityId).money : job.quote ?? 0;
+        const earned =
+          distanceFareTrade(job.tradeId)
+            ? (job.quote ?? 0)
+            : job.workAt
+              ? meterDue(job.quote ?? 0, unit, job.workAt, syncedAt, pausedMs, 0, job.cityId).money
+              : job.quote ?? 0;
         const freeVisit = Boolean(captain && customerVisits(job.tradeId) && visits < FREE_GUEST_VISITS);
         const commission = freeVisit ? 0 : cashCommission(earned);
         const ownerPhone = job.phone;

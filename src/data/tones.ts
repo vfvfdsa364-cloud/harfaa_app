@@ -73,6 +73,7 @@ const TONE: Record<string, string> = {
   "truck-container": "bg-c-teal text-on-tone",
   "truck-cars": "bg-c-red text-on-tone",
   "truck-pickup": "bg-c-olive text-on-tone",
+  "kia-cargo": "bg-c-olive text-on-tone",
   "bus-coach": "bg-c-navy text-on-tone",
   "bus-coaster": "bg-c-teal text-on-tone",
   "bus-school": "bg-c-sun text-on-tone",

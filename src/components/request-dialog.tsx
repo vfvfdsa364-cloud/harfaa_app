@@ -17,7 +17,7 @@ import { customerVisits, shopVisit, type MeetWay } from "@/lib/visit";
 import { AppMark } from "@/lib/brand";
 import { WorkMeter } from "@/components/work-meter";
 import { iqd, billUnit, timedBill } from "@/lib/format";
-import { deliveryTrade, passengerTrade } from "@/lib/order-status";
+import { deliveryTrade, distanceFareTrade, passengerTrade } from "@/lib/order-status";
 import { WHEN_OPTIONS, useApp, type JobRequest, type WhenId } from "@/lib/store";
 import { APP_VERSION } from "@/lib/app-admin";
 import { playSuccess, primeAudio } from "@/lib/chime";
@@ -31,6 +31,8 @@ import { reportFault } from "@/lib/faults";
 import { useT } from "@/lib/i18n";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
+import { PassengerFarePanel, type PassengerTripSelection } from "@/components/passenger-fare-panel";
+import { formatTripNote } from "@/lib/passenger-fare";
 
 type Props = {
   open: boolean;
@@ -73,9 +75,12 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const [editInfo, setEditInfo] = useState(false);
   const [forOther, setForOther] = useState(false);
   const [more, setMore] = useState(false);
+  const [passengerTrip, setPassengerTrip] = useState<PassengerTripSelection | null>(null);
+  const lastAutoFare = useRef<number | null>(null);
   const drag = useRef<{ y: number; base: number } | null>(null);
   const sentGuard = useRef("");
   const booking = customerVisits(tradeId);
+  const isPassenger = distanceFareTrade(tradeId);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -139,6 +144,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setHostPhone(receiverPhone);
     setNote(fromSub ? noteText : "");
     setPrice(String(defaultPrice));
+    setPassengerTrip(null);
+    lastAutoFare.current = null;
     setPicks({});
     setWhen("today");
     setPinMode(fromSub || state.homePin ? "home" : "here");
@@ -189,6 +196,22 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const pricePresets = Array.from(
     new Set([basePrice, basePrice + 5000, basePrice + 10000]),
   );
+  const passengerPresets =
+    isPassenger && passengerTrip
+      ? [
+          { label: "اقتصادي", amount: passengerTrip.fare.eco },
+          { label: "الخوارزمية ✓", amount: passengerTrip.fare.recommended },
+          { label: "أولوية", amount: passengerTrip.fare.priority },
+        ]
+      : null;
+
+  function handlePassengerTrip(nextTrip: PassengerTripSelection) {
+    setPassengerTrip(nextTrip);
+    if (lastAutoFare.current !== nextTrip.fare.recommended) {
+      lastAutoFare.current = nextTrip.fare.recommended;
+      setPrice(String(nextTrip.fare.recommended));
+    }
+  }
 
   function fields() {
     const customerName = name.trim();
@@ -218,26 +241,37 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       const subClean = (note.trim() || `طلب فرعي · ${trade?.name ?? "حرفة"} على الدبوس`).slice(0, 500);
       return { customerName, cleanPhone, cleanNote: subClean, ask: trade?.base ?? 5000, host, hostTel };
     }
-    const ask = Math.round(Number(price) || basePrice);
+    const ask = Math.round(Number(price) || (passengerTrip?.fare.recommended ?? basePrice));
     if (ask < 1000) {
       setError("اختر أو اكتب السعر الذي يناسبك (أقل شي ١,٠٠٠ دينار).");
       return null;
     }
-    return { customerName, cleanPhone, cleanNote, ask, host, hostTel };
+    const finalNote =
+      isPassenger && passengerTrip
+        ? formatTripNote({
+            fromLabel: passengerTrip.fromLabel,
+            toLabel: passengerTrip.toLabel,
+            fare: passengerTrip.fare,
+            userNote: builtNote,
+          })
+        : cleanNote;
+    return { customerName, cleanPhone, cleanNote: finalNote, ask, host, hostTel };
   }
 
   function save(input: NonNullable<ReturnType<typeof fields>>, fallbackPin?: { lat: number; lng: number }) {
     const state = useApp.getState();
     const pin =
-      (pinMode === "home"
-        ? state.homePin ?? state.subPin ?? state.here
-        : state.here ?? state.homePin) ?? fallbackPin ?? cityPoint(cityId);
+      (isPassenger && passengerTrip
+        ? passengerTrip.fromPoint
+        : pinMode === "home"
+          ? state.homePin ?? state.subPin ?? state.here
+          : state.here ?? state.homePin) ?? fallbackPin ?? cityPoint(cityId);
     const id = addRequest({
       makerId,
       makerName,
       tradeId,
       cityId,
-      area: "",
+      area: isPassenger && passengerTrip ? passengerTrip.toLabel.slice(0, 80) : "",
       when,
       note: input.cleanNote,
       phone: input.cleanPhone,
@@ -395,7 +429,20 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                 </div>
               )}
 
-              {way === "shop" ? (
+              {isPassenger ? (
+                <PassengerFarePanel
+                  tradeId={trade.id}
+                  cityId={cityId}
+                  gpsPoint={here}
+                  homePin={homePin}
+                  onLocateGps={async () => {
+                    const pt = await useApp.getState().locate(true);
+                    if (pt) useApp.getState().setHomePin(pt, "بيتي");
+                    return pt;
+                  }}
+                  onTripChange={handlePassengerTrip}
+                />
+              ) : way === "shop" ? (
                 <p className="rounded-xl bg-[#123a66]/10 px-3 py-2 text-xs font-bold text-[#123a66] ring-1 ring-[#123a66]/20">
                   الوجهة: موقع / محل الكابتن ✓ (سيصلك المسار عبر ويز بعد الموافقة)
                 </p>
@@ -444,27 +491,51 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold">السعر المقترح</span>
-                  <span className="text-[11px] text-stone">المتوسط {iqd(basePrice)}</span>
+                  <span className="text-xs font-bold">{isPassenger ? "خيارات الكروة الخوارزمية" : "السعر المقترح"}</span>
+                  <span className="text-[11px] text-stone">
+                    {passengerTrip ? `المحسوبة ${iqd(passengerTrip.fare.recommended)}` : `المتوسط ${iqd(basePrice)}`}
+                  </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {pricePresets.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        setError("");
-                        setPrice(String(preset));
-                      }}
-                      className={cn(
-                        "h-9 rounded-xl text-xs font-bold transition",
-                        Number(price) === preset ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
-                      )}
-                    >
-                      {iqd(preset)}
-                    </button>
-                  ))}
-                </div>
+                {passengerPresets ? (
+                  <div className="grid grid-cols-3 gap-2">
+                    {passengerPresets.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setPrice(String(preset.amount));
+                        }}
+                        className={cn(
+                          "flex flex-col items-center justify-center rounded-xl py-1.5 text-xs font-bold transition",
+                          Number(price) === preset.amount ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
+                        )}
+                      >
+                        <span className="text-[10px] opacity-85">{preset.label}</span>
+                        <span className="tabular-nums">{iqd(preset.amount)}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    {pricePresets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setPrice(String(preset));
+                        }}
+                        className={cn(
+                          "h-9 rounded-xl text-xs font-bold transition",
+                          Number(price) === preset ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
+                        )}
+                      >
+                        {iqd(preset)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <input
@@ -877,24 +948,20 @@ function Ride({
       {life === "REVIEW" && status !== "done" && (
         <p className="rounded-2xl bg-[#fff4e5] px-3 py-3 text-sm font-bold text-[#1c1712]">الطلب يحتاج إلى معالجة. الخدمة ليست مكتملة.</p>
       )}
-      {(passengerTrade(tradeId) || (timedBill(unit, true) && startedAt)) && (startedAt ? (
-        <WorkMeter banner={passengerTrade(tradeId) ? (tradeId && deliveryTrade(tradeId) ? "جارٍ التوصيل" : "جار توصيل الزبون") : "وقت العمل"} startedAt={startedAt} quote={quote} unit={unit} pausedMs={pausedMs} pausedAt={pausedAt ?? 0} cityId={cityId} />
-      ) : (
+      {distanceFareTrade(tradeId) ? (
         <div className="rounded-2xl bg-[#10233d] px-4 py-3 text-white">
-          <p className="text-center text-sm font-bold">{tradeId && deliveryTrade(tradeId) ? "جارٍ التوصيل" : "جار توصيل الزبون"}</p>
-          <div className="mt-2 flex items-end justify-between">
-            <div>
-              <p className="text-xs text-white/70">الوقت</p>
-              <p className="text-3xl font-bold tabular-nums">00:00</p>
-            </div>
-            <div className="text-end">
-              <p className="text-xs text-white/70">الكروة</p>
-              <p className="text-2xl font-bold">{iqd(0)}</p>
-            </div>
+          <p className="work-flash mb-2 rounded-xl px-3 py-1.5 text-center text-sm font-bold">
+            {tradeId === "kia-cargo" ? "جارٍ النقل بكيا حمل" : tradeId && deliveryTrade(tradeId) ? "جارٍ التوصيل" : "جار توصيل الزبون"}
+          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-white/75">الكروة المتفق عليها</p>
+            <p className="due-flash inline-block rounded-xl px-3 py-1 text-xl font-bold tabular-nums">{iqd(quote)}</p>
           </div>
-          <p className="due-flash mt-2 rounded-xl px-3 py-1.5 text-sm font-bold">{iqd(quote)} لكل {unit}. يبدأ مع ركوب الزبون.</p>
+          <p className="mt-2 text-xs text-white/80">الكروة ثابتة حسب المسافة والخوارزمية — لا تتغير مع الوقت.</p>
         </div>
-      ))}
+      ) : (timedBill(unit, true) && startedAt) ? (
+        <WorkMeter banner="وقت العمل" startedAt={startedAt} quote={quote} unit={unit} pausedMs={pausedMs} pausedAt={pausedAt ?? 0} cityId={cityId} />
+      ) : null}
       {!(isShop && (stage === "go" || (stage === "arrived" && !startedAt))) && (
         <a href={wazeNav(isShop ? shopDest : place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
           {isShop ? "التوجه إلى موقع الكابتن عبر ويز" : "الوجهة على ويز"}

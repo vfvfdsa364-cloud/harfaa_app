@@ -1,15 +1,17 @@
 import { TRADES, tradeById } from "@/data/catalog";
 import { cn } from "@/lib/cn";
 import { timedBill } from "@/lib/format";
+import { distanceFareTrade } from "@/lib/order-status";
 
 export const TIMED_TRADE_PHRASE = "الحرفة تعمل بالوقت ضمن نظام الحِرف الوقتية في العراق";
 
 export function isTimedTrade(tradeIdOrName?: string, byTime?: boolean | null): boolean {
+  if (!tradeIdOrName) return byTime === true;
+  const trade = tradeById(tradeIdOrName) || TRADES.find((item) => item.name === tradeIdOrName || item.id === tradeIdOrName);
+  // مركبات الركاب وكيا حمل ممنوعة تماماً من نظام الوقت وتعمل بنظام الكروة الخوارزمية الثابتة حسب المسافة
+  if (distanceFareTrade(trade?.id ?? tradeIdOrName)) return false;
   if (byTime === false) return false;
   if (byTime === true) return true;
-  if (!tradeIdOrName) return false;
-
-  const trade = tradeById(tradeIdOrName) || TRADES.find((item) => item.name === tradeIdOrName || item.id === tradeIdOrName);
   if (!trade) return false;
   return timedBill(trade.unit, byTime);
 }

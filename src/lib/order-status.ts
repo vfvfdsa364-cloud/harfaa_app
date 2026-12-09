@@ -67,8 +67,15 @@ import { shopVisit } from "@/lib/visit";
 
 type StatusRow = { status?: string; stage?: string; tradeId?: string; meet?: string | null; role?: "customer" | "captain" };
 
+const DISTANCE_FARE_EXTRA = new Set(["kia-cargo"]);
+
 export function passengerTrade(tradeId?: string) {
   return tradeById(tradeId ?? "")?.group === PASSENGER;
+}
+
+/** مركبات الركاب وكيا حمل: تعمل بنظام الكروة الخوارزمية حسب المسافة وتُمنع من الحساب بالوقت. */
+export function distanceFareTrade(tradeId?: string) {
+  return passengerTrade(tradeId) || DISTANCE_FARE_EXTRA.has(tradeId ?? "");
 }
 
 /** حالات الطلب التي يفهمها باقي التطبيق. البحث والمطابقة لا تُخزَّن هنا. */
