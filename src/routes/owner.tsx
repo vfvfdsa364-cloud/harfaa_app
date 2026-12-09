@@ -13,6 +13,7 @@ import { telHref } from "@/lib/phone";
 import { waHref } from "@/lib/whatsapp";
 import { Confirm, Empty, Metric, Skeleton, Table, Toast, cityName, num, tradeName, when } from "@/components/owner-desk";
 import { AsiaHawalaLine, ZaincashVerify } from "@/components/zaincash-pay";
+import { OwnerZainCashTreasury } from "@/components/owner-zaincash-treasury";
 import { DeskCodes } from "@/components/desk-codes";
 import { RevisionQueue } from "@/components/revision-queue";
 import { ownerLockAccount } from "@/lib/access";
@@ -648,6 +649,7 @@ function OwnerPage() {
       )}
       {tab === "pay" && (
         <div className="grid gap-3">
+          <OwnerZainCashTreasury />
           <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
             <div className="flex items-center gap-3">
               <span className="grid size-12 place-items-center rounded-2xl bg-gold text-on-gold"><CreditCard className="size-6" /></span>
@@ -656,7 +658,7 @@ function OwnerPage() {
                 <p className="text-xs text-stone">الدفع مفتوح</p>
               </div>
             </div>
-            <p className="mt-3 text-xs leading-5 text-stone">الدفع مفتوح. هدية ٥٠٬٠٠٠ تُستخدم إن وُجدت. تُحجز عمولة ١٠٪ عند بدء العمل وتُستقطع عند الإتمام. أجرة الزبون تبقى نقداً للكابتن.</p>
+            <p className="mt-3 text-xs leading-5 text-stone">محافظ الكباتن ومحافظ الزبائن واستقطاعات العمولات (١٠٪) تتحول جميعها إلى محفظة زين كاش للمالك أعلاه لتتمكن من سحبها مستقبلاً.</p>
             <ZaincashVerify />
             <div className="mt-3 grid grid-cols-2 gap-2">
               <select value={cardValue} onChange={(e) => setCardValue(Number(e.target.value))} className="h-11 rounded-xl bg-white px-2 text-sm font-bold text-ink ring-1 ring-line">

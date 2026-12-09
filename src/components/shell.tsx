@@ -25,6 +25,7 @@ const NAV = [
   { to: "/", label: "nav.home", icon: Home },
   { to: "/sub", label: "nav.sub", icon: MapPinned },
   { to: "/requests", label: "nav.requests", icon: ClipboardList },
+  { to: "/wallet", label: "nav.wallet", icon: Wallet },
   { to: "/saved", label: "nav.saved", icon: Bookmark },
 ] as const;
 
@@ -396,7 +397,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       if (role !== "captain") setRole("captain");
       return;
     }
-    if (path === "/" || path.startsWith("/c/") || path.startsWith("/requests") || path.startsWith("/saved") || path.startsWith("/m/")) {
+    if (path === "/" || path.startsWith("/c/") || path.startsWith("/requests") || path.startsWith("/wallet") || path.startsWith("/saved") || path.startsWith("/m/")) {
       if (role !== "customer") setRole("customer");
     }
   }, [ready, path, role, setRole]);
@@ -511,7 +512,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       <main className="mx-auto w-full min-w-0 max-w-lg overflow-x-hidden px-4 py-4 sm:max-w-6xl">{children}</main>
       <InstallBar />
       <nav className="fixed inset-x-0 bottom-0 z-40 w-full overflow-hidden border-t border-line bg-paper nav-safe md:hidden">
-        <ul className={cn("grid", items.length > 3 ? "grid-cols-4" : "grid-cols-3")}>
+        <ul className={cn("grid", items.length >= 5 ? "grid-cols-5" : items.length > 3 ? "grid-cols-4" : "grid-cols-3")}>
           {items.map((item) => {
             const active = item.to === "/" || item.to === "/captain" ? path === item.to : path.startsWith(item.to);
             return (

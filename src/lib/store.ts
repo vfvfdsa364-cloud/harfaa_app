@@ -180,6 +180,11 @@ export type JobRequest = {
   wayHeard?: boolean;
   urgent?: boolean;
   meet?: MeetWay;
+  paidOnline?: boolean;
+  paidOnlineAmount?: number;
+  paidOnlineNet?: number;
+  paidOnlineFee?: number;
+  paidOnlineAt?: number;
   syncedAt?: number;
   serverAt?: number;
   createdAt: number;
@@ -1551,6 +1556,8 @@ export const useApp = create<Store>()(
               (row.cue || "") !== (request.cue || "") ||
               (row.rating ?? null) !== (request.rating ?? null) ||
               meetOf(row.meet) !== request.meet ||
+              Boolean(row.paidOnline) !== Boolean(request.paidOnline) ||
+              (row.paidOnlineAmount ?? 0) !== (request.paidOnlineAmount ?? 0) ||
               makerPhone !== request.makerPhone ||
               makerName !== request.makerName
             ) {
@@ -1558,6 +1565,11 @@ export const useApp = create<Store>()(
                 item.id === row.id
                   ? {
                       ...item,
+                      paidOnline: Boolean(row.paidOnline || item.paidOnline) || undefined,
+                      paidOnlineAmount: row.paidOnlineAmount ?? item.paidOnlineAmount,
+                      paidOnlineNet: row.paidOnlineNet ?? item.paidOnlineNet,
+                      paidOnlineFee: row.paidOnlineFee ?? item.paidOnlineFee,
+                      paidOnlineAt: row.paidOnlineAt ?? item.paidOnlineAt,
                       status,
                       failReason: row.failReason,
                       rating: row.rating ?? item.rating,

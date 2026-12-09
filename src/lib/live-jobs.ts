@@ -37,6 +37,11 @@ export type LiveJob = {
   guestRating?: number | null;
   prize?: number | null;
   feeRef?: string;
+  paidOnline?: boolean;
+  paidOnlineAmount?: number;
+  paidOnlineNet?: number;
+  paidOnlineFee?: number;
+  paidOnlineAt?: number;
   entry?: boolean;
   workAt?: number | null;
   pausedAt?: number | null;
@@ -129,6 +134,11 @@ function asLive(input: unknown): LiveJob {
     guestRating: row.guestRating == null ? null : Math.min(5, Math.max(1, Math.round(Number(row.guestRating) || 0))),
     prize: row.prize == null ? null : Math.min(20000, Math.max(0, Math.round(Number(row.prize) || 0))),
     feeRef: plain(row.feeRef, 40),
+    paidOnline: row.paidOnline === true ? true : undefined,
+    paidOnlineAmount: typeof row.paidOnlineAmount === "number" && Number.isFinite(row.paidOnlineAmount) ? Math.max(0, Math.round(row.paidOnlineAmount)) : undefined,
+    paidOnlineNet: typeof row.paidOnlineNet === "number" && Number.isFinite(row.paidOnlineNet) ? Math.max(0, Math.round(row.paidOnlineNet)) : undefined,
+    paidOnlineFee: typeof row.paidOnlineFee === "number" && Number.isFinite(row.paidOnlineFee) ? Math.max(0, Math.round(row.paidOnlineFee)) : undefined,
+    paidOnlineAt: typeof row.paidOnlineAt === "number" && Number.isFinite(row.paidOnlineAt) ? row.paidOnlineAt : undefined,
     entry: Boolean(row.entry),
     workAt: typeof row.workAt === "number" && Number.isFinite(row.workAt) ? row.workAt : null,
     pausedAt: typeof row.pausedAt === "number" && Number.isFinite(row.pausedAt) ? row.pausedAt : null,
@@ -210,6 +220,11 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     guestRating: prev.guestRating != null ? prev.guestRating : next.guestRating ?? prev.guestRating ?? null,
     prize: next.prize ?? prev.prize ?? null,
     feeRef: next.feeRef || prev.feeRef || "",
+    paidOnline: Boolean(prev.paidOnline || next.paidOnline) || undefined,
+    paidOnlineAmount: prev.paidOnlineAmount ?? next.paidOnlineAmount,
+    paidOnlineNet: prev.paidOnlineNet ?? next.paidOnlineNet,
+    paidOnlineFee: prev.paidOnlineFee ?? next.paidOnlineFee,
+    paidOnlineAt: prev.paidOnlineAt ?? next.paidOnlineAt,
     entry: Boolean(next.entry || prev.entry),
     workAt: next.workAt ?? prev.workAt ?? null,
     pausedAt: next.pausedAt ?? prev.pausedAt ?? null,

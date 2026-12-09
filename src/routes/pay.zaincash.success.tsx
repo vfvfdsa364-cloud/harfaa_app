@@ -39,7 +39,7 @@ function ZaincashReturn() {
       <p className="text-sm font-bold text-[#146c36]">حرفة</p>
       <h1 className="mt-3 text-2xl font-bold">{message}</h1>
       <p className="mt-2 text-sm text-[#7a5c0a]">لا يُعتمد الدفع إلا بعد مطابقة الاستعلام مع سجل السيرفر.</p>
-      <Link to="/captain/earn" className="mt-6 text-sm font-bold text-[#a33b12]">العودة إلى المحفظة</Link>
+      <Link to={orderId.startsWith("cwlt") ? "/wallet" : "/captain/earn"} className="mt-6 text-sm font-bold text-[#a33b12]">العودة إلى المحفظة</Link>
     </main>
   );
 }

@@ -11,7 +11,7 @@ import { startWalletTopup, walletTopupGate } from "@/lib/zaincash";
 import { captainDeviceKey } from "@/lib/device-key";
 
 type Card = { id: string; number: string; amount: number; createdAt: number; expiresAt: number };
-type Topup = { amount: number; reference: string; createdAt: number };
+type Topup = { amount: number; kind?: string; reference: string; createdAt: number };
 const PACKS = [5000, 10000, 15000, 20000, 25000];
 
 function dinar(value: number) {
@@ -166,15 +166,20 @@ export function HarfaWallet() {
           <p className="mt-4 text-sm text-stone">لا توجد عملية بعد. اضغط + واشحن عبر زين كاش.</p>
         ) : (
           <ul>
-            {topups.map((row) => (
-              <li key={row.reference} className="border-b border-line py-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-stone">{day(row.createdAt)}</span>
-                  <span className="font-bold text-[#146c36]">{dinar(row.amount)} · شحن</span>
-                </div>
-                <p className="mt-2 text-sm text-stone">أُضيف بعد تأكيد زين كاش</p>
-              </li>
-            ))}
+            {topups.map((row) => {
+              const isOnline = row.kind === "ONLINE_PAY";
+              return (
+                <li key={row.reference} className="border-b border-line py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-stone">{day(row.createdAt)}</span>
+                    <span className="font-bold text-[#146c36]">{dinar(row.amount)} · {isOnline ? "دفع أونلاين" : "شحن"}</span>
+                  </div>
+                  <p className="mt-2 text-sm text-stone">
+                    {isOnline ? "أُضيف من محفظة الزبون بعد استقطاع عمولة التطبيق" : "أُضيف بعد تأكيد زين كاش"}
+                  </p>
+                </li>
+              );
+            })}
             {cards.map((card) => (
               <li key={card.id}>
                 <button type="button" onClick={() => { setSlip(card); setOpen(true); }} className="w-full border-b border-line py-4 text-start">

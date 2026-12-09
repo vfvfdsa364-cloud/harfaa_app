@@ -40,6 +40,21 @@ export const startWalletTopup = createServerFn({ method: "POST" })
     return begin(data.amount, data.deviceKey, data.phone);
   });
 
+export const startCustomerWalletTopup = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const amount = Number((input as { amount?: unknown } | null)?.amount);
+    const rawKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
+    const deviceKey = /^[A-Za-z0-9_-]{43,128}$/.test(rawKey) ? rawKey : "";
+    const phone = String((input as { phone?: unknown } | null)?.phone ?? "").replace(/\s/g, "");
+    if (![5000, 10000, 15000, 20000, 25000, 50000, 100000].includes(amount)) throw new Error("الفئة غير معتمدة");
+    if (phone && !/^07\d{9}$/.test(phone)) throw new Error("رقم الهاتف غير صالح");
+    return { amount, deviceKey, phone };
+  })
+  .handler(async ({ data }) => {
+    const { startCustomerWalletTopup: begin } = await import("./zaincash.server");
+    return begin(data.amount, data.deviceKey, data.phone);
+  });
+
 export const walletTopupGate = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     if (input && typeof input === "object" && Object.keys(input as object).length > 0) throw new Error("طلب غير صالح");

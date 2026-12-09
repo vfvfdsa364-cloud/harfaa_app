@@ -27,6 +27,7 @@ import { RADAR_KM, MATCH_OPEN_MS, searchStale } from "@/lib/match";
 import { splitRequestBoards } from "@/lib/request-board";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
+import { OrderOnlinePay } from "@/components/order-online-pay";
 
 export const Route = createFileRoute("/requests")({
   component: RequestsPage,
@@ -104,7 +105,12 @@ function RequestsPage() {
 
   return (
     <Shell>
-      <h1 className="text-2xl font-bold">طلباتي</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold">طلباتي</h1>
+        <Link to="/wallet" className="inline-flex h-10 items-center rounded-xl bg-[#10233d] px-3 text-xs font-bold text-white">
+          محفظتي الرقمية
+        </Link>
+      </div>
       <CustomerReward />
       <CaptainHold />
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -290,6 +296,16 @@ function RequestsPage() {
                   ) : (req.quote ?? 0) > 0 ? (
                     <p className="due-flash mt-2 rounded-2xl px-3 py-2 text-sm font-bold">سعر الاستحقاق النهائي: {iqd(req.quote ?? 0)}</p>
                   ) : null)}
+                  {!refused && (req.makerPhone || req.makerId) && (
+                    <OrderOnlinePay
+                      orderId={req.id}
+                      captainName={req.makerName || "الكابتن"}
+                      captainPhone={req.makerPhone || req.makerId || ""}
+                      suggestedAmount={Number(req.earned || req.quote || 0)}
+                      paidOnline={req.paidOnline}
+                      paidOnlineAmount={req.paidOnlineAmount}
+                    />
+                  )}
                   {req.status === "done" && !req.customerRating && (
                     <RateCaptain requestId={req.id} name={req.makerName || ""} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
                   )}

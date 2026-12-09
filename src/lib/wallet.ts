@@ -155,6 +155,16 @@ async function settleHold(sql: Sql, job: { id: string; phone: string; tradeId: s
       values (${job.id}, ${owner}, ${commission}, ${now})
       on conflict (job_id) do update set amount = ${commission}
     `;
+    const { recordOwnerZainCashEntry } = await import("@/lib/customer-wallet.server");
+    await recordOwnerZainCashEntry(sql, {
+      source: "COMMISSION",
+      phone: owner,
+      amount: commission,
+      jobId: job.id,
+      reference: `comm-${job.id}`,
+      note: `استقطاع عمولة للطلب ${job.id}`,
+      createdAt: now,
+    }).catch(() => undefined);
   }
   return { ...(await walletRow(sql, owner)), commission };
 }
@@ -571,6 +581,15 @@ export const revealCard = createServerFn({ method: "POST" })
     `;
     await ensureWallet(sql, taken[0].phone);
     await sql`update captain_wallet set balance = balance + ${taken[0].amount}, updated_at = ${now} where phone = ${taken[0].phone}`;
+    const { recordOwnerZainCashEntry } = await import("@/lib/customer-wallet.server");
+    await recordOwnerZainCashEntry(sql, {
+      source: "CAPTAIN_TOPUP",
+      phone: taken[0].phone,
+      amount: Number(taken[0].amount),
+      reference: `cap-card-${data.id}`,
+      note: "شحن بطاقة كابتن عبر زين كاش",
+      createdAt: now,
+    }).catch(() => undefined);
     return { code, amount: Number(taken[0].amount), phone: taken[0].phone };
   });
 
@@ -637,12 +656,12 @@ export const loadInternalWallet = createServerFn({ method: "POST" })
         created_at bigint not null
       )
     `;
-    const topups = await sql<{ amount: number; reference: string; created_at: number }>`
-      select amount, reference, created_at
+    const topups = await sql<{ amount: number; kind: string; reference: string; created_at: number }>`
+      select amount, kind, reference, created_at
       from wallet_logs
-      where phone = ${data.phone} and kind = ${"TOPUP"}
+      where phone = ${data.phone} and kind in (${"TOPUP"}, ${"ONLINE_PAY"})
       order by created_at desc
-      limit 12
+      limit 20
     `;
     return {
       balance,
@@ -656,6 +675,7 @@ export const loadInternalWallet = createServerFn({ method: "POST" })
       })),
       topups: topups.map((row) => ({
         amount: Number(row.amount),
+        kind: row.kind,
         reference: row.reference,
         createdAt: Number(row.created_at),
       })),

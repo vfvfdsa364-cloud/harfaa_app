@@ -592,6 +592,60 @@ export async function startWalletTopup(amount: number, deviceKey = "", handset =
   return { ok: true as const, status: "PENDING" as const, message: publicMessage("PENDING"), redirectUrl: created.redirectUrl, test: config.mode === "test" };
 }
 
+const CUSTOMER_TOPUP_AMOUNTS = [5000, 10000, 15000, 20000, 25000, 50000, 100000];
+
+export async function startCustomerWalletTopup(amount: number, deviceKey = "", handset = "") {
+  const clean = handset.replace(/\s/g, "");
+  const { verifyCustomerActor } = await import("@/lib/customer-wallet.server");
+  const actor = await verifyCustomerActor(clean, deviceKey);
+  const phone = actor.phone;
+  if (!CUSTOMER_TOPUP_AMOUNTS.includes(amount)) throw new Error("الفئة غير معتمدة");
+  limitPayer(phone);
+  const config = assertConfigured();
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const now = Date.now();
+  const orderId = `cwlt${randomUUID().replace(/-/g, "").slice(0, 19)}`;
+  const id = randomUUID();
+  const externalReferenceId = randomUUID();
+  await sql`
+    insert into zaincash_orders (id, user_id, amount, title, created_at)
+    values (${orderId}, ${phone}, ${amount}, ${"شحن محفظة الزبون · حرفة"}, ${now})
+  `;
+  await sql`
+    insert into zaincash_payments (
+      id, order_id, external_reference_id, transaction_id, amount, status, user_id, redirect_url, created_at, updated_at
+    ) values (
+      ${id}, ${orderId}, ${externalReferenceId}, ${null}, ${amount}, ${"CREATED"}, ${phone}, ${null}, ${now}, ${now}
+    )
+  `;
+  const response = await gateway("/api/v2/payment-gateway/transaction/init", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      language: config.language,
+      externalReferenceId,
+      orderId,
+      serviceType: config.serviceType,
+      amount: { value: amount, currency: "IQD" },
+      redirectUrls: { successUrl: SUCCESS_URL, failureUrl: FAILURE_URL },
+    }),
+  });
+  const payload = await readBody(response);
+  const created = readInit(payload);
+  if (!response.ok || created.error || !isUuid(created.transactionId) || !isGatewayRedirect(created.redirectUrl)) {
+    await sql`update zaincash_payments set status = ${"FAILED"}, updated_at = ${Date.now()} where id = ${id} and user_id = ${phone}`;
+    logGateway("customer-wallet-init", created.error || `http ${response.status}`);
+    throw new Error("تعذر إتمام الدفع");
+  }
+  await sql`
+    update zaincash_payments
+    set transaction_id = ${created.transactionId}, redirect_url = ${created.redirectUrl}, status = ${"PENDING"}, updated_at = ${Date.now()}
+    where id = ${id} and user_id = ${phone}
+  `;
+  return { ok: true as const, status: "PENDING" as const, message: publicMessage("PENDING"), redirectUrl: created.redirectUrl, test: config.mode === "test" };
+}
+
 async function settleWalletPayment(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, row: PaymentRow, phone: string) {
   if (!row.transaction_id) return outcome("REVIEW");
   const inquiry = await inquire(row.transaction_id);
@@ -613,7 +667,7 @@ async function settleWalletPayment(sql: Awaited<ReturnType<typeof import("@/lib/
     set status = ${status}, transaction_id = ${txn}, updated_at = ${now}
     where id = ${row.id} and user_id = ${phone}
   `;
-  if (status === "SUCCESS") await creditWalletOnce(sql, phone, Number(row.amount), txn);
+  if (status === "SUCCESS") await creditTargetWalletOnce(sql, row.order_id, phone, Number(row.amount), txn);
   return outcome(status);
 }
 
@@ -685,21 +739,25 @@ export async function acceptPaymentNotice(token: string) {
   }
   await sql`insert into zaincash_events (id, created_at) values (${claims.eventId}, ${Date.now()}) on conflict (id) do nothing`;
   const phone = /^07\d{9}$/.test(row.user_id) ? row.user_id : owner;
+  const isCustomerOrder = row.order_id.startsWith("cwlt");
+  const targetUrl = isCustomerOrder ? "/wallet" : "/captain/earn";
   if (phone && result.status === "SUCCESS" && before !== "SUCCESS") {
-    const body = `وصل ${Number(row.amount)} دينار عبر زين كاش إلى محفظة حرفة.`;
+    const body = isCustomerOrder
+      ? `وصل ${Number(row.amount)} دينار عبر زين كاش إلى محفظتك الرقمية في حرفة.`
+      : `وصل ${Number(row.amount)} دينار عبر زين كاش إلى محفظة حرفة.`;
     await sql`
       insert into admin_notices (id, phone, title, body, created_at)
       values (${`pay-${claims.eventId}`.slice(0, 80)}, ${phone}, ${"تم الدفع"}, ${body}, ${Date.now()})
     `.catch(() => undefined);
     const { alertPhones } = await import("@/lib/push-server");
-    await alertPhones([phone], { title: "تم الدفع", body, url: "/captain/earn" }).catch(() => undefined);
+    await alertPhones([phone], { title: "تم الدفع", body, url: targetUrl }).catch(() => undefined);
   }
   if (phone && (result.status === "FAILED" || result.status === "CANCELLED")) {
     const { alertPhones } = await import("@/lib/push-server");
     await alertPhones([phone], {
       title: "تعذر إتمام الدفع",
       body: "لم يكتمل دفع زين كاش. لم يُضف رصيد.",
-      url: "/captain/earn",
+      url: targetUrl,
     }).catch(() => undefined);
   }
   return { http: 200 as const, ok: true as const };
@@ -775,7 +833,7 @@ export async function verifyForOwner(id: string) {
     set status = ${status}, transaction_id = ${txn}, updated_at = ${Date.now()}
     where id = ${row.id}
   `;
-  if (status === "SUCCESS" && /^07\d{9}$/.test(row.user_id)) await creditWalletOnce(sql, row.user_id, Number(row.amount), txn);
+  if (status === "SUCCESS" && /^07\d{9}$/.test(row.user_id)) await creditTargetWalletOnce(sql, row.order_id, row.user_id, Number(row.amount), txn);
   return { status, message: publicMessage(status) };
 }
 
@@ -800,8 +858,23 @@ async function settleOwnerPayment(sql: Awaited<ReturnType<typeof import("@/lib/d
     set status = ${status}, transaction_id = ${txn}, updated_at = ${Date.now()}
     where id = ${row.id} and user_id = ${phone}
   `;
-  if (status === "SUCCESS") await creditWalletOnce(sql, phone, Number(row.amount), txn);
+  if (status === "SUCCESS") await creditTargetWalletOnce(sql, row.order_id, phone, Number(row.amount), txn);
   return outcome(status);
+}
+
+async function creditTargetWalletOnce(
+  sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>,
+  orderId: string,
+  phone: string,
+  amount: number,
+  transactionId: string,
+) {
+  if (orderId.startsWith("cwlt")) {
+    const { creditCustomerWalletOnce } = await import("@/lib/customer-wallet.server");
+    await creditCustomerWalletOnce(sql, phone, amount, `zc-${transactionId}`, "شحن محفظة الزبون عبر بوابة زين كاش");
+    return;
+  }
+  await creditWalletOnce(sql, phone, amount, transactionId);
 }
 
 export async function creditWalletOnce(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>, phone: string, amount: number, transactionId: string) {
@@ -829,4 +902,13 @@ export async function creditWalletOnce(sql: Awaited<ReturnType<typeof import("@/
     values (${reference}, ${phone}, ${amount}, ${"TOPUP"}, ${reference}, ${now})
   `;
   await sql`update captain_wallet set balance = balance + ${amount}, updated_at = ${now} where phone = ${phone}`;
+  const { recordOwnerZainCashEntry } = await import("@/lib/customer-wallet.server");
+  await recordOwnerZainCashEntry(sql, {
+    source: "CAPTAIN_TOPUP",
+    phone,
+    amount,
+    reference: `cap-log-${reference}`,
+    note: "شحن محفظة الكابتن عبر بوابة زين كاش",
+    createdAt: now,
+  }).catch(() => undefined);
 }
