@@ -330,7 +330,8 @@ async function openPhone(phone: string, deviceKey: string, kind: Role) {
   `;
   if (!devices[0] || devices[0].revoked_at) {
     const adopted = devices[0]?.revoked_at ? null : await adoptMemberDevice(sql, clean, keyHash);
-    if (!adopted) throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
+    const reclaimed = adopted ?? (await reclaimVerifiedDevice(sql, clean, keyHash));
+    if (!reclaimed) throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
   }
   const role: Role = member.role === "owner" ? "owner" : member.role === "captain" ? "captain" : "customer";
   if (kind === "captain" && role !== "captain" && role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
@@ -368,6 +369,42 @@ async function adoptMemberDevice(sql: Awaited<ReturnType<typeof db>>, phone: str
     insert into signed_devices (phone, key_hash, bound_at, revoked_at)
     values (${phone}, ${keyHash}, ${now}, null)
     on conflict (phone, key_hash) do update set bound_at = ${now}
+  `;
+  const role: Role = member.role === "owner" ? "owner" : member.role === "captain" ? "captain" : "customer";
+  return { phone, role };
+}
+
+/** بعد مسح بيانات المتصفح يولد الهاتف مفتاحاً جديداً. إذا الحساب موافق عليه وسليم يُعاد ربط هذا الجهاز بصمت. */
+async function reclaimVerifiedDevice(sql: Awaited<ReturnType<typeof db>>, phone: string, keyHash: string) {
+  const members = await sql<{ role: string; trashed_at: number | null }>`
+    select role, trashed_at from members where phone = ${phone} limit 1
+  `;
+  const member = members[0];
+  if (!member || member.trashed_at) return null;
+  const desks = await sql<{ approved_at: number | null; rejected_at: number | null }>`
+    select approved_at, rejected_at from desk_codes where phone = ${phone}
+  `.catch(() => []);
+  const verified = desks.some((row) => Number(row.approved_at) > 0 && !(Number(row.rejected_at) > Number(row.approved_at)));
+  if (!verified) return null;
+  const now = Date.now();
+  await sql`
+    create table if not exists signed_devices (
+      phone text not null,
+      key_hash text not null,
+      bound_at bigint not null,
+      revoked_at bigint,
+      primary key (phone, key_hash)
+    )
+  `;
+  const self = await sql<{ revoked_at: number | null }>`
+    select revoked_at from signed_devices where phone = ${phone} and key_hash = ${keyHash} limit 1
+  `;
+  if (self[0]?.revoked_at) return null;
+  await sql`update signed_devices set revoked_at = ${now} where phone = ${phone} and key_hash <> ${keyHash} and revoked_at is null`;
+  await sql`
+    insert into signed_devices (phone, key_hash, bound_at, revoked_at)
+    values (${phone}, ${keyHash}, ${now}, null)
+    on conflict (phone, key_hash) do update set bound_at = ${now}, revoked_at = null
   `;
   const role: Role = member.role === "owner" ? "owner" : member.role === "captain" ? "captain" : "customer";
   return { phone, role };
@@ -997,13 +1034,16 @@ export async function resumeDeviceSession(data: { phone: string; deviceKey: stri
   `;
   const device = devices[0];
   if (!device || device.revoked_at) {
-    const member = (await sql<{ phone: string }>`select phone from members where phone = ${phone} and trashed_at is null limit 1`)[0];
-    if (member) {
-      void import("@/lib/intrusion.server")
-        .then((mod) => mod.noteIntrusion({ kind: "device", ip: clientIp(), path: `حساب •••${phone.slice(-4)}` }))
-        .catch(() => undefined);
+    const reclaimed = device?.revoked_at ? null : await reclaimVerifiedDevice(sql, phone, keyHash);
+    if (!reclaimed) {
+      const member = (await sql<{ phone: string }>`select phone from members where phone = ${phone} and trashed_at is null limit 1`)[0];
+      if (member) {
+        void import("@/lib/intrusion.server")
+          .then((mod) => mod.noteIntrusion({ kind: "device", ip: clientIp(), path: `حساب •••${phone.slice(-4)}` }))
+          .catch(() => undefined);
+      }
+      throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
     }
-    throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
   }
   const members = await sql<{ role: string; trashed_at: number | null }>`select role, trashed_at from members where phone = ${phone} limit 1`;
   const member = members[0];

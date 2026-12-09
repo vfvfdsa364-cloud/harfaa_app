@@ -630,6 +630,34 @@ input::-webkit-search-results-decoration {
   pointer-events: none;
 }
 
+.harfaa-seal {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  line-height: 0;
+}
+.harfaa-seal::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, transparent 0 58%, #f0c014 76%, #fff4c2 86%, transparent 96%);
+  -webkit-mask: radial-gradient(farthest-side, transparent 60%, #000 68%);
+  mask: radial-gradient(farthest-side, transparent 60%, #000 68%);
+  animation: harfaa-gold-spin 3.2s linear infinite;
+  pointer-events: none;
+  opacity: 0.95;
+}
+.harfaa-seal > svg {
+  position: relative;
+  z-index: 1;
+}
+@keyframes harfaa-gold-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes seal-spin {
   to {
     --seal-turn: 360deg;

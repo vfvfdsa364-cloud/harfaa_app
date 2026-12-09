@@ -7,7 +7,6 @@ import {
   HarfaaHomeIcon,
   HarfaaInboxIcon,
   HarfaaPinIcon,
-  HarfaaProfileIcon,
   HarfaaSettingsIcon,
   HarfaaWalletIcon,
   HarfaaWrenchIcon,
@@ -509,13 +508,6 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
               <SafetyButton role={captainMode ? "captain" : "customer"} />
               <CityButton />
               <Link
-                to="/profile"
-                aria-label="الملف الشخصي"
-                className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
-              >
-                <HarfaaProfileIcon className="size-5" />
-              </Link>
-              <Link
                 to="/settings"
                 aria-label={t("settings.title")}
                 className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white")}
@@ -525,11 +517,11 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
             </div>
             ) : (
             <Link
-              to="/profile"
-              aria-label="الملف الشخصي"
-              className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/profile") ? "bg-[#146c36] text-white" : "bg-[#123a66] text-white")}
+              to="/settings"
+              aria-label={t("settings.title")}
+              className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white")}
             >
-              <HarfaaProfileIcon className="size-5" />
+              <HarfaaSettingsIcon className="size-5" />
             </Link>
             )}
           </div>
@@ -576,8 +568,10 @@ function InstallBar() {
 
   useEffect(() => {
     if (installedApp() || localStorage.getItem("harfaa-install-hide") === "1" || localStorage.getItem("hirfa-install-hide") === "1") return;
-    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (ios) setMode("ios");
+    const ua = navigator.userAgent;
+    const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const safari = ios && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
+    if (safari) setMode("ios");
     const onPrompt = (event: Event) => {
       event.preventDefault();
       prompt.current = event as BeforeInstallPromptEvent;
@@ -596,41 +590,54 @@ function InstallBar() {
 
   return (
     <div
-      className="fixed inset-x-3 z-50 flex items-center gap-3 rounded-2xl bg-[#C89612] px-3 py-3 text-[#10233d] shadow-lg"
+      className="fixed inset-x-3 z-50 rounded-2xl bg-[#C89612] px-3 py-3 text-[#10233d] shadow-lg"
       style={{ bottom: "calc(5.4rem + env(safe-area-inset-bottom, 0px))" }}
     >
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold">ثبّت تطبيق حرفة</p>
-        <p className="mt-0.5 text-xs font-medium leading-5">
-          {mode === "android" ? "يفتح التثبيت الرسمي على هاتفك." : "من سفاري: اضغط مشاركة، ثم «إضافة إلى الشاشة الرئيسية»."}
-        </p>
-      </div>
-      {mode === "android" && (
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">ثبّت تطبيق حرفة</p>
+          {mode === "ios" ? (
+            <ol className="mt-2 grid gap-1.5 text-xs font-medium leading-5">
+              <li className="flex items-center gap-2">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#10233d] text-[11px] font-bold text-white">1</span>
+                اضغط زر المشاركة ↑ في سفاري
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#10233d] text-[11px] font-bold text-white">2</span>
+                ثم «إضافة إلى الشاشة الرئيسية»
+              </li>
+            </ol>
+          ) : (
+            <p className="mt-0.5 text-xs font-medium leading-5">يفتح التثبيت الرسمي على هاتفك.</p>
+          )}
+        </div>
+        {mode === "android" && (
+          <button
+            type="button"
+            onClick={() => {
+              const event = prompt.current;
+              if (!event) return;
+              void event.prompt().then(() => event.userChoice).then((choice) => {
+                if (choice.outcome === "accepted") setMode(null);
+              });
+            }}
+            className="h-10 shrink-0 rounded-xl bg-[#10233d] px-4 text-sm font-bold text-white"
+          >
+            تثبيت
+          </button>
+        )}
         <button
           type="button"
+          aria-label="إغلاق"
           onClick={() => {
-            const event = prompt.current;
-            if (!event) return;
-            void event.prompt().then(() => event.userChoice).then((choice) => {
-              if (choice.outcome === "accepted") setMode(null);
-            });
+            localStorage.setItem("harfaa-install-hide", "1");
+            setMode(null);
           }}
-          className="h-10 shrink-0 rounded-xl bg-[#10233d] px-4 text-sm font-bold text-white"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-black/15 text-sm font-bold"
         >
-          تثبيت
+          ×
         </button>
-      )}
-      <button
-        type="button"
-        aria-label="إغلاق"
-        onClick={() => {
-          localStorage.setItem("harfaa-install-hide", "1");
-          setMode(null);
-        }}
-        className="grid size-8 shrink-0 place-items-center rounded-full bg-black/15 text-sm font-bold"
-      >
-        ×
-      </button>
+      </div>
     </div>
   );
 }

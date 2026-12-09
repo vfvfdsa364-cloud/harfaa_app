@@ -103,10 +103,12 @@ export function HarfaaSettingsIcon({ className = "size-5", ...props }: IconProps
  */
 export function HarfaaShieldSealIcon({ className = "size-5", ...props }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
-      <path d="M12 2.75 19.25 5.8v5.55c0 4.65-2.95 8.15-7.25 9.9-4.3-1.75-7.25-5.25-7.25-9.9V5.8L12 2.75Z" />
-      <path d="M12 5.4 16.85 7.45v3.8c0 3.25-2 5.75-4.85 7.05-2.85-1.3-4.85-3.8-4.85-7.05v-3.8L12 5.4Z" strokeWidth={1.25} opacity={0.6} />
-      <path d="m9.25 11.9 1.85 1.85 3.7-3.7" strokeWidth={2.05} />
-    </svg>
+    <span className="harfaa-seal" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>
+        <path d="M12 2.75 19.25 5.8v5.55c0 4.65-2.95 8.15-7.25 9.9-4.3-1.75-7.25-5.25-7.25-9.9V5.8L12 2.75Z" />
+        <path d="M12 5.4 16.85 7.45v3.8c0 3.25-2 5.75-4.85 7.05-2.85-1.3-4.85-3.8-4.85-7.05v-3.8L12 5.4Z" strokeWidth={1.25} opacity={0.6} />
+        <path d="m9.25 11.9 1.85 1.85 3.7-3.7" strokeWidth={2.05} />
+      </svg>
+    </span>
   );
 }

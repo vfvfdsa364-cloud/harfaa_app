@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, UserRound, Wallet, Wrench } from "lucide-react";
+import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { VehiclePapers } from "@/components/vehicle-papers";
 import { CaptainRegister } from "@/captain/register";
@@ -18,6 +18,7 @@ import { listNotices } from "@/lib/notices";
 import { stopAlarm } from "@/lib/chime";
 import { dailyGuide } from "@/lib/guides";
 import { AppMark } from "@/lib/brand";
+import { HarfaaProfileIcon } from "@/components/artisan-icons";
 import { RadarSwitches } from "@/components/match-desk";
 import { ProfileFile } from "@/components/profile-file";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
@@ -400,7 +401,7 @@ function SettingsPage() {
       >
         <span className="flex items-center gap-3 min-w-0">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#123a66] text-white">
-            <UserRound className="size-5" />
+            <HarfaaProfileIcon className="size-5" />
           </span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-bold">الملف الشخصي ومراسلة فريق حرفة</span>
