@@ -17,6 +17,17 @@ export const rosterPulse = createServerFn({ method: "GET" }).handler(async () =>
   return run();
 });
 
+export const listTradeCaptains = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const tradeId = String((input as { tradeId?: string } | null)?.tradeId ?? "").trim().slice(0, 48);
+    if (!tradeId) throw new Error("الحرفة غير معروفة.");
+    return { tradeId };
+  })
+  .handler(async ({ data }) => {
+    const { listTradeCaptains: run } = await import("@/lib/captain-roster.server");
+    return run(data.tradeId);
+  });
+
 export const setRadar = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const row = (input ?? {}) as { radarEnabled?: boolean; smartAlertsEnabled?: boolean };
