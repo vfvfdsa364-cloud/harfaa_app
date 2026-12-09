@@ -618,10 +618,7 @@ export async function settleCaptainForms(sql: Awaited<ReturnType<typeof db>>, fo
         continue;
       }
       const facts = await captainFacts(row.address, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
-      if (facts.gaps.length) {
-        await refuseCaptainForm(sql, row.phone, facts.gaps);
-        continue;
-      }
+      if (facts.gaps.length) continue;
       const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
       await sql`
         insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)

@@ -41,6 +41,7 @@ function TradePage() {
   const registered = useRegistered();
   const navigate = useNavigate();
   const [liveCount, setLiveCount] = useState(0);
+  const [liveNames, setLiveNames] = useState<string[]>([]);
 
   useEffect(() => {
     if (!trade) return;
@@ -51,6 +52,7 @@ function TradePage() {
           if (stop) return;
           const hit = row.trades.find((item) => item.id === trade.id || item.id === trade.name);
           setLiveCount(hit?.n ?? 0);
+          setLiveNames(hit?.names ?? []);
         })
         .catch(() => undefined);
     };
@@ -131,7 +133,19 @@ function TradePage() {
             </ul>
           )}
           {liveCount > 0 && specialists.length === 0 && (
-            <p className="mt-3 text-sm leading-6 text-white/80">حرفي هذه المهنة مسجّل. أرسل الحجز ليصله.</p>
+            <div className="mt-3">
+              <p className="text-sm leading-6 text-white/80">حرفي هذه المهنة مسجّل. أرسل الحجز ليصله.</p>
+              {liveNames.length > 0 && (
+                <ul className="mt-2 grid gap-2">
+                  {liveNames.slice(0, 3).map((name) => (
+                    <li key={name} className="flex items-center justify-between rounded-2xl bg-white/10 px-3 py-2 text-sm">
+                      <span className="font-bold">{name}</span>
+                      <span className="text-[#f0c014]">متاح للحجز</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
           <div className="mt-3 grid gap-2">
             <button type="button" onClick={() => { setMeet("captain"); setOpen(true); }} className="h-12 w-full rounded-2xl bg-[#f0c014] text-base font-bold text-[#1c1712]">
@@ -187,6 +201,15 @@ function TradePage() {
               اعرض كل العراق
             </button>
           )}
+        </div>
+      ) : list.length === 0 ? (
+        <div className="mt-4 grid gap-3">
+          {liveNames.map((name) => (
+            <div key={name} className="flex items-center justify-between rounded-3xl bg-paper px-4 py-3 ring-1 ring-line">
+              <span className="font-bold">{name}</span>
+              <span className="text-sm font-semibold text-[#146c36]">مسجّل</span>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">

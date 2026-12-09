@@ -1134,7 +1134,7 @@ type RosterSummary = {
   captains: number;
   customers: number;
   ready: number;
-  trades: { id: string; n: number; ready: number }[];
+  trades: { id: string; n: number; ready: number; names: string[] }[];
   cities: { id: string; n: number; ready: number }[];
 };
 let rosterCache: { at: number; data: RosterSummary } | null = null;
@@ -1148,10 +1148,9 @@ export async function rosterPulse(): Promise<RosterSummary> {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await tables(sql);
-    const { settleCaptainForms } = await import("@/lib/access.server");
-    await settleCaptainForms(sql).catch(() => undefined);
-    const captains = await sql<{ trade_id: string; city_id: string; phone: string; dossier: string; age: number | null }>`
+    const captains = await sql<{ trade_id: string; city_id: string; phone: string; name: string; dossier: string; age: number | null }>`
       select d.phone,
+             coalesce(d.name, '') as name,
              coalesce(nullif(m.trade_id, ''), nullif(cs.craft_id, ''), '') as trade_id,
              coalesce(m.city_id, '') as city_id,
              m.age as age,
@@ -1168,18 +1167,20 @@ export async function rosterPulse(): Promise<RosterSummary> {
     `.catch(() => [{ n: 0 }]);
     const { readCaptainFacts } = await import("@/lib/captain-form");
     const { TRADES, CITIES } = await import("@/data/catalog");
-    const trades = new Map<string, { n: number; ready: number }>();
+    const trades = new Map<string, { n: number; ready: number; names: string[] }>();
     const cities = new Map<string, { n: number; ready: number }>();
     let ready = 0;
     for (const row of captains) {
       const phone = String(row.phone ?? "").replace(/\s/g, "");
       if (!/^07\d{9}$/.test(phone)) continue;
       const facts = readCaptainFacts(row.dossier || "", TRADES, CITIES, { tradeId: row.trade_id, cityId: row.city_id, age: row.age });
-      if (facts.gaps.length || !tradeById(facts.tradeId)) continue;
+      if (!tradeById(facts.tradeId)) continue;
       const id = facts.tradeId;
-      const slot = trades.get(id) ?? { n: 0, ready: 0 };
+      const slot = trades.get(id) ?? { n: 0, ready: 0, names: [] };
       slot.n += 1;
       slot.ready += 1;
+      const name = String(row.name ?? "").replace(/\s+/g, " ").trim();
+      if (name && slot.names.length < 8) slot.names.push(name);
       const city = cities.get(facts.cityId) ?? { n: 0, ready: 0 };
       city.n += 1;
       city.ready += 1;
@@ -1191,7 +1192,7 @@ export async function rosterPulse(): Promise<RosterSummary> {
       captains: ready,
       customers: Number(customers[0]?.n ?? 0),
       ready,
-      trades: [...trades.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
+      trades: [...trades.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready, names: slot.names })),
       cities: [...cities.entries()].map(([id, slot]) => ({ id, n: slot.n, ready: slot.ready })),
     };
     rosterCache = { at: Date.now(), data };
