@@ -11,6 +11,7 @@ import { APP_LOCKED } from "@/lib/app-lock";
 import { appPower } from "@/lib/control";
 import { migrateLocalKeys } from "@/lib/security";
 import { reportFault } from "@/lib/faults";
+import { SITE_ORIGIN, seoMetaForPath } from "@/lib/seo";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "حرفة";
@@ -93,24 +94,23 @@ function AppBody() {
   );
 }
 
-const SITE = "https://harfaa.com";
+const SITE = SITE_ORIGIN;
 
 export const Route = createRootRoute({
   head: ({ matches }) => {
-    const path = matches[matches.length - 1]?.pathname || "/";
-    const owner = path === "/owner" || path.startsWith("/owner/");
-    const captain = !owner && path.startsWith("/captain");
-    const canonical = `${SITE}${path.startsWith("/") ? path : `/${path}`}`;
+    const rawPath = matches[matches.length - 1]?.pathname || "/";
+    const seo = seoMetaForPath(rawPath);
+    const { owner, captain } = seo;
     return {
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: owner ? "لوحة حرفة" : captain ? "كابتن حرفة" : "حرفة" },
+      { title: seo.title },
       {
         name: "description",
-        content: "اطلب حرفي قريب في العراق: حدادة، سباكة، كهرباء، ومولدات.",
+        content: seo.description,
       },
-      { name: "robots", content: "index, follow" },
+      { name: "robots", content: seo.robots },
       { name: "theme-color", content: owner ? "#10233d" : captain ? "#123a66" : "#C89612" },
       { name: "referrer", content: "no-referrer" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -118,9 +118,9 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: owner ? "لوحة حرفة" : captain ? "كابتن حرفة" : "حرفة" },
       { name: "format-detection", content: "telephone=no" },
-      { property: "og:title", content: "حرفة — حرفي لكل بيت في العراق" },
-      { property: "og:description", content: "حرفة، اطلب حرفي موثوق قريب منك بالعراق" },
-      { property: "og:url", content: canonical },
+      { property: "og:title", content: seo.ogTitle },
+      { property: "og:description", content: seo.ogDescription },
+      { property: "og:url", content: seo.ogUrl },
       { property: "og:site_name", content: "حرفة" },
       { property: "og:type", content: "website" },
       { property: "og:locale", content: "ar_IQ" },
@@ -130,9 +130,9 @@ export const Route = createRootRoute({
       { property: "og:image:height", content: "630" },
       { property: "og:image:alt", content: "حرفة — حرفي لكل بيت في العراق" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "حرفة — حرفي لكل بيت في العراق" },
+      { name: "twitter:title", content: seo.ogTitle },
       { name: "twitter:image", content: `${SITE}/og-image.png` },
-      { name: "twitter:description", content: "حرفة، اطلب حرفي موثوق قريب منك بالعراق" },
+      { name: "twitter:description", content: seo.ogDescription },
       {
         "script:ld+json": {
           "@context": "https://schema.org",
@@ -165,7 +165,7 @@ export const Route = createRootRoute({
       { rel: "preload", as: "image", href: "/mark-96.png?v=fast1" },
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: owner ? "/owner.webmanifest" : captain ? "/captain.webmanifest" : "/manifest.json" },
-      { rel: "canonical", href: canonical },
+      ...(seo.canonical ? [{ rel: "canonical", href: seo.canonical }] : []),
     ],
     };
   },

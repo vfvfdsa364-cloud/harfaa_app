@@ -84,6 +84,7 @@ function CaptainInstall() {
       <p className="mt-1 text-sm leading-6 text-[#4d6074]">الزر يثبت التطبيق إن ظهرت نافذة التثبيت. الرابط يفتح المتصفح ليكمل التنزيل هناك.</p>
       <a
         href={link}
+        rel="nofollow"
         className="mt-3 block truncate text-sm font-bold text-[#123a66]"
         dir="ltr"
         onClick={(event) => {

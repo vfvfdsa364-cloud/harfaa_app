@@ -13,6 +13,12 @@ import {
   stampInlineStyleNonces,
   type RateBucket,
 } from "../../src/lib/security";
+import {
+  canonicalRedirectTarget,
+  canonicalUrl,
+  isPublicIndexablePath,
+  robotsDirectiveForPath,
+} from "../../src/lib/seo";
 
 const hits = new Map<string, RateBucket>();
 
@@ -22,7 +28,7 @@ const BRAND_ICONS: Record<string, { file: string; type: string }> = {
   "/__grok/icon-180.png": { file: "icon-180.png", type: "image/png" },
 };
 
-function settleShare(html: string) {
+function settleShare(html: string, path: string) {
   let kept = false;
   const next = html.replace(/<meta\b[^>]*>/gi, (tag) => {
     const key = (tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1] ?? "").toLowerCase();
@@ -34,9 +40,10 @@ function settleShare(html: string) {
     if ((key === "twitter:image" || key.startsWith("og:image:")) && /grok\.me/i.test(tag)) return "";
     return tag;
   });
+  const ogUrl = canonicalUrl(path || "/");
   const bits = [
     kept ? "" : '<meta property="og:image" content="https://harfaa.com/og-image.png">',
-    /property=["']og:url["']/i.test(next) ? "" : '<meta property="og:url" content="https://harfaa.com/">',
+    /property=["']og:url["']/i.test(next) ? "" : `<meta property="og:url" content="${ogUrl}">`,
     /name=["']twitter:card["']/i.test(next) ? "" : '<meta name="twitter:card" content="summary_large_image">',
   ].filter(Boolean);
   if (bits.length === 0) return next;
@@ -78,14 +85,14 @@ function apexRedirect(event: ShieldEvent) {
   if (method !== "GET" && method !== "HEAD") return null;
   const host = requestHost(event);
   const proto = event.req?.headers?.get?.("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase() || "";
-  const path = event.url?.pathname || "/";
+  const pathname = event.url?.pathname || "/";
   const search = event.url?.search || "";
-  const insecure = (host === "harfaa.com" || host === "www.harfaa.com") && proto === "http";
-  if (!insecure) return null;
+  const location = canonicalRedirectTarget({ host, proto, pathname, search });
+  if (!location) return null;
   return new Response(null, {
     status: 301,
     headers: {
-      location: `https://${host}${path}${search}`,
+      location,
       "cache-control": "public, max-age=86400",
       "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
     },
@@ -174,6 +181,7 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
   headers.set("permissions-policy", "camera=(self), microphone=(self), geolocation=(self), payment=()");
   headers.set("x-permitted-cross-domain-policies", "none");
   headers.set("strict-transport-security", hsts);
+  const type = headers.get("content-type") ?? "";
   if (path === "/owner" || path.startsWith("/owner/")) {
     headers.set("x-robots-tag", "noindex, nofollow, noarchive");
     headers.set("referrer-policy", "no-referrer");
@@ -181,15 +189,16 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
   } else if (path === "/profile" || path.startsWith("/profile/") || path === "/wallet" || path.startsWith("/wallet/")) {
     headers.set("x-robots-tag", "noindex, nofollow");
     headers.set("cache-control", "no-store, no-cache, must-revalidate");
+  } else if (type.includes("text/html") && path && !isPublicIndexablePath(path)) {
+    headers.set("x-robots-tag", robotsDirectiveForPath(path));
   }
-  const type = headers.get("content-type") ?? "";
   const encoded = Boolean(headers.get("content-encoding"));
   if (type.includes("text/html") && result.body && !encoded) {
     const nonce = randomBytes(16).toString("base64");
     const pay = path.startsWith("/pay/");
     let html = stampInlineScriptNonces(await result.text(), nonce);
     if (pay) html = stampInlineStyleNonces(html, nonce);
-    html = settleShare(html).replaceAll("\u0000", "\\0");
+    html = settleShare(html, path).replaceAll("\u0000", "\\0");
     headers.delete("content-length");
     headers.set("content-security-policy", pageCsp(nonce, pay ? "pay" : "page"));
     headers.set("cache-control", "no-store, no-cache, must-revalidate");

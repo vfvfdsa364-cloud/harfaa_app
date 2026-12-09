@@ -3,5 +3,8 @@ Allow: /
 Disallow: /owner
 Disallow: /review
 Disallow: /pay/
+Disallow: /_serverFn
+Disallow: /api/
+Disallow: /tiles/
 
 Sitemap: https://harfaa.com/sitemap.xml
