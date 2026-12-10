@@ -28,6 +28,7 @@ import { splitRequestBoards } from "@/lib/request-board";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 import { OrderOnlinePay } from "@/components/order-online-pay";
+import { loadRatingHighlights } from "@/lib/rating-ux";
 
 export const Route = createFileRoute("/requests")({
   component: RequestsPage,
@@ -114,13 +115,13 @@ function RequestsPage() {
       <CustomerReward />
       <CaptainHold />
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <button type="button" onClick={() => setBoard("open")} className={board === "open" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
+        <button type="button" onClick={() => setBoard("open")} className={board === "open" ? "harfaa-tap h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white shadow-xs" : "harfaa-tap h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
           الجارية {openCount > 0 ? openCount : ""}
         </button>
-        <button type="button" onClick={() => setBoard("done")} className={board === "done" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
+        <button type="button" onClick={() => setBoard("done")} className={board === "done" ? "harfaa-tap h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white shadow-xs" : "harfaa-tap h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
           المنتهية {doneCount > 0 ? doneCount : ""}
         </button>
-        <button type="button" onClick={() => setBoard("cancelled")} className={board === "cancelled" ? "h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white" : "h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
+        <button type="button" onClick={() => setBoard("cancelled")} className={board === "cancelled" ? "harfaa-tap h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white shadow-xs" : "harfaa-tap h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
           الملغاة {boards.cancelled.length > 0 ? boards.cancelled.length : ""}
         </button>
       </div>
@@ -145,7 +146,7 @@ function RequestsPage() {
         </div>
       ) : (
         <ul className="mt-5 grid gap-3">
-          {requests.map((req) => {
+          {requests.map((req, index) => {
             const trade = tradeById(req.tradeId);
             const city = cityById(req.cityId);
             const refused = req.status === "declined" || req.status === "cancelled";
@@ -175,8 +176,13 @@ function RequestsPage() {
               : req.status === "done" || sealed
               ? "bg-[#146c36] text-white"
               : "bg-[#f0c014] text-[#1c1712]";
+            const highlights = req.customerRating ? loadRatingHighlights(req.id) : [];
             return (
-              <li key={req.id} className="min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ring-1 ring-line">
+              <li
+                key={req.id}
+                style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
+                className="harfaa-fade-up min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ring-1 ring-line"
+              >
                 <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{state}</span>
                   <div className="flex items-center gap-2">
@@ -318,10 +324,17 @@ function RequestsPage() {
                   {req.status === "cancelled" && !req.failReason.includes("الزبون:") && <CustomerFail requestId={req.id} />}
                   {req.status === "cancelled" && req.failReason.includes("الزبون:") && !req.customerRating && <RateCaptain requestId={req.id} name={req.makerName || ""} />}
                   {req.customerRating ? (
-                    <p className="mt-2 text-sm font-bold">تقييمك {trade?.group === "سائقو حافلات وسيارات" ? "للسائق" : "للكابتن"}: {"★".repeat(req.customerRating)}</p>
+                    <div className="harfaa-chip-in mt-2.5 rounded-2xl bg-[#e8f7ee] px-3 py-2 text-start ring-1 ring-[#146c36]/20">
+                      <p className="text-sm font-bold text-[#146c36]">
+                        تقييمك {trade?.group === "سائقو حافلات وسيارات" ? "للسائق" : "للكابتن"}: <span className="text-[#d4a008]">{"★".repeat(req.customerRating)}</span>
+                      </p>
+                      {highlights.length > 0 && (
+                        <p className="mt-0.5 text-xs font-medium text-[#3d6b52]">{highlights.join(" · ")}</p>
+                      )}
+                    </div>
                   ) : null}
                   {req.status === "done" && req.customerRating ? (
-                    <Link to="/" className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#10233d] text-sm font-bold text-white">
+                    <Link to="/" className="harfaa-tap mt-3 flex h-12 items-center justify-center rounded-xl bg-[#10233d] text-sm font-bold text-white">
                       العودة للرئيسية
                     </Link>
                   ) : null}

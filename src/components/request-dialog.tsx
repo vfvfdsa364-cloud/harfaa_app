@@ -355,7 +355,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className={cn("fixed inset-0 z-40 bg-black/40", shift > 40 && "pointer-events-none bg-transparent")} />
+        <Dialog.Overlay className={cn("harfaa-backdrop-in fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]", shift > 40 && "pointer-events-none bg-transparent backdrop-blur-none")} />
         <Dialog.Content
           onInteractOutside={(e) => {
             if (shift < 48) e.preventDefault();
@@ -364,7 +364,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             if (shift < 48) e.preventDefault();
           }}
           style={{ transform: shift ? `translateY(${shift}px)` : undefined }}
-          className="sheet-max fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md overflow-y-auto rounded-t-3xl bg-paper p-5 text-ink shadow-xl"
+          className="harfaa-sheet-in sheet-max fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md overflow-y-auto rounded-t-3xl bg-paper p-5 text-ink shadow-xl"
         >
           <button
             type="button"
@@ -666,7 +666,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 
               <div className="sticky bottom-0 -mx-5 border-t border-line/60 bg-paper px-5 pb-1 pt-2.5">
                 <FormAlert text={error} />
-                <button type="submit" className="h-13 w-full rounded-2xl bg-copper text-base font-bold text-on-copper shadow-sm">
+                <button type="submit" className="harfaa-tap h-13 w-full rounded-2xl bg-copper text-base font-bold text-on-copper shadow-sm">
                   إرسال الطلب الآن
                 </button>
               </div>
@@ -695,28 +695,28 @@ function Wait({ live, foundName, tradeId, fromSub }: { live: JobRequest | undefi
   const car = rigParts(live?.rig);
   if (finished) {
     return (
-      <div className="text-center">
+      <div className="harfaa-fade-up text-center">
         <p className="rounded-3xl bg-[#146c36] p-4 font-semibold text-white">تم العمل بنجاح. معلومات الطلب انحذفت.</p>
         {live?.earned != null && live.earned > 0 ? (
-          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold">المستحق عليك: {iqd(live.earned)}</p>
+          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold tabular-nums">المستحق عليك: {iqd(live.earned)}</p>
         ) : quote != null && quote > 0 ? (
-          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold">المستحق عليك: {iqd(quote)}</p>
+          <p className="due-flash mt-3 rounded-2xl px-3 py-2.5 text-lg font-bold tabular-nums">المستحق عليك: {iqd(quote)}</p>
         ) : null}
         {live && !live.customerRating && (
           <RateCaptain requestId={live.id} name={live.makerName || foundName} title={trade?.group === "سائقو حافلات وسيارات" ? "تقييم السائق" : "تقييم الكابتن"} />
         )}
         {live?.customerRating ? (
-          <p className="mt-3 text-sm font-bold">
+          <p className="harfaa-chip-in mt-3 text-sm font-bold">
             تقييمك {trade?.group === "سائقو حافلات وسيارات" ? "للسائق" : "للكابتن"}: {"★".repeat(live.customerRating)} والمكافأة نزلت للطرفين.
           </p>
         ) : null}
         <div className="mt-5 grid gap-2">
           {live?.customerRating ? (
-            <button type="button" onClick={() => void navigate({ to: "/" })} className="inline-flex h-12 items-center justify-center rounded-xl bg-[#10233d] font-bold text-white">
+            <button type="button" onClick={() => void navigate({ to: "/" })} className="harfaa-tap inline-flex h-12 items-center justify-center rounded-xl bg-[#10233d] font-bold text-white">
               العودة للرئيسية
             </button>
           ) : (
-            <Dialog.Close className="inline-flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">تم</Dialog.Close>
+            <Dialog.Close className="harfaa-tap inline-flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">تم</Dialog.Close>
           )}
           {live && (
             <Dispute id={live.id} role="customer" status={live.status || "done"} by={live.disputeBy} reason={live.disputeReason} state={live.disputeState} startLabel="عندي مشكلة" />

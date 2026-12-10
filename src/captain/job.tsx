@@ -23,6 +23,8 @@ import { familyNote, waHref } from "@/lib/whatsapp";
 import { WHEN_OPTIONS, useApp, type CaptainJob } from "@/lib/store";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCaptainArrivalPanel } from "@/components/reverse-arrival-alert";
+import { InteractiveStarRow } from "@/components/rate-captain";
+import { ratingLevelFor } from "@/lib/rating-ux";
 
 export function CaptainJobDetail({ id }: { id: string }) {
   const job = useApp((s) => s.captainJobs.find((item) => item.id === id));
@@ -336,7 +338,7 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
       )}
 
       {job.status === "done" && (
-        <div className={embedded ? "mt-2 rounded-2xl bg-[#146c36] p-3.5 text-white" : "mt-4 rounded-3xl bg-[#146c36] p-4 text-white"}>
+        <div className={embedded ? "harfaa-fade-up mt-2 rounded-2xl bg-[#146c36] p-3.5 text-white" : "harfaa-fade-up mt-4 rounded-3xl bg-[#146c36] p-4 text-white"}>
           <p className="font-semibold">تم العمل بنجاح.</p>
           {passenger && job.quote != null && job.quote > 0 ? (
             <div className="mt-2 rounded-2xl bg-white/15 p-3 text-white">
@@ -361,14 +363,17 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
           {job.guestRating ? (
             <p className="mt-2 text-sm font-bold">تقييمك للزبون: {"★".repeat(job.guestRating)} والمكافأة نزلت للطرفين</p>
           ) : (
-            <div className="mt-3">
-              <p className="text-sm font-bold">قيّم الزبون بعد الرحلة. مرة واحدة</p>
-              <div className="mt-2 flex gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} type="button" onClick={() => setStars(n)} className={n <= stars ? "text-2xl text-[#f0c014]" : "text-2xl text-white/40"}>
-                    ★
-                  </button>
-                ))}
+            <div className="mt-3 rounded-2xl bg-white/10 p-3 ring-1 ring-white/15">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold">قيّم الزبون بعد الرحلة</p>
+                {stars > 0 && (
+                  <span key={`guest-${stars}`} className="harfaa-chip-in text-xs font-extrabold text-[#f0c014]">
+                    {ratingLevelFor(stars)?.word ?? `${stars}/5`}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2.5">
+                <InteractiveStarRow value={stars} onChange={setStars} dark compact />
               </div>
               <button
                 type="button"
@@ -382,9 +387,9 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
                   if (onDoneNavigate) onDoneNavigate();
                   else void navigate({ to: "/captain" });
                 }}
-                className="mt-2 h-11 rounded-xl bg-white px-4 text-sm font-bold text-[#146c36] disabled:opacity-40"
+                className="harfaa-tap mt-3 h-11 w-full rounded-xl bg-white px-4 text-sm font-bold text-[#146c36] disabled:opacity-40"
               >
-                إرسال التقييم
+                {stars > 0 ? `إرسال التقييم (${ratingLevelFor(stars)?.word ?? stars})` : "اختر التقييم أولاً"}
               </button>
             </div>
           )}

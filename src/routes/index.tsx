@@ -85,15 +85,15 @@ function Welcome({ onEnter }: { onEnter: (query: string) => void }) {
             : null;
   return (
     <Shell>
-      <section className="overflow-hidden rounded-[2rem] bg-white text-[#10233d] shadow-[0_18px_50px_rgba(16,35,61,0.08)] ring-1 ring-[#10233d]/8">
-        <div className="relative">
-          <img src="/trades/electric.jpg?v=6" alt="فني كهرباء معتمد" className="h-56 w-full object-cover" />
+      <section className="harfaa-fade-up overflow-hidden rounded-[2rem] bg-white text-[#10233d] shadow-[0_18px_50px_rgba(16,35,61,0.08)] ring-1 ring-[#10233d]/8">
+        <div className="group relative overflow-hidden">
+          <img src="/trades/electric.jpg?v=6" alt="فني كهرباء معتمد" className="harfaa-img-zoom h-56 w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#10233d] via-[#10233d]/25 to-transparent" />
           <p className="absolute bottom-4 start-4 end-4 text-sm font-medium tracking-wide text-white/90">{arNum(CITIES.length)} محافظة · {arNum(TRADES.length)} حرفة معتمدة</p>
         </div>
         <div className="px-5 py-6">
           <p className="text-[11px] font-bold tracking-[0.22em] text-[#7a5c0a]">حرفة</p>
-          <h1 className="mt-2 text-[1.85rem] font-bold leading-[1.35]">حرفيّك الموثوق يصل إلى باب بيتك بسهولة</h1>
+          <h1 className="mt-2 text-balance text-[1.85rem] font-bold leading-[1.35]">حرفيّك الموثوق يصل إلى باب بيتك بسهولة</h1>
           <p className="mt-3 text-sm leading-7 text-[#4d6074]">أقرب فني معتمد في منطقتك. السعر مبدئي وواضح، والتواصل مباشر، بلا وسطاء.</p>
           <form
             className="mt-6 grid gap-2.5"
@@ -112,41 +112,41 @@ function Welcome({ onEnter }: { onEnter: (query: string) => void }) {
                 {CITIES.map((city) => <option key={city.id} value={city.id}>{city.name}</option>)}
               </select>
             </label>
-            <button type="submit" className="mt-1 h-[3.25rem] rounded-2xl bg-[#146c36] text-base font-bold text-white shadow-[0_8px_20px_rgba(20,108,54,0.22)]">ابحث الآن</button>
+            <button type="submit" className="harfaa-tap mt-1 h-[3.25rem] rounded-2xl bg-[#146c36] text-base font-bold text-white shadow-[0_8px_20px_rgba(20,108,54,0.22)]">ابحث الآن</button>
           </form>
           <div className="mt-5 grid grid-cols-2 gap-2 text-center text-sm font-bold text-[#10233d]">
-            <button type="button" onClick={() => openGate()} className="rounded-2xl bg-[#146c36] px-2 py-3 text-white">أنا زبون</button>
-            <button type="button" onClick={installCaptain} className="rounded-2xl bg-[#10233d] px-2 py-3 text-white">أنا كابتن</button>
+            <button type="button" onClick={() => openGate()} className="harfaa-tap rounded-2xl bg-[#146c36] px-2 py-3 text-white">أنا زبون</button>
+            <button type="button" onClick={installCaptain} className="harfaa-tap rounded-2xl bg-[#10233d] px-2 py-3 text-white">أنا كابتن</button>
           </div>
           <p className="mt-2 text-center text-[12px] leading-5 text-[#4d6074]">يفتح المتصفح ويثبّت أيقونة «كابتن حرفة» وحدها، بعيداً عن نسخة الزبون.</p>
           <p className="mt-3 text-center text-[13px]">
-            <a href="/sub" className="font-bold text-[#4d6074]">أو اطلب عبر الخريطة</a>
+            <a href="/sub" className="font-bold text-[#4d6074] transition-colors hover:text-[#146c36]">أو اطلب عبر الخريطة</a>
           </p>
         </div>
       </section>
       <section className="mt-4 grid grid-cols-2 gap-2.5 text-[#10233d]">
-        <button type="button" onClick={() => setRead("cities")} className="rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
+        <button type="button" onClick={() => setRead("cities")} className="harfaa-card rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
           <MapPin className="size-[18px] text-[#7a5c0a]" strokeWidth={1.6} />
           <h2 className="mt-2 text-base font-bold">{arNum(CITIES.length)} محافظة</h2>
           <p className="mt-1 text-[13px] leading-6 text-[#4d6074]">من بغداد إلى أربيل وكل الأقضية.</p>
         </button>
-        <button type="button" onClick={() => setRead("trades")} className="rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
+        <button type="button" onClick={() => setRead("trades")} className="harfaa-card rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
           <Wrench className="size-[18px] text-[#7a5c0a]" strokeWidth={1.6} />
           <h2 className="mt-2 text-base font-bold">{arNum(TRADES.length)} حرفة</h2>
           <p className="mt-1 text-[13px] leading-6 text-[#4d6074]">كهرباء، سباكة، تكييف، وحدادة.</p>
         </button>
-        <button type="button" onClick={() => setRead("check")} className="rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
+        <button type="button" onClick={() => setRead("check")} className="harfaa-card rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
           <ShieldCheck className="size-[18px] text-[#7a5c0a]" strokeWidth={1.6} />
           <h2 className="mt-2 text-base font-bold">تحقق يدوي</h2>
           <p className="mt-1 text-[13px] leading-6 text-[#4d6074]">كل كابتن يُراجع قبل الظهور.</p>
         </button>
-        <button type="button" onClick={() => setRead("price")} className="rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
+        <button type="button" onClick={() => setRead("price")} className="harfaa-card rounded-[1.4rem] bg-white p-3.5 text-start ring-1 ring-[#10233d]/8">
           <BadgeCheck className="size-[18px] text-[#7a5c0a]" strokeWidth={1.6} />
           <h2 className="mt-2 text-base font-bold">اتفاق واضح</h2>
           <p className="mt-1 text-[13px] leading-6 text-[#4d6074]">أجر مبدئي، بلا عمولة خفية.</p>
         </button>
       </section>
-      <button type="button" onClick={() => setRead("value")} className="mt-3 flex w-full items-start gap-3 rounded-[1.6rem] bg-white p-4 text-start text-[#10233d] ring-1 ring-[#10233d]/8">
+      <button type="button" onClick={() => setRead("value")} className="harfaa-card mt-3 flex w-full items-start gap-3 rounded-[1.6rem] bg-white p-4 text-start text-[#10233d] ring-1 ring-[#10233d]/8">
         <Sparkles className="mt-0.5 size-[18px] shrink-0 text-[#7a5c0a]" strokeWidth={1.6} />
         <div>
           <h2 className="text-base font-bold">قيمة واضحة في كل طلب</h2>
@@ -154,10 +154,10 @@ function Welcome({ onEnter }: { onEnter: (query: string) => void }) {
         </div>
       </button>
       {sheet && (
-        <section className="mt-3 rounded-[1.4rem] bg-white p-4 text-[#10233d] ring-1 ring-[#10233d]/8">
+        <section className="harfaa-fade-up mt-3 rounded-[1.4rem] bg-white p-4 text-[#10233d] ring-1 ring-[#10233d]/8">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-bold">{sheet.title}</h2>
-            <button type="button" onClick={() => setRead("")} className="h-9 rounded-full bg-[#f7f5f0] px-3 text-sm font-bold">إغلاق</button>
+            <button type="button" onClick={() => setRead("")} className="harfaa-tap h-9 rounded-full bg-[#f7f5f0] px-3 text-sm font-bold">إغلاق</button>
           </div>
           <p className="mt-2 max-h-64 overflow-y-auto text-sm leading-7 text-[#4d6074]">{sheet.body}</p>
         </section>
@@ -243,7 +243,7 @@ function Home() {
   return (
     <Shell>
       <DayNote role="customer" />
-      <section className="overflow-hidden rounded-[1.75rem] bg-[#10233d] ring-1 ring-white/10">
+      <section className="harfaa-fade-up overflow-hidden rounded-[1.75rem] bg-[#10233d] ring-1 ring-white/10">
         <div className="px-4 pt-4">
           <p className="text-[11px] font-bold tracking-[0.14em] text-[#f0c014]">حرفة</p>
           <h1 className="text-2xl font-bold leading-tight text-white">ابحث عن حرفي</h1>
@@ -262,7 +262,7 @@ function Home() {
               type="button"
               aria-label="مسح البحث"
               onClick={() => setQ("")}
-              className="absolute end-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-lg leading-none text-[#5d738c]"
+              className="harfaa-tap absolute end-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-lg leading-none text-[#5d738c]"
             >
               ×
             </button>
@@ -270,7 +270,7 @@ function Home() {
         </div>
       </section>
 
-      <Link to="/sub" className="mt-3 flex h-11 items-center justify-center rounded-2xl bg-white/10 text-sm font-bold text-white ring-1 ring-white/20">
+      <Link to="/sub" className="harfaa-tap mt-3 flex h-11 items-center justify-center rounded-2xl bg-white/10 text-sm font-bold text-white ring-1 ring-white/20">
         الطلب لموقع آخر على الخريطة
       </Link>
 
@@ -449,10 +449,10 @@ function TradeTile({ trade, starred = false, onStar }: { trade: Trade; starred?:
         event.stopPropagation();
       }}
     >
-      {starred && <Star className="absolute end-1 top-1 z-10 size-4 fill-[#f0c014] text-[#f0c014]" />}
+      {starred && <Star className="harfaa-star-pop absolute end-1 top-1 z-10 size-4 fill-[#f0c014] text-[#f0c014]" />}
       <TradeLink
         trade={trade}
-        className="h-full rounded-2xl bg-paper px-2 py-3 ring-1 ring-line transition-colors hover:ring-ink/20"
+        className="harfaa-card h-full rounded-2xl bg-paper px-2 py-3 ring-1 ring-line transition-colors hover:ring-ink/25"
         caption={captainsLabel(shown)}
         count={shown}
       />
@@ -481,13 +481,13 @@ function TradeLink({
   const openGate = useApp((s) => s.openGate);
   const live = useLivePulse(trade.id);
   const classNames = cn(
-    "flex select-none flex-col items-center gap-2 text-center [-webkit-touch-callout:none] [-webkit-user-select:none]",
+    "group flex select-none flex-col items-center gap-2 text-center [-webkit-touch-callout:none] [-webkit-user-select:none]",
     className,
   );
   const body = (
     <>
-      <span className="relative w-full">
-        <TradePicture id={trade.id} className={equal ? "h-16" : large ? "h-24" : "h-20"} />
+      <span className="relative w-full overflow-hidden rounded-2xl">
+        <TradePicture id={trade.id} className={cn("harfaa-img-zoom", equal ? "h-16" : large ? "h-24" : "h-20")} />
         {count != null && count > 0 && (
           <span className={cn("absolute top-1 start-1 z-10 flex min-w-9 items-center justify-center rounded-full px-1.5 py-0.5 text-xl font-black leading-none ring-2 ring-white", live && live.n > 0 ? "bg-[#146c36] text-white" : "bg-[#f0c014] text-[#1c1712]")}>
             {arNum(live && live.n > 0 ? live.n : count)}

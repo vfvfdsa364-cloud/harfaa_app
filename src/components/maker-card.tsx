@@ -60,16 +60,16 @@ export function MakerCard({ maker }: { maker: Maker }) {
   if (!trade || !city || hidden.includes(maker.id)) return null;
 
   return (
-    <article className="relative rounded-3xl bg-paper p-4 ring-1 ring-line transition-colors hover:ring-copper">
+    <article className="harfaa-card relative rounded-3xl bg-paper p-4 ring-1 ring-line transition-colors hover:ring-copper">
       <ExitMark label="إغلاق البطاقة" onClick={() => hideCard(maker.id)} className="absolute top-3 end-16 z-10 size-9" />
       <button
         type="button"
         aria-pressed={saved}
         aria-label={saved ? "إزالة من المحفوظ" : "حفظ الكابتن"}
         onClick={() => toggle(maker.id)}
-        className="absolute top-3 end-3 z-10 flex size-11 items-center justify-center rounded-full bg-sand text-ink"
+        className="harfaa-tap absolute top-3 end-3 z-10 flex size-11 items-center justify-center rounded-full bg-sand text-ink"
       >
-        <Bookmark className={cn("size-5", saved && "fill-copper text-copper")} />
+        <Bookmark className={cn("size-5 transition-transform", saved && "harfaa-star-pop fill-copper text-copper")} />
       </button>
       <Link to="/m/$id" params={{ id: maker.id }} className="block">
         <div className="flex gap-3 pe-28">

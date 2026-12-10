@@ -77,8 +77,8 @@ function CityButton() {
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="sheet-max fixed inset-x-0 bottom-0 z-50 overflow-y-auto rounded-t-3xl bg-paper p-5 text-ink shadow-xl sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl">
+        <Dialog.Overlay className="harfaa-backdrop-in fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Content className="harfaa-sheet-in sheet-max fixed inset-x-0 bottom-0 z-50 overflow-y-auto rounded-t-3xl bg-paper p-5 text-ink shadow-xl sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl">
           <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-line sm:hidden" />
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
@@ -490,8 +490,8 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                     key={item.to}
                     to={item.to}
                     className={cn(
-                      "inline-flex h-10 items-center gap-2 rounded-full px-2.5 text-sm font-medium",
-                      active ? "bg-[#146c36] text-white" : "text-[#c62828]",
+                      "harfaa-tap inline-flex h-10 items-center gap-2 rounded-full px-2.5 text-sm font-medium",
+                      active ? "bg-[#146c36] text-white shadow-xs" : "text-[#c62828] hover:bg-[#fdeceb]/60",
                     )}
                   >
                     <item.icon className={cn("size-4", active ? "text-white" : "text-[#c62828]")} strokeWidth={2.15} />
@@ -537,9 +537,15 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
               <li key={item.to}>
                 <Link
                   to={item.to}
-                  className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium", active ? "text-[#146c36]" : "text-[#c62828]")}
+                  className={cn("harfaa-tap relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium", active ? "text-[#146c36]" : "text-[#c62828]")}
                 >
-                  <item.icon className="size-5" strokeWidth={2.15} />
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="harfaa-chip-in absolute top-0 h-0.5 w-8 rounded-b-full bg-[#146c36]"
+                    />
+                  )}
+                  <item.icon className={cn("size-5 transition-transform duration-200", active && "scale-110")} strokeWidth={2.15} />
                   {t(item.label)}
                   {item.to === badgeTo && badge > 0 && (
                     <span className={cn("absolute top-2 end-1/4 rounded-full px-1.5 text-[10px] text-white", active ? "bg-[#146c36]" : "bg-[#c62828]")}>{badge}</span>
