@@ -454,7 +454,7 @@ export const pulseLive = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const { requireActor } = await import("@/lib/access.server");
-    await requireActor(data.deviceKey, data.touch === "captain" ? data.makerId || undefined : data.phone || undefined);
+    const actor = await requireActor(data.deviceKey, data.touch === "captain" ? data.makerId || undefined : data.phone || undefined);
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const prevRows = await sql<{ payload: string }>`select payload from live_jobs where id = ${data.id} limit 1`;
@@ -462,12 +462,16 @@ export const pulseLive = createServerFn({ method: "POST" })
     if (!raw) return { ok: false as const };
     const prev = JSON.parse(raw) as LiveJob;
     if (data.touch === "captain") {
-      if (!data.makerId || (prev.makerId && prev.makerId !== data.makerId && prev.status !== "new")) throw new Error("لا تملك هذا الطلب");
+      if (actor.role !== "captain" && actor.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
+      const prevMaker = String(prev.makerId ?? "").replace(/\s/g, "");
+      if (!prevMaker || prevMaker !== actor.phone) throw new Error("لا تملك هذا الطلب");
       prev.captainLat = data.captainLat;
       prev.captainLng = data.captainLng;
       prev.touch = "captain";
     } else {
-      if (!data.phone || (data.phone !== prev.phone && data.phone !== prev.ownerPhone)) throw new Error("لا تملك هذا الطلب");
+      const prevPhone = String(prev.phone ?? "").replace(/\s/g, "");
+      const prevOwner = String(prev.ownerPhone ?? "").replace(/\s/g, "");
+      if (actor.phone !== prevPhone && actor.phone !== prevOwner) throw new Error("لا تملك هذا الطلب");
       if (data.lat != null) prev.lat = data.lat;
       if (data.lng != null) prev.lng = data.lng;
       prev.touch = "customer";

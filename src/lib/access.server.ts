@@ -374,17 +374,22 @@ async function adoptMemberDevice(sql: Awaited<ReturnType<typeof db>>, phone: str
   return { phone, role };
 }
 
-/** بعد مسح بيانات المتصفح يولد الهاتف مفتاحاً جديداً. إذا الحساب موافق عليه وسليم يُعاد ربط هذا الجهاز بصمت. */
+/** إذا لم يكن للحساب أي جهاز نشط مربوط مسبقاً (أو فك المالك ربطه) وكان الحساب موافقاً عليه، يُربط الجهاز الحالي دون طرد جهاز آخر. */
 async function reclaimVerifiedDevice(sql: Awaited<ReturnType<typeof db>>, phone: string, keyHash: string) {
   const members = await sql<{ role: string; trashed_at: number | null }>`
     select role, trashed_at from members where phone = ${phone} limit 1
   `;
   const member = members[0];
   if (!member || member.trashed_at) return null;
-  const desks = await sql<{ approved_at: number | null; rejected_at: number | null }>`
-    select approved_at, rejected_at from desk_codes where phone = ${phone}
+  const desks = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string }>`
+    select approved_at, rejected_at, coalesce(device_hash, '') as device_hash from desk_codes where phone = ${phone}
   `.catch(() => []);
-  const verified = desks.some((row) => Number(row.approved_at) > 0 && !(Number(row.rejected_at) > Number(row.approved_at)));
+  const verified = desks.some(
+    (row) =>
+      Number(row.approved_at) > 0 &&
+      !(Number(row.rejected_at) > Number(row.approved_at)) &&
+      (!row.device_hash || row.device_hash === keyHash),
+  );
   if (!verified) return null;
   const now = Date.now();
   await sql`
@@ -396,11 +401,13 @@ async function reclaimVerifiedDevice(sql: Awaited<ReturnType<typeof db>>, phone:
       primary key (phone, key_hash)
     )
   `;
-  const self = await sql<{ revoked_at: number | null }>`
-    select revoked_at from signed_devices where phone = ${phone} and key_hash = ${keyHash} limit 1
+  const known = await sql<{ key_hash: string; revoked_at: number | null }>`
+    select key_hash, revoked_at from signed_devices where phone = ${phone}
   `;
-  if (self[0]?.revoked_at) return null;
-  await sql`update signed_devices set revoked_at = ${now} where phone = ${phone} and key_hash <> ${keyHash} and revoked_at is null`;
+  const self = known.find((row) => row.key_hash === keyHash);
+  if (self?.revoked_at) return null;
+  // Never silently revoke an active device belonging to the legitimate account owner.
+  if (known.some((row) => row.key_hash !== keyHash && !row.revoked_at)) return null;
   await sql`
     insert into signed_devices (phone, key_hash, bound_at, revoked_at)
     values (${phone}, ${keyHash}, ${now}, null)
@@ -559,6 +566,10 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   const started = Number(row.created_at);
   const retryAt = started + RESEND_MS;
   const expiresAt = started + CODE_MS;
+  // Never disclose approval status/code or overwrite device_hash for a foreign device.
+  if (row.device_hash && row.device_hash !== deviceHash) {
+    return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
+  }
   if (Number(row.rejected_at) > 0) return { state: "rejected" as const, retryAt: Date.now(), expiresAt: 0 };
   if (!(Number(row.approved_at) > 0)) {
     const opened = await openIfComplete(sql, data.phone, data.purpose, data.deviceKey).catch(() => false);
@@ -567,10 +578,17 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
       select code, approved_at, device_hash from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `;
     if (!(Number(again[0]?.approved_at) > 0)) return { state: "pending" as const, retryAt, expiresAt };
+    if (again[0]?.device_hash && again[0].device_hash !== deviceHash) {
+      return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
+    }
     return { state: "approved" as const, code: again[0]?.code || "000000", retryAt, expiresAt };
   }
-  if (row.device_hash !== deviceHash) {
-    await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose}`;
+  if (!row.device_hash) {
+    const activeOther = await sql<{ key_hash: string }>`
+      select key_hash from signed_devices where phone = ${data.phone} and key_hash <> ${deviceHash} and revoked_at is null limit 1
+    `.catch(() => []);
+    if (activeOther[0]) return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
+    await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
   }
   return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
 }

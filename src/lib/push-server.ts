@@ -42,11 +42,37 @@ export const vapidPublic = createServerFn({ method: "GET" }).handler(async () =>
   return { publicKey: row.public_key };
 });
 
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  ".push.services.mozilla.com",
+  ".push.apple.com",
+  ".notify.windows.com",
+  ".push.samsungosp.com",
+  ".push.huawei.com",
+];
+
+export function isTrustedPushEndpoint(raw: string) {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_PUSH_HOST_SUFFIXES.some((suffix) =>
+      suffix.startsWith(".") ? host.endsWith(suffix) : host === suffix,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const savePushSub = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { endpoint?: string; p256dh?: string; auth?: string; phone?: string; tradeId?: string; cityId?: string; ping?: boolean };
-    const endpoint = String(row.endpoint ?? "");
-    if (!endpoint.startsWith("https://")) throw new Error("اشتراك غير صالح");
+    const row = (input ?? {}) as { endpoint?: string; p256dh?: string; auth?: string; phone?: string; tradeId?: string; cityId?: string; ping?: boolean; deviceKey?: string };
+    const endpoint = String(row.endpoint ?? "").trim();
+    if (!isTrustedPushEndpoint(endpoint)) throw new Error("اشتراك إشعارات غير صالح");
+    const deviceKey = String(row.deviceKey ?? "");
     return {
       endpoint: endpoint.slice(0, 500),
       p256dh: String(row.p256dh ?? "").slice(0, 200),
@@ -54,15 +80,36 @@ export const savePushSub = createServerFn({ method: "POST" })
       phone: String(row.phone ?? "").replace(/\s/g, "").slice(0, 16),
       tradeId: String(row.tradeId ?? "").slice(0, 40),
       cityId: String(row.cityId ?? "").slice(0, 40),
+      deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "",
     };
   })
   .handler(async ({ data }) => {
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await keys(sql);
+    let verifiedPhone = "";
+    if (data.phone) {
+      if (!/^07\d{9}$/.test(data.phone)) throw new Error("رقم الهاتف غير صالح");
+      const { requireOwner } = await import("@/lib/owner-guard.server");
+      const isOwner = await requireOwner("mail").then(() => true, () => false);
+      if (isOwner) {
+        verifiedPhone = data.phone;
+      } else {
+        const { readActor, requireActor } = await import("@/lib/access.server");
+        const session = await readActor().catch(() => null);
+        if (session && session.phone === data.phone) {
+          verifiedPhone = session.phone;
+        } else if (data.deviceKey) {
+          const actor = await requireActor(data.deviceKey, data.phone);
+          verifiedPhone = actor.phone;
+        } else {
+          throw new Error("هذه العملية لصاحب الحساب فقط.");
+        }
+      }
+    }
     await sql`
       insert into push_subs (endpoint, p256dh, auth, phone, trade_id, city_id)
-      values (${data.endpoint}, ${data.p256dh}, ${data.auth}, ${data.phone}, ${data.tradeId}, ${data.cityId})
+      values (${data.endpoint}, ${data.p256dh}, ${data.auth}, ${verifiedPhone}, ${data.tradeId}, ${data.cityId})
       on conflict (endpoint) do update set
         p256dh = excluded.p256dh,
         auth = excluded.auth,

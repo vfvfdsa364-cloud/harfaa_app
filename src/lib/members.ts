@@ -36,18 +36,31 @@ export const saveMember = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const { requireActor } = await import("@/lib/access.server");
-    await requireActor(data.deviceKey, data.phone);
+    const actor = await requireActor(data.deviceKey, data.phone);
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const now = Date.now();
-    const role = data.role === "captain" ? "captain" : "customer";
-    const prior = await sql<{ role: string }>`select role from members where phone = ${data.phone} limit 1`;
+    const prior = await sql<{ role: string }>`select role from members where phone = ${actor.phone} limit 1`;
+    const existingRole = prior[0]?.role;
+    let role: "customer" | "captain" | "owner" = data.role === "captain" ? "captain" : "customer";
+    if (existingRole === "owner") {
+      role = "owner";
+    } else if (role === "captain" && actor.role !== "captain" && actor.role !== "owner") {
+      const approved = await sql<{ phone: string }>`
+        select phone from desk_codes
+        where phone = ${actor.phone} and purpose = 'captain'
+          and coalesce(approved_at, 0) > 0
+          and (coalesce(rejected_at, 0) <= 0 or coalesce(approved_at, 0) >= coalesce(rejected_at, 0))
+        limit 1
+      `.catch(() => []);
+      if (!approved[0]) role = existingRole === "captain" ? "captain" : "customer";
+    }
     await sql`
       insert into members (phone, name, role, trade_id, city_id, address, age, fitness, photo, created_at, updated_at, trashed_at)
-      values (${data.phone}, ${data.name}, ${role}, ${data.tradeId}, ${data.cityId}, ${data.address}, ${data.age}, ${data.fitness}, ${data.photo}, ${now}, ${now}, null)
+      values (${actor.phone}, ${data.name}, ${role}, ${data.tradeId}, ${data.cityId}, ${data.address}, ${data.age}, ${data.fitness}, ${data.photo}, ${now}, ${now}, null)
       on conflict (phone) do update set
         name = case when excluded.name <> '' then excluded.name else members.name end,
-        role = excluded.role,
+        role = case when members.role = 'owner' then 'owner' else excluded.role end,
         trade_id = case when excluded.trade_id <> '' then excluded.trade_id else members.trade_id end,
         city_id = case when excluded.city_id <> '' then excluded.city_id else members.city_id end,
         address = case when excluded.address <> '' then excluded.address else members.address end,
@@ -56,7 +69,7 @@ export const saveMember = createServerFn({ method: "POST" })
         photo = case when excluded.photo <> '' then excluded.photo else members.photo end,
         updated_at = ${now}
     `;
-    if (prior[0]?.role !== role) {
+    if (existingRole !== role) {
       const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
       const { alertPhones } = await import("@/lib/push-server");
       const who = data.name || "بدون اسم";

@@ -94,8 +94,11 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
+    const isLocalDb = /(?:^|[@/])(localhost|127\.0\.0\.1)(?::|\/|$)/i.test(databaseUrl);
+    const hasSslMode = /[?&]sslmode=/i.test(databaseUrl);
     const pool = new Pool({
       connectionString: databaseUrl,
+      ...(isLocalDb || hasSslMode ? {} : { ssl: { rejectUnauthorized: true } }),
       max: 15,
       idleTimeoutMillis: 15_000,
       connectionTimeoutMillis: 8_000,

@@ -90,19 +90,26 @@ function siteHost(host: string) {
   return clean.startsWith("www.") ? clean.slice(4) : clean;
 }
 
-function ownHost(host: string) {
+function localHost(host: string) {
   const clean = siteHost(host);
-  return clean === "harfaa.com" || clean.endsWith(".harfaa.com") || clean === "localhost" || clean === "127.0.0.1";
+  return clean === "localhost" || clean === "127.0.0.1";
+}
+
+function productionHost(host: string) {
+  const clean = siteHost(host);
+  return clean === "harfaa.com" || clean.endsWith(".harfaa.com");
 }
 
 export function foreignOrigin(origin: string, host: string) {
   const raw = origin.trim();
-  if (!raw || raw === "null") return false;
+  const to = siteHost(host);
+  if (!raw) return false;
+  if (raw === "null") return productionHost(to);
   try {
     const from = siteHost(new URL(raw).host);
-    const to = siteHost(host);
     if (!from || from === to) return false;
-    if (ownHost(from) || (ownHost(from) && ownHost(to))) return false;
+    if (productionHost(from) && productionHost(to)) return false;
+    if (localHost(from) && localHost(to)) return false;
     return true;
   } catch {
     return true;

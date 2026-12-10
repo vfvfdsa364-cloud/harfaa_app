@@ -86,8 +86,8 @@ class MainActivity : AppCompatActivity() {
 
         web.webChromeClient = object : WebChromeClient() {
             override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
-                val host = origin?.let { runCatching { Uri.parse(it).host }.getOrNull() }
-                val allowedHost = host == "www.harfaa.com" || host == "harfaa.com"
+                val parsed = origin?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                val allowedHost = parsed != null && isAppHost(parsed)
                 val granted = hasLocation()
                 callback?.invoke(origin, allowedHost && granted, false)
             }
@@ -147,9 +147,16 @@ class MainActivity : AppCompatActivity() {
         return "https://www.harfaa.com/"
     }
 
+    internal fun isTrustedPage(): Boolean {
+        if (!this::web.isInitialized) return false
+        val current = web.url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return false
+        return isAppHost(current)
+    }
+
     private fun isAppHost(url: Uri): Boolean {
-        if (url.scheme != "https") return false
-        val host = url.host ?: return false
+        if (url.scheme?.lowercase() != "https") return false
+        if (!url.userInfo.isNullOrEmpty()) return false
+        val host = url.host?.lowercase() ?: return false
         return host == "www.harfaa.com" || host == "harfaa.com"
     }
 

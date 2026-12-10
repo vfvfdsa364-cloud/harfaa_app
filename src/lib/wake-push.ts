@@ -49,6 +49,12 @@ export async function enableLivePush(
       }));
     const json = sub.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) return "لم يكتمل الاشتراك. أعد المحاولة.";
+    const resolvedKind = kindOf(who, kind);
+    let key = "";
+    if (resolvedKind !== "owner" && who.phone) {
+      const { captainDeviceKey, deviceKey } = await import("@/lib/device-key");
+      key = resolvedKind === "captain" ? await captainDeviceKey(who.phone).catch(() => deviceKey("captain")) : deviceKey("customer");
+    }
     await savePushSub({
       data: {
         endpoint: json.endpoint,
@@ -57,6 +63,7 @@ export async function enableLivePush(
         phone: who.phone,
         tradeId: who.tradeId ?? "",
         cityId: who.cityId ?? "",
+        deviceKey: key,
         ping: true,
       },
     });

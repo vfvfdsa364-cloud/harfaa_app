@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decodeJwt, jwtVerify } from "jose";
+import { jwtVerify } from "jose";
 import { getRequest, setResponseStatus } from "@tanstack/react-start/server";
 import { consumeRate, type RateBucket } from "@/lib/security";
 import {
@@ -232,11 +232,7 @@ async function verifiedClaims(token: string): Promise<CallbackClaims | null> {
   const apiKey = zaincashConfig().apiKey;
   if (!token) return null;
   if (!apiKey) {
-    try {
-      return claimsFromJwtPayload(decodeJwt(token) as Record<string, unknown>);
-    } catch {
-      return null;
-    }
+    return { transactionId: "", orderId: "", status: "REVIEW", amount: null, invalid: true };
   }
   try {
     const checked = await jwtVerify(token, new TextEncoder().encode(apiKey), { algorithms: ["HS256"] });
@@ -463,6 +459,16 @@ export async function confirmPayment(input: { orderId: string; transactionId: st
   }
   const owner = ownerHandset();
   if (owner && row.user_id === owner) {
+    const isOwner = await ownerSql().then(() => true, () => false);
+    if (!isOwner) {
+      const { accountPhone } = await import("@/lib/account-session.server");
+      const own = await accountPhone().catch(() => "");
+      if (own !== owner) {
+        setResponseStatus(403);
+        throw new Error("تعذر إتمام الدفع");
+      }
+    }
+    limitPayer(owner);
     if (!row.transaction_id) return outcome("REVIEW");
     return settleOwnerPayment(sql, row);
   }

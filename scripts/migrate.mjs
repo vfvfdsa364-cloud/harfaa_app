@@ -42,7 +42,13 @@ async function main() {
     return;
   }
 
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const isLocalDb = /(?:^|[@/])(localhost|127\.0\.0\.1)(?::|\/|$)/i.test(databaseUrl);
+  const hasSslMode = /[?&]sslmode=/i.test(databaseUrl);
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    ...(isLocalDb || hasSslMode ? {} : { ssl: { rejectUnauthorized: true } }),
+    max: 1,
+  });
   const client = await pool.connect();
   try {
     await client.query(

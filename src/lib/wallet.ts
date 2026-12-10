@@ -243,18 +243,30 @@ export async function chargeJob(
 }
 
 async function ownWallet(phone: string, deviceKey: string) {
+  const clean = phone.replace(/\s/g, "");
+  if (!/^07\d{9}$/.test(clean)) throw new Error("رقم الكابتن غير صالح");
+  const { readActor, openCaptain } = await import("@/lib/access.server");
+  const session = await readActor().catch(() => null);
+  if (session && session.phone === clean && (session.role === "captain" || session.role === "owner")) {
+    return session;
+  }
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر تثبيت هذا الجهاز.");
-  const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  const rows = await sql<{ role: string }>`select role from members where phone = ${phone} limit 1`;
-  const role = rows[0]?.role;
-  if (role !== "captain" && role !== "owner") throw new Error("هذه المحفظة للكابتن فقط.");
+  const actor = await openCaptain(clean, deviceKey);
+  if (actor.phone !== clean || (actor.role !== "captain" && actor.role !== "owner")) {
+    throw new Error("هذه المحفظة للكابتن فقط.");
+  }
+  return actor;
 }
 
 function deviceOf(input: unknown) {
   const key = String((input as { deviceKey?: string } | null)?.deviceKey ?? "");
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(key)) throw new Error("تعذر تثبيت هذا الجهاز.");
   return key;
+}
+
+function optionalDeviceOf(input: unknown) {
+  const key = String((input as { deviceKey?: string } | null)?.deviceKey ?? "");
+  return /^[A-Za-z0-9_-]{43,128}$/.test(key) ? key : "";
 }
 
 export const readWallet = createServerFn({ method: "POST" })
@@ -408,9 +420,10 @@ export const listOwnReceipts = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
-    return { phone };
+    return { phone, deviceKey: optionalDeviceOf(input) };
   })
   .handler(async ({ data }) => {
+    await ownWallet(data.phone, data.deviceKey);
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     const rows = await sql<{ id: string; reference: string; image: string; created_at: number }>`
@@ -462,17 +475,15 @@ export const holdCredit = createServerFn({ method: "POST" })
     return { id, phone, tradeId: String(row.tradeId ?? "").slice(0, 40), quote: Math.max(0, Math.round(Number(row.quote) || 0)), deviceKey: deviceOf(input) };
   })
   .handler(async ({ data }) => {
+    const actor = await ownWallet(data.phone, data.deviceKey);
     const { withTransaction, getSql } = await import("@/lib/db");
     const probe = await getSql();
     const open = await trialOpen(probe);
     if (open) {
-      const rows = await probe<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${data.phone}`;
+      const rows = await probe<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${actor.phone}`;
       return { trial: true, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     }
-    const { openCaptain } = await import("@/lib/access.server");
-    const actor = await openCaptain(data.phone, data.deviceKey);
     return withTransaction(async (sql) => {
-      await ownWallet(actor.phone, data.deviceKey);
       await chargeJob(sql, { ...data, phone: actor.phone, stage: "work", status: "accepted" }, "", "", actor.phone);
       const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${actor.phone}`;
       return { trial: false, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
@@ -488,9 +499,10 @@ export const orderCard = createServerFn({ method: "POST" })
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
     if (!VOUCHER_AMOUNTS.includes(amount as (typeof VOUCHER_AMOUNTS)[number])) throw new Error("الفئة غير معتمدة");
     if (reference && !/^[A-Za-z0-9-]{6,40}$/.test(reference)) throw new Error("رقم العملية غير صالح");
-    return { phone, amount, reference, image: receiptImage(String(row.image ?? "")) };
+    return { phone, amount, reference, image: receiptImage(String(row.image ?? "")), deviceKey: optionalDeviceOf(input) };
   })
   .handler(async ({ data }) => {
+    const actor = await ownWallet(data.phone, data.deviceKey);
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     if (await trialOpen(sql)) throw new Error("التجربة ما زالت مجانية.");
@@ -506,7 +518,7 @@ export const orderCard = createServerFn({ method: "POST" })
       )
     `;
     const now = Date.now();
-    const reference = data.reference || `auto-${data.phone}-${now}`;
+    const reference = data.reference || `auto-${actor.phone}-${now}`;
     const used = await sql<{ id: string }>`
       select id from card_orders where reference = ${reference}
       union all
@@ -515,13 +527,13 @@ export const orderCard = createServerFn({ method: "POST" })
     `;
     if (used[0]) throw new Error("رقم العملية هذا مستخدم مسبقاً.");
     const waiting = await sql<{ n: number }>`
-      select count(*)::int as n from card_orders where phone = ${data.phone} and status = 'PENDING'
+      select count(*)::int as n from card_orders where phone = ${actor.phone} and status = 'PENDING'
     `;
     if (Number(waiting[0]?.n ?? 0) >= 3) throw new Error("عندك ثلاثة طلبات بانتظار التأكيد.");
     const id = `card-${now}-${reference}`.slice(0, 80);
     await sql`
       insert into card_orders (id, phone, amount, reference, image, status, code, code_hash, created_at)
-      values (${id}, ${data.phone}, ${data.amount}, ${reference}, ${data.image}, ${"PENDING"}, ${""}, ${""}, ${now})
+      values (${id}, ${actor.phone}, ${data.amount}, ${reference}, ${data.image}, ${"PENDING"}, ${""}, ${""}, ${now})
     `;
     return { id, message: "تم. رصيدك يزيد وحده بعد تأكيد التحويل." };
   });
@@ -530,15 +542,16 @@ export const myCardOrders = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const phone = String((input as { phone?: string } | null)?.phone ?? "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح");
-    return { phone };
+    return { phone, deviceKey: optionalDeviceOf(input) };
   })
   .handler(async ({ data }) => {
+    const actor = await ownWallet(data.phone, data.deviceKey);
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureCardOrders(sql);
     const rows = await sql<{ id: string; amount: number; reference: string; status: string; code: string; code_hash: string; created_at: number }>`
       select id, amount, reference, status, code, code_hash, created_at
-      from card_orders where phone = ${data.phone}
+      from card_orders where phone = ${actor.phone}
       order by created_at desc limit 12
     `;
     const hashes = rows.map((row) => row.code_hash).filter(Boolean);

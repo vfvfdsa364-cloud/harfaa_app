@@ -134,8 +134,8 @@ export async function deviceLinkState(phoneRaw: string, deviceKey: string) {
   `;
   const status = rows[0]?.status;
   if (status === "approved") return { state: "ok" as const };
-  await sealDevice(sql, phone, keyHash);
-  return { state: "ok" as const };
+  if (status === "pending") return { state: "pending" as const };
+  return { state: "unbound" as const };
 }
 
 export async function requestDeviceLink(phoneRaw: string, deviceKey: string) {
@@ -198,11 +198,7 @@ export async function decideDeviceLink(id: string, approve: boolean) {
   const status = approve ? "approved" : "rejected";
   await sql`update device_links set status = ${status}, decided_at = ${now} where id = ${id}`;
   if (approve) {
-    await sql`
-      insert into account_devices (phone, key_hash, bound_at)
-      values (${row.phone}, ${row.key_hash}, ${now})
-      on conflict (phone) do update set key_hash = ${row.key_hash}, bound_at = ${now}
-    `;
+    await sealDevice(sql, row.phone, row.key_hash);
   }
   await log(sql, row.phone, row.key_hash, status);
   return { ok: true as const };
@@ -245,18 +241,12 @@ export async function redeemDeviceCode(phoneRaw: string, deviceKey: string, code
   `;
   const row = rows[0];
   if (!row || row.used_at || Number(row.expires_at) < now) throw new Error("الرمز غير صالح أو انتهت مدته.");
-  await sql`update device_link_codes set used_at = ${now} where code_hash = ${codeHash} and used_at is null`;
+  const claimed = await sql<{ code_hash: string }>`
+    update device_link_codes set used_at = ${now} where code_hash = ${codeHash} and used_at is null returning code_hash
+  `;
+  if (!claimed[0]) throw new Error("الرمز غير صالح أو انتهت مدته.");
   const keyHash = hashValue(key);
-  const id = `${now}-${keyHash.slice(0, 8)}`;
-  await sql`
-    insert into device_links (id, phone, key_hash, status, created_at, decided_at)
-    values (${id}, ${phone}, ${keyHash}, ${"approved"}, ${now}, ${now})
-  `;
-  await sql`
-    insert into account_devices (phone, key_hash, bound_at)
-    values (${phone}, ${keyHash}, ${now})
-    on conflict (phone) do update set key_hash = ${keyHash}, bound_at = ${now}
-  `;
+  await sealDevice(sql, phone, keyHash);
   await log(sql, phone, keyHash, "code");
   return { state: "ok" as const };
 }

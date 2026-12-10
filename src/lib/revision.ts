@@ -2,24 +2,36 @@ import { createServerFn } from "@tanstack/react-start";
 import { cityById, tradeById } from "@/data/catalog";
 import { assertRealPersonName } from "@/lib/real-name";
 
+import { consumeRate, type RateBucket } from "@/lib/security";
+
+const revisionHits = new Map<string, RateBucket>();
+
 export const saveRevision = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { phone?: string; kind?: string; summary?: string; proof?: string };
+    const row = (input ?? {}) as { phone?: string; kind?: string; summary?: string; proof?: string; deviceKey?: string };
     const phone = String(row.phone ?? "").replace(/\s/g, "");
     const kind = String(row.kind ?? "").slice(0, 24);
-    const summary = String(row.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
+    const summary = String(row.summary ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 400);
     const proof = String(row.proof ?? "");
+    const deviceKey = String(row.deviceKey ?? "");
     if (!/^07\d{9}$/.test(phone)) throw new Error("رقم الكابتن غير صالح.");
     if (kind !== "profile" && kind !== "vehicle") throw new Error("نوع التعديل غير معروف.");
     if (summary.length < 4) throw new Error("اكتب ماذا تغيّر.");
-    if (!proof.startsWith("data:image/")) throw new Error("أرفق صورة الوثيقة الرسمية.");
+    if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(proof)) throw new Error("أرفق صورة الوثيقة الرسمية.");
     if (proof.length > 450_000) throw new Error("صورة الوثيقة كبيرة. اختر صورة أوضح وأصغر.");
-    return { phone, kind, summary, proof };
+    return { phone, kind, summary, proof, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "" };
   })
   .handler(async ({ data }) => {
+    const { readActor, requireActor } = await import("@/lib/access.server");
+    const session = await readActor().catch(() => null);
+    const actor = session && session.phone === data.phone ? session : await requireActor(data.deviceKey, data.phone);
+    if (actor.phone !== data.phone && actor.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
+    const now = Date.now();
+    if (!consumeRate(revisionHits, actor.phone, 6, 10 * 60 * 1000, now).ok) {
+      throw new Error("أرسلت عدة طلبات تعديل متتالية. انتظر قليلاً.");
+    }
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const now = Date.now();
     await sql`
       create table if not exists captain_revisions (
         id text primary key,
@@ -34,7 +46,7 @@ export const saveRevision = createServerFn({ method: "POST" })
     await sql`alter table captain_revisions add column if not exists status text not null default 'pending'`.catch(() => undefined);
     await sql`
       insert into captain_revisions (id, phone, kind, summary, proof, created_at, status)
-      values (${`r-${now}-${data.phone}`}, ${data.phone}, ${data.kind}, ${data.summary}, ${data.proof}, ${now}, ${"pending"})
+      values (${`r-${now}-${actor.phone}`}, ${actor.phone}, ${data.kind}, ${data.summary}, ${data.proof}, ${now}, ${"pending"})
     `;
     return { ok: true as const };
   });
@@ -182,7 +194,7 @@ async function applyProfile(sql: Awaited<ReturnType<typeof import("@/lib/db").ge
   const wrote = await sql<{ phone: string }>`
     update members set
       name = ${body.name},
-      role = ${body.role},
+      role = case when members.role = 'owner' then 'owner' else ${body.role} end,
       trade_id = case when ${body.tradeId} <> '' then ${body.tradeId} else trade_id end,
       city_id = case when ${body.cityId} <> '' then ${body.cityId} else city_id end,
       address = ${body.address},
@@ -220,10 +232,20 @@ export const submitProfile = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const { requireActor } = await import("@/lib/access.server");
-    await requireActor(data.deviceKey, data.phone);
+    const actor = await requireActor(data.deviceKey, data.phone);
     const { getSql } = await import("@/lib/db");
     const { tradeById, cityById } = await import("@/data/catalog");
     const sql = await getSql();
+    if (data.body.role === "captain" && actor.role !== "captain" && actor.role !== "owner") {
+      const approved = await sql<{ phone: string }>`
+        select phone from desk_codes
+        where phone = ${actor.phone} and purpose = 'captain'
+          and coalesce(approved_at, 0) > 0
+          and (coalesce(rejected_at, 0) <= 0 or coalesce(approved_at, 0) >= coalesce(rejected_at, 0))
+        limit 1
+      `.catch(() => []);
+      if (!approved[0]) throw new Error("هذه العملية للكابتن المعتمد فقط.");
+    }
     await sql`
       create table if not exists captain_revisions (
         id text primary key,
@@ -246,14 +268,14 @@ export const submitProfile = createServerFn({ method: "POST" })
       cityById(body.cityId)?.name ?? "",
       body.address,
     ].filter(Boolean).join(" · ").slice(0, 400);
-    const id = `r-${now}-${data.phone}`;
-    await sql`delete from captain_revisions where phone = ${data.phone} and kind = ${"profile"}`;
+    const id = `r-${now}-${actor.phone}`;
+    await sql`delete from captain_revisions where phone = ${actor.phone} and kind = ${"profile"}`;
     await sql`
       insert into captain_revisions (id, phone, kind, summary, proof, created_at, status, payload)
-      values (${id}, ${data.phone}, ${"profile"}, ${summary}, ${""}, ${now}, ${"approved"}, ${JSON.stringify(body)})
+      values (${id}, ${actor.phone}, ${"profile"}, ${summary}, ${""}, ${now}, ${"approved"}, ${JSON.stringify(body)})
     `;
-    await applyProfile(sql, data.phone, JSON.stringify(body));
-    await sql`update desk_codes set name = ${body.name} where phone = ${data.phone} and purpose = ${body.role}`.catch(() => undefined);
+    await applyProfile(sql, actor.phone, JSON.stringify(body));
+    await sql`update desk_codes set name = ${body.name} where phone = ${actor.phone} and purpose = ${body.role}`.catch(() => undefined);
     return { ok: true as const, id };
   });
 

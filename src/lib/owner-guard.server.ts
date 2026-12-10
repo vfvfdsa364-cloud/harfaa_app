@@ -240,7 +240,12 @@ export async function changeOwnerPin(current: string, next: string) {
 }
 
 export async function requireOwner(action: string) {
-  const allowed = new Set(["brief", "source", "fee", "release", "brand", "banUser", "liftBan", "dossiers", "trial", "vouchers", "receipts", "zaincash", "memberFile", "sendNotice", "trashMember", "card-orders", "reveal-card", "devices", "desk", "power", "password", "lock", "intrusion", "roles", "factory", "mail"]);
+  const allowed = new Set([
+    "brief", "source", "fee", "release", "brand", "banUser", "liftBan", "dossiers", "trial",
+    "vouchers", "receipts", "zaincash", "zaincash-treasury", "customer-receipt", "zaincash-withdraw",
+    "memberFile", "sendNotice", "trashMember", "card-orders", "reveal-card", "devices", "desk",
+    "power", "password", "lock", "intrusion", "roles", "factory", "mail", "storage_prune",
+  ]);
   if (!allowed.has(action)) {
     setResponseStatus(403);
     throw new Error("unauthorized");

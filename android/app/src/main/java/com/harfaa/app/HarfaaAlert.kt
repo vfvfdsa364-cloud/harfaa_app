@@ -17,7 +17,10 @@ class HarfaaAlert(private val activity: MainActivity) {
     fun incoming(title: String?, body: String?) {
         val safeTitle = title?.trim()?.take(80)?.ifBlank { null } ?: "⚡ طلب حرفة جديد عاجل"
         val safeBody = body?.trim()?.take(160)?.ifBlank { null } ?: "زبون ينتظرك الآن. افتح التطبيق فوراً للموافقة"
-        activity.runOnUiThread { show(safeTitle, safeBody) }
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            show(safeTitle, safeBody)
+        }
     }
 
     private fun show(title: String, body: String) {

@@ -213,12 +213,15 @@ export function VehiclePapers({ captain }: { captain: CaptainProfile }) {
     setError("");
     try {
       if (vehicle && updating) {
+        const { captainDeviceKey } = await import("@/lib/device-key");
+        const key = await captainDeviceKey(captain.phone);
         await saveRevision({
           data: {
             phone: captain.phone,
             kind: "vehicle",
             summary: `تحديث مركبة: ${plate.trim() || kind} · ${captain.name}`,
             proof,
+            deviceKey: key,
           },
         });
       }
