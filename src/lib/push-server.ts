@@ -120,6 +120,63 @@ export const savePushSub = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const saveNativePushToken = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as {
+      token?: string;
+      platform?: string;
+      phone?: string;
+      tradeId?: string;
+      cityId?: string;
+      deviceKey?: string;
+    };
+    const platform = row.platform === "ios" ? "ios" : row.platform === "android" ? "android" : "";
+    if (!platform) throw new Error("منصة الجهاز غير صالحة");
+    const token = String(row.token ?? "").trim();
+    if (!/^[A-Za-z0-9:_\-.]{32,512}$/.test(token)) throw new Error("رمز إشعارات الجهاز غير صالح");
+    const deviceKey = String(row.deviceKey ?? "");
+    return {
+      token,
+      platform: platform as "android" | "ios",
+      phone: String(row.phone ?? "").replace(/\s/g, "").slice(0, 16),
+      tradeId: String(row.tradeId ?? "").slice(0, 40),
+      cityId: String(row.cityId ?? "").slice(0, 40),
+      deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "",
+    };
+  })
+  .handler(async ({ data }) => {
+    const { getSql } = await import("@/lib/db");
+    const { ensureNativePushTable } = await import("@/lib/native-push.server");
+    const sql = await getSql();
+    await ensureNativePushTable(sql);
+    let verifiedPhone = "";
+    if (data.phone) {
+      if (!/^07\d{9}$/.test(data.phone)) throw new Error("رقم الهاتف غير صالح");
+      const { readActor, requireActor } = await import("@/lib/access.server");
+      const session = await readActor().catch(() => null);
+      if (session && session.phone === data.phone) {
+        verifiedPhone = session.phone;
+      } else if (data.deviceKey) {
+        const actor = await requireActor(data.deviceKey, data.phone);
+        verifiedPhone = actor.phone;
+      } else {
+        throw new Error("هذه العملية لصاحب الحساب فقط.");
+      }
+    }
+    const now = Date.now();
+    await sql`
+      insert into native_push_tokens (token, platform, phone, trade_id, city_id, updated_at)
+      values (${data.token}, ${data.platform}, ${verifiedPhone}, ${data.tradeId}, ${data.cityId}, ${now})
+      on conflict (token) do update set
+        platform = excluded.platform,
+        phone = excluded.phone,
+        trade_id = excluded.trade_id,
+        city_id = excluded.city_id,
+        updated_at = excluded.updated_at
+    `;
+    return { ok: true as const };
+  });
+
 async function sendSubs(subs: PushRow[], note: { title: string; body: string; url: string; tag?: string }) {
   if (!subs.length) return [] as Array<{ state: "accepted" | "failed"; detail: string }>;
   const { getSql } = await import("@/lib/db");
@@ -155,57 +212,107 @@ async function sendSubs(subs: PushRow[], note: { title: string; body: string; ur
   );
 }
 
-export async function alertCaptains(job: { id: string; tradeId: string; cityId: string; area: string; note: string }) {
+export async function alertCaptains(job: { id: string; tradeId: string; cityId: string; area: string; note: string; quote?: number }) {
   const { getSql } = await import("@/lib/db");
   const { tradeOf } = await import("@/data/catalog");
+  const { dispatchNativeTokens, ensureNativePushTable } = await import("@/lib/native-push.server");
   const sql = await getSql();
   const known = tradeOf(job.tradeId);
   const tradeId = known?.id ?? job.tradeId;
   const tradeName = known?.name ?? "";
-  const subs = await sql<PushRow>`
-    select endpoint, p256dh, auth from push_subs
-    where trade_id = ${tradeId} or (${tradeName} <> '' and trade_id = ${tradeName})
-  `;
-  await sendSubs(subs, {
-    title: "طلب جديد",
-    body: job.note || "موقع هاتف الزبون. افتح التطبيق ووافق على الطلب",
-    url: "/captain/jobs",
-    tag: `harfaa-${job.id.replace(/[^a-z0-9-]/gi, "").slice(0, 40)}`,
-  });
+  const tag = `harfaa-${job.id.replace(/[^a-z0-9-]/gi, "").slice(0, 40)}`;
+  const isSub = Boolean(job.note && (job.note.includes("طلب فرعي") || job.note.includes("الدبوس")));
+  const title = isSub ? "⚡ طلب فرعي جديد عاجل" : "⚡ طلب حرفة جديد عاجل";
+  const body = job.note || "موقع هاتف الزبون. افتح التطبيق ووافق على الطلب فوراً";
+
+  const [subs, nativeRows] = await Promise.all([
+    sql<PushRow>`
+      select endpoint, p256dh, auth from push_subs
+      where trade_id = ${tradeId} or (${tradeName} <> '' and trade_id = ${tradeName})
+    `.catch(() => []),
+    ensureNativePushTable(sql)
+      .then(() =>
+        sql<{ token: string; platform: "android" | "ios"; phone: string }>`
+          select token, platform, phone from native_push_tokens
+          where trade_id = ${tradeId} or (${tradeName} <> '' and trade_id = ${tradeName})
+        `,
+      )
+      .catch(() => []),
+  ]);
+
+  await Promise.all([
+    sendSubs(subs, { title, body, url: "/captain/jobs", tag }),
+    dispatchNativeTokens(sql, nativeRows, {
+      title,
+      body,
+      url: "/captain/jobs",
+      tag,
+      orderId: job.id,
+      tradeName,
+      area: job.area,
+      quote: job.quote,
+    }),
+  ]);
 }
 
 export async function alertPhoneList(phones: string[], note: { title: string; body: string; url: string; tag?: string }) {
   const wanted = new Set(phones.map((phone) => phone.replace(/\s/g, "")).filter((phone) => /^07\d{9}$/.test(phone)));
   if (!wanted.size) return;
   const { getSql } = await import("@/lib/db");
+  const { dispatchNativeTokens, ensureNativePushTable } = await import("@/lib/native-push.server");
   const sql = await getSql();
-  const subs = await sql<PushRow & { phone: string }>`select endpoint, p256dh, auth, phone from push_subs`.catch(() => []);
-  await sendSubs(
-    subs.filter((row) => wanted.has(row.phone)),
-    { ...note, tag: note.tag ?? "harfaa-mail" },
-  );
+  const [subs, nativeRows] = await Promise.all([
+    sql<PushRow & { phone: string }>`select endpoint, p256dh, auth, phone from push_subs`.catch(() => []),
+    ensureNativePushTable(sql)
+      .then(() => sql<{ token: string; platform: "android" | "ios"; phone: string }>`select token, platform, phone from native_push_tokens`)
+      .catch(() => []),
+  ]);
+  const tag = note.tag ?? "harfaa-mail";
+  await Promise.all([
+    sendSubs(
+      subs.filter((row) => wanted.has(row.phone)),
+      { ...note, tag },
+    ),
+    dispatchNativeTokens(
+      sql,
+      nativeRows.filter((row) => wanted.has(row.phone)),
+      { ...note, tag },
+    ),
+  ]);
 }
 
 export async function alertPhones(phones: string[], note: { title: string; body: string; url: string; tag?: string }) {
   const list = [...new Set(phones.map((phone) => phone.replace(/\s/g, "")).filter((phone) => /^07\d{9}$/.test(phone)))];
   if (!list.length) return [] as Array<{ phone: string; state: "accepted" | "no-subscription" | "failed"; detail: string }>;
   const { getSql } = await import("@/lib/db");
+  const { dispatchNativeTokens, ensureNativePushTable } = await import("@/lib/native-push.server");
   const sql = await getSql();
+  await ensureNativePushTable(sql).catch(() => undefined);
   const results: Array<{ phone: string; state: "accepted" | "no-subscription" | "failed"; detail: string }> = [];
   for (const phone of list) {
-    const subs = await sql<PushRow>`
-      select endpoint, p256dh, auth from push_subs where phone = ${phone}
-    `.catch(() => []);
-    if (!subs.length) {
+    const [subs, nativeRows] = await Promise.all([
+      sql<PushRow>`select endpoint, p256dh, auth from push_subs where phone = ${phone}`.catch(() => []),
+      sql<{ token: string; platform: "android" | "ios"; phone: string }>`
+        select token, platform, phone from native_push_tokens where phone = ${phone}
+      `.catch(() => []),
+    ]);
+    if (!subs.length && !nativeRows.length) {
       results.push({ phone, state: "no-subscription", detail: "no-subscription" });
       continue;
     }
-    const sent = await sendSubs(subs, note);
-    if (sent.some((row) => row.state === "accepted")) {
+    const [webSent, nativeSent] = await Promise.all([
+      sendSubs(subs, note),
+      dispatchNativeTokens(sql, nativeRows, note),
+    ]);
+    if (webSent.some((row) => row.state === "accepted") || nativeSent.some((row) => row.state === "accepted")) {
       results.push({ phone, state: "accepted", detail: "" });
       continue;
     }
-    results.push({ phone, state: "failed", detail: sent.find((row) => row.detail)?.detail || "send-failed" });
+    results.push({
+      phone,
+      state: "failed",
+      detail: webSent.find((row) => row.detail)?.detail || nativeSent.find((row) => row.detail)?.detail || "send-failed",
+    });
   }
   return results;
 }

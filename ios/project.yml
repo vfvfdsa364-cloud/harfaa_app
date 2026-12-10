@@ -1,0 +1,26 @@
+name: Harfaa
+options:
+  bundleIdPrefix: com.harfaa
+  deploymentTarget:
+    iOS: "15.0"
+  developmentLanguage: ar
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.4.51"
+    CURRENT_PROJECT_VERSION: "3"
+    TARGETED_DEVICE_FAMILY: "1"
+
+targets:
+  Harfaa:
+    type: application
+    platform: iOS
+    sources:
+      - path: HarfaaApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.harfaa.app
+        INFOPLIST_FILE: HarfaaApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HarfaaApp/Harfaa.entitlements
+        ENABLE_BITCODE: NO

@@ -1,25 +1,112 @@
 package com.harfaa.app
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.webkit.JavascriptInterface
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 class HarfaaAlert(private val activity: MainActivity) {
     @JavascriptInterface
     fun incoming(title: String?, body: String?) {
-        val safeTitle = title?.trim()?.take(80)?.ifBlank { null } ?: "⚡ طلب حرفة جديد عاجل"
-        val safeBody = body?.trim()?.take(160)?.ifBlank { null } ?: "زبون ينتظرك الآن. افتح التطبيق فوراً للموافقة"
         activity.runOnUiThread {
             if (!activity.isTrustedPage()) return@runOnUiThread
-            show(safeTitle, safeBody)
+            JumpNotifier.notifyIncoming(
+                context = activity,
+                title = title,
+                body = body,
+                url = "/captain/jobs",
+                forceDirectLaunch = false,
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun testJump(title: String?, body: String?) {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            JumpNotifier.notifyIncoming(
+                context = activity,
+                title = title,
+                body = body,
+                url = "/captain/jobs",
+                forceDirectLaunch = true,
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun getJumpStatus(): String {
+        val trusted = activity.isTrustedPageSnapshot()
+        if (!trusted) return "{}"
+        val obj = JSONObject()
+        obj.put("notifications", JumpNotifier.hasNotifications(activity))
+        obj.put("fullScreen", JumpNotifier.canUseFullScreenIntent(activity))
+        obj.put("overlay", JumpNotifier.canDrawOverlays(activity))
+        obj.put("batteryUnrestricted", JumpNotifier.isBatteryUnrestricted(activity))
+        obj.put("hasNativeToken", JumpNotifier.readToken(activity).isNotEmpty())
+        return obj.toString()
+    }
+
+    @JavascriptInterface
+    fun getPushToken(): String {
+        if (!activity.isTrustedPageSnapshot()) return ""
+        return JumpNotifier.readToken(activity)
+    }
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            activity.requestPushPermission()
+        }
+    }
+
+    @JavascriptInterface
+    fun openFullScreenSettings() {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            val intent = if (Build.VERSION.SDK_INT >= 34) {
+                Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:${activity.packageName}"),
+                )
+            } else {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                }
+            }
+            runCatching { activity.startActivity(intent) }
+        }
+    }
+
+    @JavascriptInterface
+    fun openOverlaySettings() {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${activity.packageName}"),
+            )
+            runCatching { activity.startActivity(intent) }
+        }
+    }
+
+    @JavascriptInterface
+    fun requestBatteryExemption() {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            val intent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${activity.packageName}"),
+            )
+            val launched = runCatching { activity.startActivity(intent) }.isSuccess
+            if (!launched) {
+                runCatching {
+                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
         }
     }
 
@@ -28,56 +115,6 @@ class HarfaaAlert(private val activity: MainActivity) {
         activity.runOnUiThread {
             if (!activity.isTrustedPage()) return@runOnUiThread
             activity.exitAppDirectly()
-        }
-    }
-
-    private fun show(title: String, body: String) {
-        val channelId = "harfaa-orders-urgent"
-        val manager = activity.getSystemService(NotificationManager::class.java) ?: return
-        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(channelId, "طلبات حرفة العاجلة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "إشعار ملء الشاشة لطلبات الكابتن العاجلة أثناء استخدام التطبيقات الأخرى"
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 800)
-                setBypassDnd(true)
-                val audioAttributes = AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .build()
-                setSound(soundUri, audioAttributes)
-            }
-            manager.createNotificationChannel(channel)
-        }
-        val open = Intent(activity, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            data = Uri.parse("https://www.harfaa.com/captain")
-        }
-        val pending = PendingIntent.getActivity(
-            activity,
-            7041,
-            open,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(activity, channelId)
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setFullScreenIntent(pending, true)
-            .setContentIntent(pending)
-            .setAutoCancel(true)
-            .setSound(soundUri)
-            .setVibrate(longArrayOf(0, 500, 200, 500, 200, 800))
-            .addAction(android.R.drawable.ic_menu_send, "⚡ فتح الطلب والموافقة فوراً", pending)
-            .build()
-        if (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(activity, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            manager.notify(7041, notification)
         }
     }
 }

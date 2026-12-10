@@ -260,4 +260,66 @@ test("direct exit and automatic entry update are wired across Android, PWA, and 
   assert.match(shellSrc, /<Link\s+replace\s+to="\/settings"/);
 });
 
+test("multi-channel jump push (FCM + APNs + Web Push), Android full-screen jump, and iOS App Store files are hardened and secret-free", () => {
+  const nativePush = readFileSync(new URL("./native-push.server.ts", import.meta.url), "utf8");
+  assert.match(nativePush, /create table if not exists native_push_tokens/);
+  assert.match(nativePush, /priority:\s*"HIGH"/);
+  assert.match(nativePush, /direct_boot_ok:\s*true/);
+  assert.match(nativePush, /"interruption-level":\s*"time-sensitive"/);
+  assert.match(nativePush, /process\.env\.FCM_PRIVATE_KEY/);
+  assert.match(nativePush, /process\.env\.APNS_PRIVATE_KEY/);
+  assert.doesNotMatch(nativePush, /-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=]{40,}/);
 
+  const pushServer = readFileSync(new URL("./push-server.ts", import.meta.url), "utf8");
+  assert.match(pushServer, /export const saveNativePushToken = createServerFn/);
+  assert.match(pushServer, /dispatchNativeTokens\(/);
+  assert.match(pushServer, /requireActor\(data\.deviceKey,\s*data\.phone\)/);
+
+  const incomingActivity = readFileSync(
+    new URL("../../android/app/src/main/java/com/harfaa/app/IncomingOrderActivity.kt", import.meta.url),
+    "utf8",
+  );
+  assert.match(incomingActivity, /setShowWhenLocked\(true\)/);
+  assert.match(incomingActivity, /setTurnScreenOn\(true\)/);
+  assert.match(incomingActivity, /requestDismissKeyguard/);
+  assert.match(incomingActivity, /JumpNotifier\.safeRelativePath/);
+
+  const fcmService = readFileSync(
+    new URL("../../android/app/src/main/java/com/harfaa/app/HarfaaMessagingService.kt", import.meta.url),
+    "utf8",
+  );
+  assert.match(fcmService, /class HarfaaMessagingService : FirebaseMessagingService\(\)/);
+  assert.match(fcmService, /setFullScreenIntent\(incomingPending,\s*true\)/);
+  assert.match(fcmService, /NotificationCompat\.CATEGORY_CALL/);
+
+  const manifest = readFileSync(new URL("../../android/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+  assert.match(manifest, /android:name="\.IncomingOrderActivity"/);
+  assert.match(manifest, /android:exported="false"/);
+  assert.match(manifest, /android:name="\.HarfaaMessagingService"/);
+  assert.match(manifest, /REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
+
+  const iosAppDelegate = readFileSync(new URL("../../ios/HarfaaApp/AppDelegate.swift", import.meta.url), "utf8");
+  assert.match(iosAppDelegate, /HARFAA_ORDER_JUMP/);
+  assert.match(iosAppDelegate, /OPEN_ORDER/);
+  assert.match(iosAppDelegate, /didRegisterForRemoteNotificationsWithDeviceToken/);
+
+  const iosWebView = readFileSync(new URL("../../ios/HarfaaApp/WebViewController.swift", import.meta.url), "utf8");
+  assert.match(iosWebView, /isTrustedAppUrl/);
+  assert.match(iosWebView, /interruptionLevel = \.timeSensitive/);
+  assert.match(iosWebView, /harfaa:app-resume/);
+
+  const iosEntitlements = readFileSync(new URL("../../ios/HarfaaApp/Harfaa.entitlements", import.meta.url), "utf8");
+  assert.match(iosEntitlements, /com\.apple\.developer\.usernotifications\.time-sensitive/);
+  assert.match(iosEntitlements, /applinks:www\.harfaa\.com/);
+
+  const iosPrivacy = readFileSync(new URL("../../ios/HarfaaApp/PrivacyInfo.xcprivacy", import.meta.url), "utf8");
+  assert.match(iosPrivacy, /NSPrivacyTracking/);
+  assert.match(iosPrivacy, /CA92\.1/);
+
+  const aasa = JSON.parse(readFileSync(new URL("../../public/.well-known/apple-app-site-association", import.meta.url), "utf8"));
+  assert.equal(Array.isArray(aasa.applinks?.details), true);
+
+  const jumpCard = readFileSync(new URL("../components/captain-jump-card.tsx", import.meta.url), "utf8");
+  assert.match(jumpCard, /اختبار قفزة الطلب الآن/);
+  assert.match(jumpCard, /triggerJumpTest/);
+});

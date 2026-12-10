@@ -53,6 +53,13 @@
       ]
     },
     {
+      "source": "/.well-known/(apple-app-site-association|assetlinks\\.json)",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+      ]
+    },
+    {
       "source": "/(sw\\.js|captain/sw\\.js|owner/sw\\.js|sw-register\\.js|boot\\.js|manifest\\.json|captain\\.webmanifest|owner\\.webmanifest)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }

@@ -2,6 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { Bell, Languages, LogOut, Phone, Share2, ShieldCheck, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { VehiclePapers } from "@/components/vehicle-papers";
+import { CaptainJumpCard } from "@/components/captain-jump-card";
 import { CaptainRegister } from "@/captain/register";
 import { Shell } from "@/components/shell";
 import { SafetyCard } from "@/components/safety";
@@ -270,6 +271,7 @@ function SettingsPage() {
             <summary className="cursor-pointer list-none px-3 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">المستمسكات والصورة الرسمية</summary>
             <div className="px-2 pb-2"><VehiclePapers captain={captain} /></div>
           </details>
+          <CaptainJumpCard captain={captain} defaultOpen />
           <RadarSwitches />
           <div className="grid grid-cols-2 gap-2">
             <button

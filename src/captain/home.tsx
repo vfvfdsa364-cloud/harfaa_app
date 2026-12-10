@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Navigation } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CaptainJobCard } from "@/captain/job-card";
+import { CaptainJumpCard } from "@/components/captain-jump-card";
 import { CaptainMatch, CaptainReadiness } from "@/components/match-desk";
 import { CaptainRegister } from "@/captain/register";
 import { CardShop } from "@/captain/credit";
@@ -198,6 +199,7 @@ function Board({ captain }: { captain: CaptainProfile }) {
           <WakeSwitch captain={captain} />
         </div>
       </section>
+      <CaptainJumpCard captain={captain} />
       <CaptainMatch />
       {accepted.map((job) => (
         <div key={job.id} className="mt-3">

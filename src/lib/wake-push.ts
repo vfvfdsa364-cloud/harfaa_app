@@ -1,4 +1,160 @@
-import { savePushSub, vapidPublic } from "@/lib/push-server";
+import { saveNativePushToken, savePushSub, vapidPublic } from "@/lib/push-server";
+
+export type NativeJumpStatus = {
+  runtime: "android-app" | "ios-app" | "web";
+  notifications: boolean;
+  fullScreen: boolean;
+  overlay: boolean;
+  batteryUnrestricted: boolean;
+  hasNativeToken: boolean;
+};
+
+type AndroidBridge = {
+  incoming?: (title: string, body: string) => void;
+  testJump?: (title: string, body: string) => void;
+  getJumpStatus?: () => string;
+  openFullScreenSettings?: () => void;
+  openOverlaySettings?: () => void;
+  requestBatteryExemption?: () => void;
+  requestNotificationPermission?: () => void;
+  getPushToken?: () => string;
+  exitApp?: () => void;
+};
+
+type IosBridge = {
+  messageHandlers?: {
+    HarfaaBridge?: {
+      postMessage: (msg: Record<string, unknown>) => void;
+    };
+  };
+};
+
+function androidBridge(): AndroidBridge | null {
+  if (typeof window === "undefined") return null;
+  const b = (window as unknown as { HarfaaAlert?: AndroidBridge }).HarfaaAlert;
+  return b && typeof b === "object" ? b : null;
+}
+
+function iosBridge(): NonNullable<NonNullable<IosBridge["messageHandlers"]>["HarfaaBridge"]> | null {
+  if (typeof window === "undefined") return null;
+  const wk = (window as unknown as { webkit?: IosBridge }).webkit;
+  return wk?.messageHandlers?.HarfaaBridge ?? null;
+}
+
+export function readNativeJumpStatus(): NativeJumpStatus {
+  const webNotif = typeof Notification !== "undefined" && Notification.permission === "granted";
+  const ab = androidBridge();
+  if (ab) {
+    try {
+      const raw = ab.getJumpStatus?.();
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<NativeJumpStatus>;
+        return {
+          runtime: "android-app",
+          notifications: Boolean(parsed.notifications),
+          fullScreen: Boolean(parsed.fullScreen),
+          overlay: Boolean(parsed.overlay),
+          batteryUnrestricted: Boolean(parsed.batteryUnrestricted),
+          hasNativeToken: Boolean(parsed.hasNativeToken || ab.getPushToken?.()),
+        };
+      }
+    } catch {
+      /* fallback */
+    }
+    return {
+      runtime: "android-app",
+      notifications: webNotif,
+      fullScreen: true,
+      overlay: false,
+      batteryUnrestricted: false,
+      hasNativeToken: Boolean(ab.getPushToken?.()),
+    };
+  }
+  const ib = iosBridge();
+  if (ib) {
+    const cached = typeof window !== "undefined" ? (window as unknown as { __harfaaIosToken?: string }).__harfaaIosToken : "";
+    return {
+      runtime: "ios-app",
+      notifications: webNotif || Boolean(cached),
+      fullScreen: false,
+      overlay: false,
+      batteryUnrestricted: true,
+      hasNativeToken: Boolean(cached),
+    };
+  }
+  return {
+    runtime: "web",
+    notifications: webNotif,
+    fullScreen: false,
+    overlay: false,
+    batteryUnrestricted: true,
+    hasNativeToken: false,
+  };
+}
+
+export function requestNativeJumpPermission(kind: "notifications" | "fullScreen" | "overlay" | "battery") {
+  const ab = androidBridge();
+  if (ab) {
+    if (kind === "fullScreen") ab.openFullScreenSettings?.();
+    else if (kind === "overlay") ab.openOverlaySettings?.();
+    else if (kind === "battery") ab.requestBatteryExemption?.();
+    else ab.requestNotificationPermission?.();
+    return true;
+  }
+  const ib = iosBridge();
+  if (ib) {
+    ib.postMessage({ action: kind === "notifications" ? "requestNotifications" : "openSettings" });
+    return true;
+  }
+  return false;
+}
+
+export async function syncNativePushToken(who: { phone: string; tradeId?: string; cityId?: string; role?: "captain" | "customer" }) {
+  if (typeof window === "undefined" || !who.phone) return false;
+  const ab = androidBridge();
+  const iosToken = (window as unknown as { __harfaaIosToken?: string }).__harfaaIosToken || "";
+  const androidToken = ab?.getPushToken?.() || (window as unknown as { __harfaaAndroidToken?: string }).__harfaaAndroidToken || "";
+  const token = androidToken || iosToken;
+  const platform: "android" | "ios" | "" = androidToken ? "android" : iosToken ? "ios" : "";
+  if (!token || !platform) return false;
+  const { captainDeviceKey, deviceKey } = await import("@/lib/device-key");
+  const key =
+    who.role === "captain" || who.tradeId
+      ? await captainDeviceKey(who.phone).catch(() => deviceKey("captain"))
+      : deviceKey("customer");
+  await saveNativePushToken({
+    data: {
+      token,
+      platform,
+      phone: who.phone,
+      tradeId: who.tradeId ?? "",
+      cityId: who.cityId ?? "",
+      deviceKey: key,
+    },
+  });
+  return true;
+}
+
+export async function triggerJumpTest(tradeName = "طلب حرفة تجريبي") {
+  const title = "⚡ اختبار قفزة طلب حرفة";
+  const body = `${tradeName} · هكذا يقفز الطلب الجديد فوراً على هاتفك للموافقة`;
+  const ab = androidBridge();
+  if (ab?.testJump) {
+    ab.testJump(title, body);
+    return "android-jump";
+  }
+  if (ab?.incoming) {
+    ab.incoming(title, body);
+    return "android-jump";
+  }
+  const ib = iosBridge();
+  if (ib) {
+    ib.postMessage({ action: "testJump", title, body });
+    return "ios-jump";
+  }
+  await showJobNotice(title, body, "harfaa-jump-test").catch(() => undefined);
+  return "web-jump";
+}
 
 function workerFor(kind: "captain" | "customer" | "owner") {
   if (kind === "captain") return { script: "/captain/sw.js", scope: "/captain" };
@@ -25,7 +181,18 @@ export async function enableLivePush(
   quiet = false,
   kind?: "captain" | "customer" | "owner",
 ) {
-  if (typeof window === "undefined" || !("Notification" in window)) return "هذا المتصفح ما يدعم تنبيه الشاشة المقفلة.";
+  if (typeof window === "undefined") return "هذا المتصفح ما يدعم تنبيه الشاشة المقفلة.";
+  const syncedNative = await syncNativePushToken({
+    phone: who.phone,
+    tradeId: who.tradeId,
+    cityId: who.cityId,
+    role: kind === "captain" || who.tradeId ? "captain" : "customer",
+  }).catch(() => false);
+  if (syncedNative && (androidBridge() || iosBridge())) {
+    if (!quiet) requestNativeJumpPermission("notifications");
+    return "on";
+  }
+  if (!("Notification" in window)) return "هذا المتصفح ما يدعم تنبيه الشاشة المقفلة.";
   const iphone = /iPhone|iPad/.test(navigator.userAgent);
   const standalone = window.matchMedia("(display-mode: standalone)").matches || ("standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
   if (iphone && !standalone) {

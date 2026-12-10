@@ -27,13 +27,34 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.IntegrityTokenRequest
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import java.lang.ref.WeakReference
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        @Volatile
+        private var activeInstance: WeakReference<MainActivity>? = null
+
+        fun deliverPushToken(token: String) {
+            val activity = activeInstance?.get() ?: return
+            activity.runOnUiThread {
+                activity.injectNativeToken(token)
+            }
+        }
+    }
+
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var wentBackgroundAt: Long = 0L
+    @Volatile
+    private var trustedPageSnapshot: Boolean = false
 
-    private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (this::web.isInitialized && isTrustedPage()) {
+            web.evaluateJavascript("window.dispatchEvent(new Event('harfaa:native-token'));", null)
+        }
+    }
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
@@ -44,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = WeakReference(this)
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -87,7 +109,14 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                val parsed = url?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                trustedPageSnapshot = parsed != null && isAppHost(parsed)
                 view?.clearHistory()
+                if (trustedPageSnapshot) {
+                    val cached = JumpNotifier.readToken(this@MainActivity)
+                    if (cached.isNotEmpty()) injectNativeToken(cached)
+                    refreshFcmToken()
+                }
             }
         }
 
@@ -134,8 +163,16 @@ class MainActivity : AppCompatActivity() {
         setContentView(web)
         web.addJavascriptInterface(HarfaaAlert(this), "HarfaaAlert")
         explainThenAsk()
+        refreshFcmToken()
         if (isOnline()) web.clearCache(false)
         web.loadUrl(startUrl(intent?.data))
+    }
+
+    override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -152,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         web.clearCache(false)
         if (isTrustedPage()) {
             web.evaluateJavascript(
-                "window.dispatchEvent(new Event('harfaa:app-resume'));",
+                "window.dispatchEvent(new Event('harfaa:app-resume'));window.dispatchEvent(new Event('harfaa:native-token'));",
                 null,
             )
         } else if (wentBackgroundAt > 0L) {
@@ -164,6 +201,38 @@ class MainActivity : AppCompatActivity() {
         if (this::web.isInitialized) web.clearHistory()
         if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask()
         else finish()
+    }
+
+    internal fun requestPushPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askPermissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        } else {
+            val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            runCatching { startActivity(intent) }
+        }
+    }
+
+    private fun refreshFcmToken() {
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    JumpNotifier.saveToken(applicationContext, token)
+                }
+            }
+        }
+    }
+
+    internal fun injectNativeToken(token: String) {
+        if (!this::web.isInitialized || !isTrustedPage()) return
+        val quoted = JSONObject.quote(token)
+        web.evaluateJavascript(
+            "window.__harfaaAndroidToken=$quoted;window.dispatchEvent(new Event('harfaa:native-token'));",
+            null,
+        )
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -186,10 +255,14 @@ class MainActivity : AppCompatActivity() {
         return "https://www.harfaa.com/"
     }
 
+    internal fun isTrustedPageSnapshot(): Boolean = trustedPageSnapshot
+
     internal fun isTrustedPage(): Boolean {
         if (!this::web.isInitialized) return false
         val current = web.url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return false
-        return isAppHost(current)
+        val ok = isAppHost(current)
+        trustedPageSnapshot = ok
+        return ok
     }
 
     private fun isAppHost(url: Uri): Boolean {

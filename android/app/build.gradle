@@ -12,8 +12,14 @@ android {
         minSdk = 24
         targetSdk = 36
         def published = System.getenv("GITHUB_RUN_NUMBER")
-        versionCode = published ? 100 + published.toInteger() : 2
-        versionName = "1.1.0"
+        versionCode = published ? 100 + published.toInteger() : 3
+        versionName = "1.4.51"
+    }
+
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 
     signingConfigs {
@@ -55,4 +61,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.play:integrity:1.4.0")
+    implementation("com.google.firebase:firebase-messaging:24.1.1")
+}
+
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
 }
