@@ -137,6 +137,7 @@ export const CITIES: City[] = [
 
 export const TRADES: Trade[] = [
   { id: "masonry", name: "بناء وبلوك", group: "بناء وتشطيب", hint: "طابوق، بلوك، لياسة وهدم", unit: "متر", base: 15000, density: 3, who: "m", icon: BrickWall, skills: ["طابوق", "بلوك", "لياسة", "هدم"] },
+  { id: "general-worker", name: "العامل العام", group: "بناء وتشطيب", hint: "عمالة عامة للبناء والتحميل والتنظيف والترتيب: يومية، ساعات، أو قطعية", unit: "يوم", base: 25000, density: 4, who: "m", icon: HardHat, skills: ["يومية", "ساعات", "قطعية", "تحميل وتفريغ"] },
   { id: "gypsum", name: "جبس بورد", group: "بناء وتشطيب", hint: "أسقف ثانوية وقواطع", unit: "متر", base: 12000, density: 4, who: "m", icon: Layers, skills: ["أسقف", "قواطع", "ديكور جبس", "إضاءة مخفية"] },
   { id: "tiles", name: "سيراميك وبلاط", group: "بناء وتشطيب", hint: "أرضيات وجدران وحمامات", unit: "متر", base: 10000, density: 4, who: "m", icon: Grid3x3, skills: ["أرضيات", "جدران", "حمامات", "درج"] },
   { id: "marble", name: "رخام وحجر", group: "بناء وتشطيب", hint: "تركيب وقطع وتلميع", unit: "متر", base: 25000, density: 2, who: "m", icon: Gem, skills: ["تركيب", "درج رخام", "تلميع", "مغاسل"] },
@@ -259,6 +260,7 @@ export function tradeHardship(tradeId: string) {
 }
 
 export const POPULAR_IDS = [
+  "general-worker",
   "blacksmith",
   "plumb",
   "electric",

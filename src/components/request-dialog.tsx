@@ -33,6 +33,12 @@ import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 import { PassengerFarePanel, type PassengerTripSelection } from "@/components/passenger-fare-panel";
 import { formatTripNote } from "@/lib/passenger-fare";
+import { GeneralWorkerPanel } from "@/components/general-worker-panel";
+import {
+  formatGeneralWorkerNote,
+  isGeneralWorkerTrade,
+  type GeneralWorkerQuote,
+} from "@/lib/general-worker";
 
 type Props = {
   open: boolean;
@@ -76,11 +82,13 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const [forOther, setForOther] = useState(false);
   const [more, setMore] = useState(false);
   const [passengerTrip, setPassengerTrip] = useState<PassengerTripSelection | null>(null);
+  const [workerQuote, setWorkerQuote] = useState<GeneralWorkerQuote | null>(null);
   const lastAutoFare = useRef<number | null>(null);
   const drag = useRef<{ y: number; base: number } | null>(null);
   const sentGuard = useRef("");
   const booking = customerVisits(tradeId);
   const isPassenger = distanceFareTrade(tradeId);
+  const isGeneralWorker = isGeneralWorkerTrade(tradeId);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -145,6 +153,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setNote(fromSub ? noteText : "");
     setPrice(String(defaultPrice));
     setPassengerTrip(null);
+    setWorkerQuote(null);
     lastAutoFare.current = null;
     setPicks({});
     setWhen("today");
@@ -204,12 +213,21 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
           { label: "أولوية", amount: passengerTrip.fare.priority },
         ]
       : null;
+  const workerPresets = isGeneralWorker && workerQuote ? workerQuote.presets : null;
 
   function handlePassengerTrip(nextTrip: PassengerTripSelection) {
     setPassengerTrip(nextTrip);
     if (lastAutoFare.current !== nextTrip.fare.recommended) {
       lastAutoFare.current = nextTrip.fare.recommended;
       setPrice(String(nextTrip.fare.recommended));
+    }
+  }
+
+  function handleWorkerQuote(nextQuote: GeneralWorkerQuote) {
+    setWorkerQuote(nextQuote);
+    if (lastAutoFare.current !== nextQuote.recommended) {
+      lastAutoFare.current = nextQuote.recommended;
+      setPrice(String(nextQuote.recommended));
     }
   }
 
@@ -241,7 +259,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       const subClean = (note.trim() || `طلب فرعي · ${trade?.name ?? "حرفة"} على الدبوس`).slice(0, 500);
       return { customerName, cleanPhone, cleanNote: subClean, ask: trade?.base ?? 5000, host, hostTel };
     }
-    const ask = Math.round(Number(price) || (passengerTrip?.fare.recommended ?? basePrice));
+    const ask = Math.round(Number(price) || (passengerTrip?.fare.recommended ?? workerQuote?.recommended ?? basePrice));
     if (ask < 1000) {
       setError("اختر أو اكتب السعر الذي يناسبك (أقل شي ١,٠٠٠ دينار).");
       return null;
@@ -254,7 +272,12 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             fare: passengerTrip.fare,
             userNote: builtNote,
           })
-        : cleanNote;
+        : isGeneralWorker && workerQuote
+          ? formatGeneralWorkerNote({
+              quote: workerQuote,
+              userNote: builtNote,
+            })
+          : cleanNote;
     return { customerName, cleanPhone, cleanNote: finalNote, ask, host, hostTel };
   }
 
@@ -283,6 +306,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       receiverName: input.host,
       receiverPhone: input.hostTel,
       quote: input.ask,
+      byTime: isGeneralWorker && workerQuote ? workerQuote.byTime : undefined,
     });
     setRequestId(id);
     const named = makerId ? makerById(makerId) : undefined;
@@ -387,7 +411,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             </form>
           ) : (
             <form onSubmit={submit} className="grid gap-3">
-              {isTimedTrade(trade.id) && (
+              {isTimedTrade(trade.id, isGeneralWorker && workerQuote ? workerQuote.byTime : undefined) && (
                 <div className="rounded-2xl bg-[#123a66]/10 p-2.5 ring-1 ring-[#123a66]/20">
                   <TimedTradeBadge />
                   <p className="mt-1 text-[11px] leading-4 text-stone">
@@ -428,6 +452,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                   </button>
                 </div>
               )}
+
+              {isGeneralWorker && <GeneralWorkerPanel onQuoteChange={handleWorkerQuote} />}
 
               {isPassenger ? (
                 <PassengerFarePanel
@@ -491,14 +517,24 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold">{isPassenger ? "خيارات الكروة الخوارزمية" : "السعر المقترح"}</span>
+                  <span className="text-xs font-bold">
+                    {isPassenger
+                      ? "خيارات الكروة الخوارزمية"
+                      : isGeneralWorker && workerQuote
+                        ? `الأجر المقترح (${workerQuote.modeLabel} · ${workerQuote.workersLabel})`
+                        : "السعر المقترح"}
+                  </span>
                   <span className="text-[11px] text-stone">
-                    {passengerTrip ? `المحسوبة ${iqd(passengerTrip.fare.recommended)}` : `المتوسط ${iqd(basePrice)}`}
+                    {passengerTrip
+                      ? `المحسوبة ${iqd(passengerTrip.fare.recommended)}`
+                      : workerQuote
+                        ? `المقترح ${iqd(workerQuote.recommended)}`
+                        : `المتوسط ${iqd(basePrice)}`}
                   </span>
                 </div>
-                {passengerPresets ? (
+                {passengerPresets || workerPresets ? (
                   <div className="grid grid-cols-3 gap-2">
-                    {passengerPresets.map((preset) => (
+                    {(passengerPresets ?? workerPresets ?? []).map((preset) => (
                       <button
                         key={preset.label}
                         type="button"

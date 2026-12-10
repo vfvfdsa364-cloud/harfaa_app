@@ -694,6 +694,7 @@ export const useApp = create<Store>()(
           rating: null,
           failReason: "",
           quote: draft.quote ?? null,
+          byTime: draft.byTime,
           bids: draft.quote && draft.quote > 0 ? [{ amount: Math.round(draft.quote), by: "customer", at: createdAt, kind: "ask" }] : [],
           stage: initialStage,
           status: autoAcceptShop ? "accepted" : "new",
@@ -913,7 +914,7 @@ export const useApp = create<Store>()(
         const base = job ?? (req ? requestAsJob(req) : null);
         if (!base || quote < 1) return;
         const unit = TRADES.find((item) => item.id === base.tradeId)?.unit ?? "";
-        const byTime = /ساعة|يوم/.test(unit);
+        const byTime = base.byTime === false ? false : /ساعة|يوم/.test(unit);
         const next = { ...base, quote, stage: "go" as const, status: "accepted" as const, workAt: undefined, byTime, syncedAt };
         set({
           requests: get().requests.map((item) =>
@@ -998,7 +999,7 @@ export const useApp = create<Store>()(
         const syncedAt = Date.now();
         const workAt = job.workAt ?? syncedAt;
         const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
-        const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+        const byTime = job.byTime === false ? false : /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
         const next = { ...job, stage: "work" as const, entry: true, workAt, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
         set({
           captainJobs: get().captainJobs.map((item) => (item.id === id ? next : item)),
@@ -1070,7 +1071,7 @@ export const useApp = create<Store>()(
           const syncedAt = Date.now();
           const workAt = syncedAt;
           const unit = TRADES.find((item) => item.id === job.tradeId)?.unit ?? "";
-          const byTime = /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
+          const byTime = job.byTime === false ? false : /ساعة|يوم/.test(unit) && get().captain?.byTime !== false;
           const next = { ...job, stage: "work" as const, entry: true, workAt, quote, byTime, pausedAt: null, pausedMs: job.pausedMs ?? 0, syncedAt };
           const captain = get().captain;
           const city = CITIES.find((item) => item.id === job.cityId);

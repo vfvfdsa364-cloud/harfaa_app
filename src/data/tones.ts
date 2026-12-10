@@ -1,5 +1,6 @@
 const TONE: Record<string, string> = {
   masonry: "bg-c-clay text-on-tone",
+  "general-worker": "bg-c-sun text-on-tone",
   gypsum: "bg-c-navy text-on-tone",
   tiles: "bg-c-teal text-on-tone",
   marble: "bg-c-indigo text-on-tone",
