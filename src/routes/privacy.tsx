@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { LegalPage } from "@/components/legal-page";
+import { resumeAccess } from "@/lib/access";
 import { eraseAccount, requestDeleteCode } from "@/lib/account";
-import { deviceKey } from "@/lib/device-key";
+import { captainDeviceKey, deviceKey, forgetEdition } from "@/lib/device-key";
 import { isIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 
@@ -32,6 +33,10 @@ function PrivacyPage() {
   const accountName = ((role === "captain" ? captain?.name : customerName) || customerName).trim();
   const registered = isIraqiPhone(accountPhone);
 
+  async function resolveKey(clean: string) {
+    return role === "captain" ? captainDeviceKey(clean).catch(() => deviceKey("captain")) : deviceKey("customer");
+  }
+
   async function askCode() {
     const clean = typed.replace(/\s/g, "");
     if (!registered) {
@@ -44,6 +49,8 @@ function PrivacyPage() {
     }
     setBusy(true);
     try {
+      const key = await resolveKey(clean);
+      await resumeAccess({ data: { phone: clean, deviceKey: key } }).catch(() => undefined);
       await requestDeleteCode({ data: { phone: clean } });
       setSent(true);
       setNote("أُرسل الرمز إلى رسائل الإدارة في الإعدادات.");
@@ -58,7 +65,9 @@ function PrivacyPage() {
     const clean = typed.replace(/\s/g, "");
     setBusy(true);
     try {
-      await eraseAccount({ data: { phone: clean, code, deviceKey: deviceKey() } });
+      const key = await resolveKey(clean);
+      await eraseAccount({ data: { phone: clean, code, deviceKey: key } });
+      forgetEdition(role === "captain" ? "captain" : "customer");
       wipe();
       setOpen(false);
       setSent(false);

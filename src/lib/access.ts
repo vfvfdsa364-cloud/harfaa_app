@@ -167,3 +167,27 @@ export const confirmAccess = createServerFn({ method: "POST" })
     const { confirmAccessCode } = await import("@/lib/access.server");
     return confirmAccessCode(data);
   });
+
+export const signOutAccount = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; deviceKey?: string; release?: boolean };
+    const phone = toIraqiPhone(row.phone) || "";
+    const key = String(row.deviceKey ?? "");
+    const deviceKey = /^[A-Za-z0-9_-]{43,128}$/.test(key) ? key : "";
+    return { phone, deviceKey, release: row.release === true };
+  })
+  .handler(async ({ data }) => {
+    const { signOutAccountSession } = await import("@/lib/access.server");
+    return signOutAccountSession(data);
+  });
+
+export const checkSessionStatus = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { phone?: string; deviceKey?: string };
+    return { phone: cleanPhone(row.phone), deviceKey: validKey(row.deviceKey) };
+  })
+  .handler(async ({ data }) => {
+    const { checkAccountSessionStatus } = await import("@/lib/access.server");
+    return checkAccountSessionStatus(data);
+  });
+

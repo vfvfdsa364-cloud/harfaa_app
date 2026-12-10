@@ -1,7 +1,7 @@
 import { createHmac, createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
+import { deleteCookie, getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { consumeRate, lockoutMs, type RateBucket } from "@/lib/security";
 import { readOpenDeskRows } from "@/lib/desk-rows";
 import { toIraqiPhone } from "@/lib/phone";
@@ -127,6 +127,23 @@ function cookieOptions(maxAge: number) {
   return { httpOnly: true, secure, sameSite: secure ? ("none" as const) : ("lax" as const), path: "/", maxAge, ...(domain ? { domain } : {}) };
 }
 
+export function clearSessionCookie() {
+  const opts = cookieOptions(0);
+  try {
+    deleteCookie(SESSION_COOKIE, opts);
+  } catch {
+    /* ignore outside request context */
+  }
+  if (opts.domain) {
+    try {
+      const { domain: _ignored, ...hostOnly } = opts;
+      deleteCookie(SESSION_COOKIE, hostOnly);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 const accessSchemaReady = new WeakMap<object, Promise<void>>();
 
 async function db() {
@@ -233,7 +250,16 @@ export async function readActor() {
   `;
   const row = rows[0];
   if (!row || row.revoked_at || !row.device_hash || Number(row.expires_at) < Date.now()) return null;
-  const members = await sql<{ role: string }>`select role from members where phone = ${row.phone} limit 1`;
+  const bound = await sql<{ key_hash: string }>`
+    select key_hash from signed_devices
+    where phone = ${row.phone} and key_hash = ${row.device_hash} and revoked_at is null
+    limit 1
+  `.catch(() => []);
+  if (!bound[0]) return null;
+  const members = await sql<{ role: string; trashed_at: number | null }>`
+    select role, trashed_at from members where phone = ${row.phone} limit 1
+  `;
+  if (members[0]?.trashed_at) return null;
   const role = (members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : row.role === "captain" ? "captain" : "customer") as Role;
   return { phone: row.phone, role, userId: row.user_id || row.phone, deviceHash: row.device_hash };
 }
@@ -420,8 +446,13 @@ async function reclaimVerifiedDevice(sql: Awaited<ReturnType<typeof db>>, phone:
 
 async function issueSession(sql: Awaited<ReturnType<typeof db>>, phone: string, role: Role, keyHash: string) {
   await warmSessionSecret(sql);
-  const token = randomBytes(32).toString("base64url");
   const now = Date.now();
+  await sql`
+    update account_sessions
+    set revoked_at = ${now}
+    where phone = ${phone} and device_hash = ${keyHash} and revoked_at is null
+  `.catch(() => undefined);
+  const token = randomBytes(32).toString("base64url");
   await sql`
     insert into account_sessions (token_hash, phone, expires_at, device_hash, role, user_id, revoked_at)
     values (${hashValue(token)}, ${phone}, ${now + SESSION_MS}, ${keyHash}, ${role}, ${phone}, null)
@@ -1056,14 +1087,27 @@ export async function confirmAccessCode(data: { phone: string; code: string; dev
     const sql = await db();
     await assertOpen(sql, data.phone);
     await deskReady(sql);
-    const desk = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string }>`
-      select approved_at, rejected_at, device_hash from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
+    const desk = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string; code: string }>`
+      select approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `;
     if (desk[0]?.rejected_at) throw new Error("رفض فريق حرفة هذه الاستمارة. صحّح البيانات وأعد الإرسال.");
     if (!desk[0]?.approved_at) throw new Error("حسابك قيد المراجعة");
     const keyHash = hashValue(validKey(data.deviceKey));
-    if (desk[0].device_hash && desk[0].device_hash !== keyHash) throw new Error("هذه العملية لصاحب الحساب فقط.");
+    if (desk[0].device_hash && !sameHash(desk[0].device_hash, keyHash)) throw new Error("هذه العملية لصاحب الحساب فقط.");
+    if (!desk[0].device_hash) {
+      const otherActive = await sql<{ key_hash: string }>`
+        select key_hash from signed_devices where phone = ${data.phone} and key_hash <> ${keyHash} and revoked_at is null limit 1
+      `.catch(() => []);
+      if (otherActive[0]) throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
+    }
+    const expectedCode = String(desk[0].code ?? "").replace(/\s/g, "");
+    const givenCode = String(data.code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(expectedCode) || !sameHash(hashValue(givenCode), hashValue(expectedCode))) {
+      await noteFail(sql, data.phone);
+      throw new Error("رمز التحقق غير صحيح.");
+    }
     const saved = await sealRegistration(sql, data, data.deviceKey);
+    await sql`update sms_codes set used_at = ${saved.now} where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
     await clearFails(sql, data.phone);
     await issueSession(sql, data.phone, saved.role === "owner" ? "captain" : saved.role, saved.keyHash || keyHash);
     return { ok: true as const, role: saved.role === "owner" ? "captain" as const : saved.role };
@@ -1142,7 +1186,84 @@ export async function releaseThisDevice(data: { phone: string; deviceKey: string
   const now = Date.now();
   await sql`update signed_devices set revoked_at = ${now} where phone = ${phone} and key_hash = ${keyHash} and revoked_at is null`;
   await sql`update account_sessions set revoked_at = ${now} where phone = ${phone} and device_hash = ${keyHash} and revoked_at is null`;
+  clearSessionCookie();
   return { ok: true as const };
+}
+
+export async function signOutAccountSession(data: { phone?: string; deviceKey?: string; release?: boolean }) {
+  const sql = await db();
+  const now = Date.now();
+  let cookieToken = "";
+  try {
+    const raw = getCookie(SESSION_COOKIE) ?? "";
+    cookieToken = raw ? openToken(raw) : "";
+  } catch {
+    cookieToken = "";
+  }
+  if (cookieToken) {
+    await sql`update account_sessions set revoked_at = ${now} where token_hash = ${hashValue(cookieToken)} and revoked_at is null`.catch(() => undefined);
+  }
+  const clean = data.phone ? toIraqiPhone(data.phone) : "";
+  let keyHash = "";
+  if (data.deviceKey) {
+    try {
+      keyHash = hashValue(validKey(data.deviceKey));
+    } catch {
+      keyHash = "";
+    }
+  }
+  if (clean && keyHash) {
+    const bound = await sql<{ key_hash: string }>`
+      select key_hash from signed_devices where phone = ${clean} and key_hash = ${keyHash} and revoked_at is null limit 1
+    `.catch(() => []);
+    if (bound[0]) {
+      await sql`update account_sessions set revoked_at = ${now} where phone = ${clean} and device_hash = ${keyHash} and revoked_at is null`.catch(() => undefined);
+      if (data.release) {
+        await sql`update signed_devices set revoked_at = ${now} where phone = ${clean} and key_hash = ${keyHash} and revoked_at is null`.catch(() => undefined);
+      }
+    }
+  }
+  clearSessionCookie();
+  return { ok: true as const };
+}
+
+export async function checkAccountSessionStatus(data: { phone: string; deviceKey: string }) {
+  const sql = await db();
+  const phone = cleanPhone(data.phone);
+  const keyHash = hashValue(validKey(data.deviceKey));
+  const now = Date.now();
+  const actor = await readActor().catch(() => null);
+  const devices = await sql<{ key_hash: string }>`
+    select key_hash from signed_devices where phone = ${phone} and revoked_at is null
+  `.catch(() => []);
+  const deviceBound = devices.some((row) => sameHash(row.key_hash, keyHash));
+  const members = await sql<{ role: string; trashed_at: number | null }>`
+    select role, trashed_at from members where phone = ${phone} limit 1
+  `.catch(() => []);
+  const memberActive = Boolean(members[0] && !members[0].trashed_at);
+  let sessionActive = Boolean(actor && actor.phone === phone && sameHash(actor.deviceHash, keyHash));
+  if (!sessionActive && deviceBound && memberActive) {
+    const role: Role = members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : "customer";
+    try {
+      await issueSession(sql, phone, role === "owner" ? "captain" : role, keyHash);
+      sessionActive = true;
+    } catch {
+      sessionActive = false;
+    }
+  }
+  const activeSessions = deviceBound
+    ? await sql<{ c: number }>`
+        select count(*)::int as c from account_sessions
+        where phone = ${phone} and revoked_at is null and expires_at > ${now}
+      `.catch(() => [{ c: sessionActive ? 1 : 0 }])
+    : [{ c: 0 }];
+  return {
+    verified: deviceBound && memberActive,
+    sessionActive,
+    boundDevices: deviceBound ? devices.length : 0,
+    activeSessions: Number(activeSessions[0]?.c ?? 0),
+    exclusive: deviceBound && devices.length === 1,
+  };
 }
 
 export async function ownerLockAccount(data: { phone: string }) {

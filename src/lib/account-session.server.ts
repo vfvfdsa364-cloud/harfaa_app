@@ -34,5 +34,15 @@ export async function accountPhone() {
   `;
   const row = rows[0];
   if (!row || row.revoked_at || !row.device_hash || Number(row.expires_at) < Date.now()) return "";
+  const bound = await sql<{ key_hash: string }>`
+    select key_hash from signed_devices
+    where phone = ${row.phone} and key_hash = ${row.device_hash} and revoked_at is null
+    limit 1
+  `.catch(() => []);
+  if (!bound[0]) return "";
+  const members = await sql<{ trashed_at: number | null }>`
+    select trashed_at from members where phone = ${row.phone} limit 1
+  `.catch(() => []);
+  if (members[0]?.trashed_at) return "";
   return row.phone;
 }

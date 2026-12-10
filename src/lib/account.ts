@@ -1,6 +1,6 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
-import { deleteCookie, getRequest, setCookie } from "@tanstack/react-start/server";
+import { deleteCookie, getRequest } from "@tanstack/react-start/server";
 import { consumeRate, type RateBucket } from "@/lib/security";
 
 const SESSION_COOKIE = "harfaa-account";
@@ -29,19 +29,6 @@ function sameHash(left: string, right: string) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function cookieOptions(maxAge: number) {
-  let secure = process.env.NODE_ENV === "production";
-  try {
-    const req = getRequest();
-    const forwarded = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const proto = forwarded || new URL(req.url).protocol.replace(":", "");
-    if (proto === "https") secure = true;
-  } catch {
-    secure = process.env.NODE_ENV === "production";
-  }
-  return { httpOnly: true, secure, sameSite: secure ? ("none" as const) : ("lax" as const), path: "/", maxAge };
 }
 
 async function db() {
@@ -114,13 +101,8 @@ export const claimAccountSession = createServerFn({ method: "POST" })
       values (${data.phone}, ${keyHash}, ${now})
       on conflict (phone) do update set key_hash = ${keyHash}, bound_at = ${now}
     `;
-    const token = randomBytes(32).toString("base64url");
-    const expires = now + 12 * 60 * 60 * 1000;
-    await sql`
-      insert into account_sessions (token_hash, phone, expires_at, device_hash)
-      values (${hashValue(token)}, ${data.phone}, ${expires}, ${keyHash})
-    `;
-    setCookie(SESSION_COOKIE, token, cookieOptions(12 * 60 * 60));
+    const { resumeDeviceSession } = await import("@/lib/access.server");
+    await resumeDeviceSession({ phone: data.phone, deviceKey: data.deviceKey });
     return { ok: true as const };
   });
 
@@ -234,6 +216,8 @@ export const eraseAccount = createServerFn({ method: "POST" })
       insert into privacy_requests (phone, kind, note, created_at)
       values (${data.phone}, ${"delete"}, ${"حذف حساب من التطبيق"}, ${Date.now()})
     `.catch(() => undefined);
+    const { clearSessionCookie } = await import("@/lib/access.server");
+    clearSessionCookie();
     deleteCookie(SESSION_COOKIE, { path: "/" });
     return { ok: true as const };
   });

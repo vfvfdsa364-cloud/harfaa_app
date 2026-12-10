@@ -195,3 +195,44 @@ test("owner-guard, device-bind, upload handlers, and asiapay enforce hardened co
   assert.match(asiaSrc, /AbortSignal\.timeout\(GATEWAY_TIMEOUT_MS\)/);
   assert.match(asiaSrc, /host === "asiapay\.iq" \|\| host\.endsWith\("\.asiapay\.iq"\)/);
 });
+
+test("confirmAccessCode verifies 6-digit code in constant time, tracks failures, and blocks foreign empty-device takeover", () => {
+  const src = readFileSync(new URL("./access.server.ts", import.meta.url), "utf8");
+  assert.match(src, /if \(!\/\^\\d\{6\}\$\/\.test\(expectedCode\) \|\| !sameHash\(hashValue\(givenCode\), hashValue\(expectedCode\)\)\) \{/);
+  assert.match(src, /await noteFail\(sql, data\.phone\);/);
+  assert.match(src, /select key_hash from signed_devices where phone = \$\{data\.phone\} and key_hash <> \$\{keyHash\} and revoked_at is null limit 1/);
+  assert.match(src, /export function clearSessionCookie\(\)/);
+  assert.match(src, /export async function signOutAccountSession\(/);
+  assert.match(src, /export async function checkAccountSessionStatus\(/);
+});
+
+test("session readers enforce active signed_devices binding, non-trashed members, signed cookies, and clean cookie clearing", () => {
+  const accessServerSrc = readFileSync(new URL("./access.server.ts", import.meta.url), "utf8");
+  assert.match(accessServerSrc, /select key_hash from signed_devices[\s\S]*where phone = \$\{row\.phone\} and key_hash = \$\{row\.device_hash\} and revoked_at is null/);
+  assert.match(accessServerSrc, /if \(members\[0\]\?\.trashed_at\) return null;/);
+  assert.match(accessServerSrc, /clearSessionCookie\(\);/);
+
+  const sessionFallbackSrc = readFileSync(new URL("./account-session.server.ts", import.meta.url), "utf8");
+  assert.match(sessionFallbackSrc, /select key_hash from signed_devices/);
+  assert.match(sessionFallbackSrc, /select trashed_at from members where phone = \$\{row\.phone\} limit 1/);
+  assert.match(sessionFallbackSrc, /if \(members\[0\]\?\.trashed_at\) return "";/);
+
+  const accountSrc = readFileSync(new URL("./account.ts", import.meta.url), "utf8");
+  assert.match(accountSrc, /await resumeDeviceSession\(\{ phone: data\.phone, deviceKey: data\.deviceKey \}\);/);
+  assert.match(accountSrc, /clearSessionCookie\(\);/);
+  assert.doesNotMatch(accountSrc, /setCookie\(SESSION_COOKIE/);
+});
+
+test("settings and privacy UI enforce server sign-out, unified customer/captain security card, role-matched device keys, and no window.confirm", () => {
+  const settingsSrc = readFileSync(new URL("../routes/settings.tsx", import.meta.url), "utf8");
+  assert.match(settingsSrc, /<AccountSecurityCard/);
+  assert.match(settingsSrc, /checkSessionStatus\(\{ data: \{ phone, deviceKey: key \} \}\)/);
+  assert.match(settingsSrc, /signOutAccount\(\{ data: \{ phone: clean, deviceKey: deviceKey\("customer"\), release: true \} \}\)/);
+  assert.match(settingsSrc, /signOutAccount\(\{ data: \{ phone: clean, deviceKey: key, release: true \} \}\)/);
+  assert.doesNotMatch(settingsSrc, /window\.confirm/);
+
+  const privacySrc = readFileSync(new URL("../routes/privacy.tsx", import.meta.url), "utf8");
+  assert.match(privacySrc, /role === "captain" \? captainDeviceKey\(clean\)\.catch\(\(\) => deviceKey\("captain"\)\) : deviceKey\("customer"\)/);
+  assert.match(privacySrc, /forgetEdition\(role === "captain" \? "captain" : "customer"\);/);
+});
+

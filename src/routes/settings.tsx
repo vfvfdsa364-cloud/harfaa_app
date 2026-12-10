@@ -1,19 +1,18 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Bell, Languages, LogOut, Phone, Share2, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Bell, Languages, LogOut, Phone, Share2, ShieldCheck, SunMedium, Trash2, Type, Wallet, Wrench } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { VehiclePapers } from "@/components/vehicle-papers";
 import { CaptainRegister } from "@/captain/register";
 import { Shell } from "@/components/shell";
 import { SafetyCard } from "@/components/safety";
 import { isIraqiPhone } from "@/lib/phone";
 import { APP_RELEASES, APP_VERSION } from "@/lib/app-admin";
-import { iqd } from "@/lib/format";
 import { waHref } from "@/lib/whatsapp";
 import { shareFullApp } from "@/lib/share";
 import { useT } from "@/lib/i18n";
 import { useApp, type Lang, type ThemeMode } from "@/lib/store";
-import { deviceKey, forgetEdition } from "@/lib/device-key";
-import { lockAccount } from "@/lib/access";
+import { captainDeviceKey, deviceKey, forgetEdition } from "@/lib/device-key";
+import { checkSessionStatus, lockAccount, signOutAccount } from "@/lib/access";
 import { listNotices } from "@/lib/notices";
 import { primeAudio, stopAlarm } from "@/lib/chime";
 import { buildNewOrderFx, buildStatusUpdateFx, emitOrderFx, resetOrderFxDedupe } from "@/lib/order-fx";
@@ -66,8 +65,7 @@ function SettingsPage() {
   const setAvailable = useApp((s) => s.setAvailable);
   const role = useApp((s) => s.role);
   const [shareNote, setShareNote] = useState("");
-  const [deviceNote, setDeviceNote] = useState("");
-  const [lockNote, setLockNote] = useState("");
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [captainForm, setCaptainForm] = useState(false);
   const t = useT();
   const captainMode = role === "captain";
@@ -204,8 +202,23 @@ function SettingsPage() {
             {registered ? "تبديل الرقم" : "سجّل رقمك"}
           </button>
           {registered && (
-            <button type="button" onClick={() => register("", "")} className="h-11 rounded-xl px-4 text-sm font-semibold text-[#c62828] ring-1 ring-[#c62828]">
-              إلغاء التسجيل
+            <button
+              type="button"
+              disabled={logoutBusy}
+              onClick={() => {
+                const clean = phone.replace(/\s/g, "");
+                setLogoutBusy(true);
+                void signOutAccount({ data: { phone: clean, deviceKey: deviceKey("customer"), release: true } })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    forgetEdition("customer");
+                    register("", "");
+                    setLogoutBusy(false);
+                  });
+              }}
+              className="h-11 rounded-xl px-4 text-sm font-semibold text-[#c62828] ring-1 ring-[#c62828] disabled:opacity-60"
+            >
+              {logoutBusy ? "جارٍ الخروج..." : "إلغاء التسجيل"}
             </button>
           )}
         </div>
@@ -233,51 +246,6 @@ function SettingsPage() {
           مشاركة الرابط
         </button>
         {shareNote && <p className="mt-2 text-sm text-stone">{shareNote}</p>}
-      </div>
-      {isIraqiPhone(((captainMode ? captain?.phone : phone) || phone).replace(/\s/g, "")) && (
-      <div className="border-t border-line/50 px-4 py-3.5">
-        <p className="text-sm font-semibold">تأمين الحساب</p>
-        <p className="mt-1 text-sm leading-6 text-stone">الحساب لا يُفتح برقم الهاتف وحده. هذا الجهاز هو المعتمد. أي جهاز آخر يُغلق حتى يوافق فريق حرفة على استمارة جديدة.</p>
-        <button
-          type="button"
-          onClick={() => {
-            const clean = ((captainMode ? captain?.phone : phone) || phone).replace(/\s/g, "");
-            setLockNote("");
-            void lockAccount({ data: { phone: clean, deviceKey: deviceKey() } })
-              .then(() => setLockNote("أُمّن الحساب على هذا الجهاز."))
-              .catch((reason) => setLockNote(reason instanceof Error ? reason.message : "تعذر تأمين الحساب."));
-          }}
-          className="mt-3 h-11 w-full rounded-xl bg-[#123a66] text-sm font-bold text-white"
-        >
-          تأمين الحساب على هذا الجهاز
-        </button>
-        {lockNote && <p className="mt-2 text-sm font-bold text-[#123a66]">{lockNote}</p>}
-      </div>
-      )}
-      <div className="border-t border-line/50 px-4 py-3.5">
-        <button
-          type="button"
-          onClick={() => {
-            if (!window.confirm("مسح الرقم وكل بيانات هذا الجهاز؟ يمكنك التسجيل من جديد.")) return;
-            const clean = ((captainMode ? captain?.phone : phone) || phone).replace(/\s/g, "");
-            const drop = async () => {
-              if (!/^07\d{9}$/.test(clean)) return;
-              const { releaseDevice } = await import("@/lib/access");
-              const { deviceKey } = await import("@/lib/device-key");
-              await releaseDevice({ data: { phone: clean, deviceKey: deviceKey(captainMode ? "captain" : "customer") } }).catch(() => undefined);
-            };
-            void drop().finally(() => {
-              clearDevice();
-              setDeviceNote("تم مسح الرقم وبيانات هذا الجهاز.");
-            });
-          }}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-[#c62828] ring-1 ring-[#c62828]"
-        >
-          <Trash2 className="size-4" />
-          مسح بيانات هذا الجهاز
-        </button>
-        <p className="mt-2 text-center text-xs text-stone">يمسح الرقم وما على هذا الجهاز. يمكنك التسجيل مرة أخرى.</p>
-        {deviceNote && <p className="mt-2 text-center text-sm font-bold text-[#146c36]">{deviceNote}</p>}
       </div>
     </Group>
   );
@@ -335,14 +303,25 @@ function SettingsPage() {
         {captain && (
           <button
             type="button"
+            disabled={logoutBusy}
             onClick={() => {
-              forgetEdition("captain");
-              setCaptain(null);
-              setCaptainForm(false);
+              const clean = captain.phone.replace(/\s/g, "");
+              setLogoutBusy(true);
+              void (async () => {
+                const key = /^07\d{9}$/.test(clean)
+                  ? await captainDeviceKey(clean).catch(() => deviceKey("captain"))
+                  : deviceKey("captain");
+                await signOutAccount({ data: { phone: clean, deviceKey: key, release: true } }).catch(() => undefined);
+              })().finally(() => {
+                forgetEdition("captain");
+                setCaptain(null);
+                setCaptainForm(false);
+                setLogoutBusy(false);
+              });
             }}
-            className="mt-2 h-11 w-full rounded-xl text-sm font-bold text-[#c62828] ring-1 ring-[#c62828]"
+            className="mt-2 h-11 w-full rounded-xl text-sm font-bold text-[#c62828] ring-1 ring-[#c62828] disabled:opacity-60"
           >
-            تسجيل خروج الكابتن
+            {logoutBusy ? "جارٍ تسجيل الخروج..." : "تسجيل خروج الكابتن"}
           </button>
         )}
       </div>
@@ -496,6 +475,11 @@ function SettingsPage() {
         <FcmSwitch phone={phone} captain={captainMode && captain ? captain : null} />
       </Group>
       )}
+      <AccountSecurityCard
+        phone={((captainMode ? captain?.phone : phone) || phone).replace(/\s/g, "")}
+        kind={captainMode ? "captain" : "customer"}
+        onClearDevice={clearDevice}
+      />
       {captainMode ? (
         <>
           {captainBlock}
@@ -536,6 +520,199 @@ function SettingsPage() {
   );
 }
 
+function AccountSecurityCard({
+  phone,
+  kind,
+  onClearDevice,
+}: {
+  phone: string;
+  kind: "customer" | "captain";
+  onClearDevice: () => void;
+}) {
+  const registered = isIraqiPhone(phone);
+  const [status, setStatus] = useState<{
+    verified: boolean;
+    sessionActive: boolean;
+    boundDevices: number;
+    activeSessions: number;
+    exclusive: boolean;
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockNote, setLockNote] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [deviceNote, setDeviceNote] = useState("");
+
+  const resolveKey = useCallback(async () => {
+    if (kind === "captain" && registered) {
+      return captainDeviceKey(phone).catch(() => deviceKey("captain"));
+    }
+    return deviceKey(kind);
+  }, [kind, phone, registered]);
+
+  const verifySession = useCallback(async () => {
+    if (!registered) {
+      setStatus(null);
+      return;
+    }
+    setChecking(true);
+    try {
+      const key = await resolveKey();
+      const row = await checkSessionStatus({ data: { phone, deviceKey: key } });
+      setStatus(row);
+    } catch {
+      setStatus(null);
+    } finally {
+      setChecking(false);
+    }
+  }, [phone, registered, resolveKey]);
+
+  useEffect(() => {
+    void verifySession();
+  }, [verifySession]);
+
+  return (
+    <Group title="أمان الحساب والجلسة" open={registered}>
+      <div className="space-y-3 px-4 py-3.5">
+        <div className="flex items-start gap-3">
+          <IconBubble>
+            <ShieldCheck className="size-4" />
+          </IconBubble>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              {kind === "captain" ? "حماية حساب الكابتن" : "حماية حساب الزبون"}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-stone">
+              المصادقة تعتمد على عاملين: رقم الهاتف العراقي ومفتاح جهاز مشفّر مع جلسة خادم موقّعة لا يقرؤها المتصفح.
+            </p>
+          </div>
+        </div>
+
+        {registered ? (
+          <div className="grid gap-2 rounded-2xl bg-sand/60 p-3 text-xs ring-1 ring-line/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-stone">ربط هذا الجهاز</span>
+              <span className={cn("font-bold", status?.verified ? "text-[#146c36]" : "text-[#9f1d1d]")}>
+                {checking ? "جارٍ التحقق..." : status?.verified ? "جهاز موثّق ومرتبط" : "يحتاج تأكيد الجهاز"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-stone">جلسة الخادم</span>
+              <span className={cn("font-bold", status?.sessionActive ? "text-[#146c36]" : "text-stone")}>
+                {checking ? "..." : status?.sessionActive ? "نشطة وموقّعة (HttpOnly)" : "غير مفعّلة"}
+              </span>
+            </div>
+            {status?.verified && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-stone">الأجهزة المرتبطة</span>
+                <span className="font-bold text-ink">
+                  {status.exclusive ? "هذا الجهاز فقط (مؤمَّن)" : `${status.boundDevices} أجهزة`}
+                </span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="rounded-xl bg-sand/50 px-3 py-2 text-xs text-stone">
+            سجّل رقمك أولاً لتفعيل ربط الجهاز وحماية الجلسة.
+          </p>
+        )}
+
+        {registered && (
+          <div className="grid gap-2">
+            <button
+              type="button"
+              disabled={lockBusy}
+              onClick={() => {
+                setLockNote("");
+                setLockBusy(true);
+                void (async () => {
+                  const key = await resolveKey();
+                  await lockAccount({ data: { phone, deviceKey: key } });
+                  setLockNote("أُمّن الحساب على هذا الجهاز فقط وأُلغيت الجلسات الأخرى.");
+                  await verifySession();
+                })()
+                  .catch((reason) => setLockNote(reason instanceof Error ? reason.message : "تعذر تأمين الحساب."))
+                  .finally(() => setLockBusy(false));
+              }}
+              className="h-11 w-full rounded-xl bg-[#123a66] text-sm font-bold text-white disabled:opacity-60"
+            >
+              {lockBusy ? "جارٍ التأمين..." : "تأمين الحساب على هذا الجهاز فقط"}
+            </button>
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => void verifySession()}
+              className="h-10 w-full rounded-xl bg-[#e7f1fa] text-xs font-bold text-[#123a66] disabled:opacity-60"
+            >
+              {checking ? "جارٍ الفحص..." : "إعادة التحقق من صحة الجلسة"}
+            </button>
+            {lockNote && <p className="text-xs font-bold text-[#123a66]">{lockNote}</p>}
+          </div>
+        )}
+
+        <div className="border-t border-line/50 pt-3">
+          {!confirmClear ? (
+            <button
+              type="button"
+              onClick={() => {
+                setDeviceNote("");
+                setConfirmClear(true);
+              }}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-[#c62828] ring-1 ring-[#c62828]"
+            >
+              <Trash2 className="size-4" />
+              مسح بيانات هذا الجهاز وإنهاء الجلسة
+            </button>
+          ) : (
+            <div className="grid gap-2 rounded-2xl bg-[#fdeeee] p-3 ring-1 ring-[#c62828]/30">
+              <p className="text-xs font-bold text-[#9f1d1d]">
+                تأكيد مسح الرقم وإلغاء جلسة هذا الجهاز من الخادم؟ يمكنك التسجيل من جديد لاحقاً.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={clearing}
+                  onClick={() => {
+                    setClearing(true);
+                    void (async () => {
+                      if (registered) {
+                        const key = await resolveKey();
+                        await signOutAccount({ data: { phone, deviceKey: key, release: true } }).catch(() => undefined);
+                      } else {
+                        await signOutAccount({ data: {} }).catch(() => undefined);
+                      }
+                    })().finally(() => {
+                      onClearDevice();
+                      setStatus(null);
+                      setConfirmClear(false);
+                      setClearing(false);
+                      setDeviceNote("تم إنهاء الجلسة ومسح بيانات هذا الجهاز.");
+                    });
+                  }}
+                  className="h-10 rounded-xl bg-[#c62828] text-xs font-bold text-white disabled:opacity-60"
+                >
+                  {clearing ? "جارٍ المسح..." : "نعم، امسح الآن"}
+                </button>
+                <button
+                  type="button"
+                  disabled={clearing}
+                  onClick={() => setConfirmClear(false)}
+                  className="h-10 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-center text-xs text-stone">يُلغي الجلسة على الخادم ويمسح بيانات هذا الجهاز.</p>
+          {deviceNote && <p className="mt-2 text-center text-xs font-bold text-[#146c36]">{deviceNote}</p>}
+        </div>
+      </div>
+    </Group>
+  );
+}
+
 function AdminMail() {
   const role = useApp((s) => s.role);
   const trialOpen = useApp((s) => s.trialOpen);
@@ -545,8 +722,20 @@ function AdminMail() {
   useEffect(() => {
     const clean = phone.replace(/\s/g, "");
     if (!/^07\d{9}$/.test(clean)) return;
-    void listNotices({ data: { phone: clean, deviceKey: deviceKey() } }).then(setRows).catch(() => setRows([]));
-  }, [phone]);
+    let alive = true;
+    const keyPromise = role === "captain" ? captainDeviceKey(clean).catch(() => deviceKey("captain")) : Promise.resolve(deviceKey("customer"));
+    void keyPromise
+      .then((key) => listNotices({ data: { phone: clean, deviceKey: key } }))
+      .then((next) => {
+        if (alive) setRows(next);
+      })
+      .catch(() => {
+        if (alive) setRows([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [phone, role]);
   const count = rows.length + (guide ? 1 : 0);
   return (
     <details className="group mt-3 overflow-hidden rounded-2xl bg-paper text-ink ring-1 ring-line">
