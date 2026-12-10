@@ -59,6 +59,15 @@ function AppBody() {
     migrateLocalKeys(read, write, remove);
     document.body.dataset.booted = "1";
     try {
+      const current = new URL(window.location.href);
+      if (current.searchParams.has("fresh")) {
+        current.searchParams.delete("fresh");
+        window.history.replaceState(window.history.state, "", `${current.pathname}${current.search}${current.hash}`);
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
       const note = sessionStorage.getItem("harfaa-fault");
       if (note) {
         sessionStorage.removeItem("harfaa-fault");

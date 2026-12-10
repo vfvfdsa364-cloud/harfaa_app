@@ -50,7 +50,7 @@ export function WorkBoard({
 
 export function HomeReturn({ to, label }: { to: "/" | "/captain"; label: string }) {
   return (
-    <Link to={to} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#10233d] text-sm font-bold text-white">
+    <Link replace to={to} className="mt-3 flex h-12 items-center justify-center rounded-xl bg-[#10233d] text-sm font-bold text-white">
       {label}
     </Link>
   );

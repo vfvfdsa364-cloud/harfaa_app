@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { APP_VERSION, TRIAL_FREE } from "@/lib/app-admin";
+import { APP_BUILD_ID, APP_VERSION, TRIAL_FREE } from "@/lib/app-admin";
 import { banLabel } from "@/lib/ban-reasons";
 import { tradeFromDossier } from "@/data/catalog";
 
@@ -28,7 +28,7 @@ export const setAppPower = createServerFn({ method: "POST" })
   });
 
 export const getRelease = createServerFn({ method: "GET" }).handler(async () => {
-  return { version: APP_VERSION };
+  return { version: APP_VERSION, buildId: APP_BUILD_ID };
 });
 
 export const getControl = createServerFn({ method: "POST" }).handler(async () => {

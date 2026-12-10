@@ -207,6 +207,18 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
     return new Response(html, { status: result.status, statusText: result.statusText, headers });
   }
   headers.set("content-security-policy", pageCsp("", path.startsWith("/pay/") ? "pay" : "page"));
-  if (type.includes("text/html")) headers.set("cache-control", "no-store, no-cache, must-revalidate");
+  const freshAsset =
+    path === "/sw.js" ||
+    path === "/captain/sw.js" ||
+    path === "/owner/sw.js" ||
+    path === "/sw-register.js" ||
+    path === "/boot.js" ||
+    path === "/manifest.json" ||
+    path === "/captain.webmanifest" ||
+    path === "/owner.webmanifest" ||
+    path.startsWith("/_serverFn");
+  if (type.includes("text/html") || freshAsset) {
+    headers.set("cache-control", "no-store, no-cache, must-revalidate");
+  }
   return new Response(result.body, { status: result.status, statusText: result.statusText, headers });
 }

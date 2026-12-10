@@ -31,6 +31,7 @@ import com.google.android.play.core.integrity.IntegrityTokenRequest
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var wentBackgroundAt: Long = 0L
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
         web.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
         if (Build.VERSION.SDK_INT >= 26) web.settings.safeBrowsingEnabled = true
 
         web.webViewClient = object : WebViewClient() {
@@ -81,6 +83,11 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
                 }
                 return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                view?.clearHistory()
             }
         }
 
@@ -115,8 +122,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (this@MainActivity::web.isInitialized && web.canGoBack()) web.goBack()
-                else finish()
+                exitAppDirectly()
             }
         })
 
@@ -128,13 +134,46 @@ class MainActivity : AppCompatActivity() {
         setContentView(web)
         web.addJavascriptInterface(HarfaaAlert(this), "HarfaaAlert")
         explainThenAsk()
+        if (isOnline()) web.clearCache(false)
         web.loadUrl(startUrl(intent?.data))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        wentBackgroundAt = System.currentTimeMillis()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        if (!this::web.isInitialized) return
+        web.clearHistory()
+        if (!isOnline()) return
+        web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        web.clearCache(false)
+        if (isTrustedPage()) {
+            web.evaluateJavascript(
+                "window.dispatchEvent(new Event('harfaa:app-resume'));",
+                null,
+            )
+        } else if (wentBackgroundAt > 0L) {
+            web.loadUrl(startUrl(null))
+        }
+    }
+
+    internal fun exitAppDirectly() {
+        if (this::web.isInitialized) web.clearHistory()
+        if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask()
+        else finish()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
         val target = intent?.data
+        if (isOnline() && this::web.isInitialized) {
+            web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            web.clearCache(false)
+        }
         if (target != null && isAppHost(target)) {
             web.loadUrl(target.toString())
         } else if (target == null && this::web.isInitialized) {

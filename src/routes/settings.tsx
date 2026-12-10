@@ -7,6 +7,7 @@ import { Shell } from "@/components/shell";
 import { SafetyCard } from "@/components/safety";
 import { isIraqiPhone } from "@/lib/phone";
 import { APP_RELEASES, APP_VERSION } from "@/lib/app-admin";
+import { exitAppDirectly } from "@/lib/fresh-load";
 import { waHref } from "@/lib/whatsapp";
 import { shareFullApp } from "@/lib/share";
 import { useT } from "@/lib/i18n";
@@ -503,6 +504,7 @@ function SettingsPage() {
           type="button"
           onClick={() => {
             stopAlarm();
+            if (exitAppDirectly()) return;
             setAway(true);
             window.setTimeout(() => window.close(), 240);
           }}

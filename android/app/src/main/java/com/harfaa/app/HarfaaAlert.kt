@@ -23,6 +23,14 @@ class HarfaaAlert(private val activity: MainActivity) {
         }
     }
 
+    @JavascriptInterface
+    fun exitApp() {
+        activity.runOnUiThread {
+            if (!activity.isTrustedPage()) return@runOnUiThread
+            activity.exitAppDirectly()
+        }
+    }
+
     private fun show(title: String, body: String) {
         val channelId = "harfaa-orders-urgent"
         val manager = activity.getSystemService(NotificationManager::class.java) ?: return

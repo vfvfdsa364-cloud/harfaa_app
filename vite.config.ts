@@ -191,6 +191,13 @@ export default defineConfig(({ command, isPreview }) => ({
     tsconfigPaths: true,
     dedupe: ["react", "react-dom", "@tanstack/react-router", "@tanstack/react-start"],
   },
+  define: {
+    __HARFAA_BUILD_ID__: JSON.stringify(
+      command === "build"
+        ? (process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || Date.now().toString(36)).slice(0, 24)
+        : "dev",
+    ),
+  },
   build: {
     sourcemap: false,
   },

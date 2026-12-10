@@ -25,7 +25,8 @@ import { readGps } from "@/lib/geo";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
 import { getControl, getRelease } from "@/lib/control";
 import { applyFactoryWipe } from "@/lib/factory-wipe";
-import { APP_VERSION } from "@/lib/app-admin";
+import { APP_BUILD_ID, APP_VERSION } from "@/lib/app-admin";
+import { applySeamlessUpdate, stripFreshQueryParam } from "@/lib/fresh-load";
 import { formWarn } from "@/lib/form-warn";
 import { deviceKey } from "@/lib/device-key";
 import { useT } from "@/lib/i18n";
@@ -224,30 +225,80 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   }, []);
 
   useEffect(() => {
+    stripFreshQueryParam();
+  }, []);
+
+  useEffect(() => {
     if (!ready) return;
     let stop = false;
-    void getRelease()
-      .then(async (row) => {
-        if (stop) return;
-        const remote = row.version || APP_VERSION;
-        setLatest(remote);
-        let waiting = false;
-        if ("serviceWorker" in navigator) {
-          const reg = await navigator.serviceWorker.getRegistration();
-          await reg?.update().catch(() => undefined);
-          waiting = Boolean(reg?.waiting);
-        }
-        if (!stop) {
-          const old = waiting || behind(APP_VERSION, remote);
+    let lastEntryCheck = 0;
+
+    const syncOnEntry = (force = false) => {
+      if (stop) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastEntryCheck < 6000) return;
+      lastEntryCheck = now;
+
+      void getControl()
+        .then((row) => {
+          if (stop) return;
+          useApp.getState().setFeeRate(row.feeRate);
+          useApp.getState().setTrialOpen(row.trialOpen);
+          applyFactoryWipe(row.customerWipe, row.captainWipe);
+        })
+        .catch(() => undefined);
+
+      void getRelease()
+        .then(async (row) => {
+          if (stop) return;
+          const remote = row.version || APP_VERSION;
+          const remoteBuild = "buildId" in row && typeof row.buildId === "string" ? row.buildId : remote;
+          setLatest(remote);
+          let waiting = false;
+          if ("serviceWorker" in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration();
+            await reg?.update().catch(() => undefined);
+            waiting = Boolean(reg?.waiting);
+          }
+          if (stop) return;
+          const buildChanged = Boolean(remoteBuild && APP_BUILD_ID !== "dev" && remoteBuild !== APP_BUILD_ID);
+          const old = waiting || behind(APP_VERSION, remote) || buildChanged;
           setRelease(old ? "old" : "ok");
-          if (old) setNoteOpen(true);
-        }
-      })
-      .catch(() => {
-        if (!stop) setRelease("ok");
-      });
+          if (old) {
+            const updated = await applySeamlessUpdate(`${remote}:${remoteBuild}`);
+            if (!updated && !stop) setNoteOpen(true);
+          }
+        })
+        .catch(() => {
+          if (!stop) setRelease("ok");
+        });
+    };
+
+    syncOnEntry(true);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncOnEntry(false);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      syncOnEntry(Boolean(event.persisted));
+    };
+    const onFocus = () => syncOnEntry(false);
+    const onOnline = () => syncOnEntry(true);
+    const onAppResume = () => syncOnEntry(true);
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("harfaa:app-resume", onAppResume);
     return () => {
       stop = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("harfaa:app-resume", onAppResume);
     };
   }, [ready]);
 
@@ -261,17 +312,6 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
     document.documentElement.lang = lang === "en" ? "en" : lang === "ckb" ? "ckb" : "ar";
     document.documentElement.dir = lang === "en" ? "ltr" : "rtl";
   }, [lang]);
-
-  useEffect(() => {
-    if (!ready) return;
-    void getControl()
-      .then((row) => {
-        useApp.getState().setFeeRate(row.feeRate);
-        useApp.getState().setTrialOpen(row.trialOpen);
-        applyFactoryWipe(row.customerWipe, row.captainWipe);
-      })
-      .catch(() => undefined);
-  }, [ready]);
 
   useEffect(() => {
     if (!ready || !needGps || away) return;
@@ -402,7 +442,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
       if (!data || (data.type !== "hirfa-pull" && data.type !== "hirfa-open" && data.type !== "harfaa-pull" && data.type !== "harfaa-open")) return;
       if (data.type === "hirfa-open" || data.type === "harfaa-open") {
         useApp.getState().setRole("captain");
-        if (!window.location.pathname.startsWith("/captain")) void navigate({ to: "/captain/jobs" });
+        if (!window.location.pathname.startsWith("/captain")) void navigate({ to: "/captain/jobs", replace: true });
       }
       delay = 2000;
       void tick();
@@ -456,6 +496,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
           type="button"
           onClick={() => {
             setAway(false);
+            window.dispatchEvent(new Event("harfaa:app-resume"));
             void useApp.getState().locate(true);
           }}
           className="mt-6 h-12 rounded-xl bg-[#146c36] px-6 font-bold text-white"
@@ -493,6 +534,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
           )}
         >
           <Link
+            replace
             to={captainMode ? "/captain" : "/"}
             onClick={(event) => {
               if (!toolsVisible) {
@@ -522,6 +564,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 const active = item.to === "/" || item.to === "/captain" ? path === item.to : path.startsWith(item.to);
                 return (
                   <Link
+                    replace
                     key={item.to}
                     to={item.to}
                     className={cn(
@@ -554,6 +597,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
               />
               <CityButton onOpenChange={setCityOpen} tabIndex={toolsVisible ? 0 : -1} />
               <Link
+                replace
                 to="/settings"
                 tabIndex={toolsVisible ? 0 : -1}
                 aria-label={t("settings.title")}
@@ -583,6 +627,7 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
             return (
               <li key={item.to}>
                 <Link
+                  replace
                   to={item.to}
                   className={cn("harfaa-tap relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium", active ? "text-[#146c36]" : "text-[#c62828]")}
                 >
@@ -734,7 +779,15 @@ function ReleaseNote({
         </p>
         <div className="flex shrink-0 gap-2">
           {old && (
-            <button type="button" onClick={() => window.location.reload()} className="h-9 rounded-lg bg-white px-3 text-sm font-bold text-[#9f1d1d]">
+            <button
+              type="button"
+              onClick={() => {
+                void applySeamlessUpdate(`${latest}:${Date.now()}`).then((ok) => {
+                  if (!ok) window.location.reload();
+                });
+              }}
+              className="h-9 rounded-lg bg-white px-3 text-sm font-bold text-[#9f1d1d]"
+            >
               تحديث
             </button>
           )}

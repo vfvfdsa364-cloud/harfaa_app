@@ -236,3 +236,28 @@ test("settings and privacy UI enforce server sign-out, unified customer/captain 
   assert.match(privacySrc, /forgetEdition\(role === "captain" \? "captain" : "customer"\);/);
 });
 
+test("direct exit and automatic entry update are wired across Android, PWA, and Web shell", () => {
+  const mainActivity = readFileSync(new URL("../../android/app/src/main/java/com/harfaa/app/MainActivity.kt", import.meta.url), "utf8");
+  assert.match(mainActivity, /exitAppDirectly\(\)/);
+  assert.match(mainActivity, /finishAndRemoveTask\(\)/);
+  assert.match(mainActivity, /WebSettings\.LOAD_NO_CACHE/);
+  assert.match(mainActivity, /override fun onRestart\(\)/);
+  assert.match(mainActivity, /view\?\.clearHistory\(\)/);
+  assert.doesNotMatch(mainActivity, /web\.canGoBack\(\)/);
+
+  const alertBridge = readFileSync(new URL("../../android/app/src/main/java/com/harfaa/app/HarfaaAlert.kt", import.meta.url), "utf8");
+  assert.match(alertBridge, /fun exitApp\(\)/);
+  assert.match(alertBridge, /activity\.isTrustedPage\(\)/);
+
+  const swReg = readFileSync(new URL("../../public/sw-register.js", import.meta.url), "utf8");
+  assert.match(swReg, /controllerchange/);
+  assert.match(swReg, /harfaa:app-resume/);
+  assert.match(swReg, /location\.replace\(location\.href\)/);
+
+  const shellSrc = readFileSync(new URL("../components/shell.tsx", import.meta.url), "utf8");
+  assert.match(shellSrc, /applySeamlessUpdate/);
+  assert.match(shellSrc, /harfaa:app-resume/);
+  assert.match(shellSrc, /<Link\s+replace\s+to="\/settings"/);
+});
+
+

@@ -5,9 +5,13 @@ export const TRIAL_UNTIL = "2027-02-07";
 export const TRIAL_NOTICE = "يقتصر دور حرفة على الوساطة. عقد العمل وآثاره بين الزبون والكابتن وحدهما، ولا يكون فريق حرفة رباً للعمل ولا ضامناً ولا طرفاً في العقد.";
 export const TRIAL_UNTIL_NOTE = "كل مطالبة عن العمل تُوجَّه إلى الطرف الآخر، من غير إسقاط حق لا يجوز التنازل عنه.";
 export const TRIAL_FREE = false;
-export const APP_VERSION = "1.4.50";
+declare const __HARFAA_BUILD_ID__: string | undefined;
+
+export const APP_VERSION = "1.4.51";
+export const APP_BUILD_ID = typeof __HARFAA_BUILD_ID__ === "string" && __HARFAA_BUILD_ID__ ? __HARFAA_BUILD_ID__ : APP_VERSION;
 
 export const APP_RELEASES = [
+  { version: "1.4.51", note: "خروج مباشر من التطبيق دون طبقات متراكمة، وتحديث تلقائي فوري للتطبيق والموقع عند كل دخول." },
   { version: "1.4.50", note: "مسح بيانات الجهاز لا يُظهر التحذير إذا كان الحساب سليماً، وأيقونة الملف صارت داخل الإعدادات." },
   { version: "1.4.49", note: "الحرفي الموافق عليه في لوحة المالك يظهر للزبون." },
   { version: "1.4.48", note: "عمولة ١٠٪ تظهر على الطلب المكتمل بعد خصمها من المحفظة." },

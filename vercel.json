@@ -53,6 +53,12 @@
       ]
     },
     {
+      "source": "/(sw\\.js|captain/sw\\.js|owner/sw\\.js|sw-register\\.js|boot\\.js|manifest\\.json|captain\\.webmanifest|owner\\.webmanifest)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
+      ]
+    },
+    {
       "source": "/owner(.*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
