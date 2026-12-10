@@ -1046,9 +1046,10 @@ export const openDossier = createServerFn({ method: "POST" })
     const row = rows[0];
     const paper = papers[0];
     if (!row && !paper) throw new Error("لا يوجد مستمسك لهذا الرقم");
-    const portrait = row?.portrait?.startsWith("data:image/") ? row.portrait : "";
-    const pdf = row?.pdf_data?.startsWith("data:application/pdf") ? row.pdf_data : "";
-    const doc = paper?.doc_data?.startsWith("data:") ? paper.doc_data : "";
+    const { isSafeDocumentDataUrl, isSafeImageDataUrl, isSafePdfDataUrl } = await import("@/lib/security");
+    const portrait = isSafeImageDataUrl(row?.portrait) ? row!.portrait : "";
+    const pdf = isSafePdfDataUrl(row?.pdf_data) ? row!.pdf_data : "";
+    const doc = isSafeDocumentDataUrl(paper?.doc_data) ? paper!.doc_data : "";
     return { phone: data.phone, portrait, pdf, doc, docName: paper?.doc_name || "المستند", summary: row?.summary ?? "" };
   });
 

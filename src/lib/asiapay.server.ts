@@ -38,11 +38,14 @@ async function signed(method: string, biz: Record<string, string>, secret: strin
   return { ...body, sign };
 }
 
+const GATEWAY_TIMEOUT_MS = 15_000;
+
 async function token(row: ReturnType<typeof config>) {
   const response = await fetch(`${row.base}/payment/gateway/payment/v1/token`, {
     method: "POST",
     headers: { "content-type": "application/json", "X-APP-Key": row.appKey },
     body: JSON.stringify({ appSecret: row.appSecret }),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const payload = (await response.json().catch(() => null)) as { token?: unknown } | null;
   const raw = String(payload?.token ?? "").trim();
@@ -50,11 +53,19 @@ async function token(row: ReturnType<typeof config>) {
   return raw.toLowerCase().startsWith("bearer ") ? raw : `Bearer ${raw}`;
 }
 
-function redirectOf(payload: unknown) {
+function redirectOf(payload: unknown, base: string) {
   if (!payload || typeof payload !== "object") return "";
   const biz = (payload as { biz_content?: { redirect_url?: unknown } }).biz_content;
-  const url = String(biz?.redirect_url ?? "");
-  return url.startsWith("https://") ? url : "";
+  const raw = String(biz?.redirect_url ?? "").trim();
+  try {
+    const parsed = new URL(raw);
+    const baseHost = new URL(base).hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    const trusted = host === baseHost || host === "asiapay.iq" || host.endsWith(".asiapay.iq");
+    return parsed.protocol === "https:" && trusted ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 export async function startAsiaTopup(amount: number, deviceKey: string) {
@@ -103,9 +114,10 @@ export async function startAsiaTopup(amount: number, deviceKey: string) {
     method: "POST",
     headers: { "content-type": "application/json", "X-APP-Key": row.appKey, authorization: access },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const payload = await response.json().catch(() => null);
-  const redirectUrl = redirectOf(payload);
+  const redirectUrl = redirectOf(payload, row.base);
   if (!response.ok || !redirectUrl) {
     await sql`update asiapay_payments set status = ${"FAILED"}, updated_at = ${Date.now()} where id = ${id} and user_id = ${actor.phone}`;
     throw new Error("تعذر إتمام الدفع");
@@ -146,6 +158,7 @@ export async function confirmAsiaTopup(orderId: string, deviceKey: string) {
     method: "POST",
     headers: { "content-type": "application/json", "X-APP-Key": row.appKey, authorization: access },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !paid(payload, Number(payment.amount))) {

@@ -207,3 +207,36 @@ export function safeNotificationText(data: { body?: unknown; title?: unknown }) 
   const body = typeof data.body === "string" ? data.body.replace(/[<>]/g, "").slice(0, 180) : "";
   return body || "لديك إشعار جديد من تطبيق حرفة";
 }
+
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_PDF_DATA_URL = /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i;
+
+export function isSafeImageDataUrl(value: unknown) {
+  return typeof value === "string" && SAFE_IMAGE_DATA_URL.test(value);
+}
+
+export function isSafePdfDataUrl(value: unknown) {
+  return typeof value === "string" && SAFE_PDF_DATA_URL.test(value);
+}
+
+export function isSafeDocumentDataUrl(value: unknown) {
+  return isSafeImageDataUrl(value) || isSafePdfDataUrl(value);
+}
+
+export function isCrossSitePost(input: { origin: string; referer?: string; secFetchSite?: string; host: string; path?: string }) {
+  const origin = input.origin.trim();
+  if (origin) return foreignOrigin(origin, input.host);
+  const path = (input.path ?? "").split("?")[0] || "";
+  if (path === "/pay/zaincash/notify") return false;
+  const referer = (input.referer ?? "").trim();
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (foreignOrigin(refOrigin, input.host)) return true;
+    } catch {
+      return true;
+    }
+  }
+  return (input.secFetchSite ?? "").trim().toLowerCase() === "cross-site";
+}
+

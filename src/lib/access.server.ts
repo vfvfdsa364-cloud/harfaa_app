@@ -2,7 +2,7 @@ import { createHmac, createHash, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
-import { lockoutMs } from "@/lib/security";
+import { consumeRate, lockoutMs, type RateBucket } from "@/lib/security";
 import { readOpenDeskRows } from "@/lib/desk-rows";
 import { toIraqiPhone } from "@/lib/phone";
 
@@ -13,6 +13,7 @@ const RESEND_MS = 15 * 60 * 1000;
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
 const LATER = "محاولات كثيرة. حاول لاحقاً.";
+const accessSendHits = new Map<string, RateBucket>();
 
 type Role = "customer" | "captain" | "owner";
 
@@ -928,6 +929,10 @@ export async function askDeskFix(data: { phone: string; purpose: "customer" | "c
 
 export async function sendAccessCode(data: { phone: string; purpose: "customer" | "captain"; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean }) {
     const sql = await db();
+    const now = Date.now();
+    const ipGate = consumeRate(accessSendHits, `send-ip:${hashValue(clientIp())}`, 15, 10 * 60 * 1000, now);
+    const phoneGate = consumeRate(accessSendHits, `send-phone:${data.phone}`, 8, 10 * 60 * 1000, now);
+    if (!ipGate.ok || !phoneGate.ok) throw new Error(LATER);
     const given = String(data.name ?? "").replace(/\s+/g, " ").trim();
     if (given.length < 2) throw new Error(data.purpose === "captain" ? "اكتب اسم الكابتن." : "اكتب الاسم أو الكنية.");
     if (data.purpose === "captain") {
@@ -936,7 +941,6 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       const facts = await captainFacts(String(data.address ?? ""));
       if (facts.gaps.length) throw new Error(`الاستمارة ناقصة: ${facts.gaps.join(" و")}. أكملها قبل الإرسال.`);
     }
-    const now = Date.now();
     await deskReady(sql);
     const { accountNameClash } = await import("@/lib/account-name");
     const members = await sql<{ role: string; name: string; trashed_at: number | null }>`
@@ -947,21 +951,40 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       select name, created_at, approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `;
     const desk = open[0];
+    let deviceHash = "";
+    if (data.deviceKey) {
+      try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
+    }
+    const activeDevices = await sql<{ key_hash: string }>`
+      select key_hash from signed_devices where phone = ${data.phone} and revoked_at is null
+    `.catch(() => []);
+    const ownedByCallerDevice = Boolean(deviceHash && activeDevices.some((row) => sameHash(row.key_hash, deviceHash)));
+    const boundToOtherDevice = Boolean(activeDevices.length > 0 && !ownedByCallerDevice);
+    const deskForeign = Boolean(desk?.device_hash && (!deviceHash || !sameHash(desk.device_hash, deviceHash)));
+    if (data.revise) {
+      const session = await readActor().catch(() => null);
+      const ownsSession = Boolean(session && (session.phone === data.phone || session.role === "owner"));
+      const ownsDesk = Boolean(deviceHash && desk?.device_hash && sameHash(desk.device_hash, deviceHash) && !boundToOtherDevice);
+      if (!ownsSession && !ownedByCallerDevice && !ownsDesk) {
+        throw new Error("هذه العملية لصاحب الحساب فقط.");
+      }
+    }
     const role = data.purpose === "captain" ? "captain" : "customer";
     const live = Boolean(desk && Number(desk.approved_at) > 0 && !(Number(desk.rejected_at) > 0));
     const memberLive = Boolean(member && !member.trashed_at && (member.role === role || member.role === "owner"));
     const prior = String(desk?.name || (memberLive ? member?.name : "") || "");
     const clash = accountNameClash({ given, prior, live: live || (memberLive && !desk), revise: Boolean(data.revise) });
     if (clash === "clash") throw new Error("هذا الرقم مربوط باسم واحد. لا يُفتح حساب ثانٍ. عدّل الملف من الإعدادات.");
-    if (clash === "same" && memberLive) return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
+    if (clash === "same" && memberLive) {
+      if (boundToOtherDevice || deskForeign) {
+        throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
+      }
+      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
+    }
     const codeRow = await sql<{ expires_at: number; used_at: number | null }>`
       select expires_at, used_at from sms_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `.catch(() => []);
     const sms = codeRow[0];
-    let deviceHash = "";
-    if (data.deviceKey) {
-      try { deviceHash = hashValue(validKey(data.deviceKey)); } catch { deviceHash = ""; }
-    }
     if (deviceHash && !data.revise) {
       const clashDevice = await sql<{ phone: string }>`
         select phone from desk_codes
@@ -971,9 +994,12 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       `;
       if (clashDevice[0]) throw new Error("هذا الجهاز مربوط بحساب آخر من نفس النوع.");
     }
+    if (!data.revise && (boundToOtherDevice || deskForeign)) {
+      throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
+    }
     if (!data.revise && desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
-      if (deviceHash && desk.device_hash !== deviceHash) {
-        await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose}`;
+      if (deviceHash && !desk.device_hash) {
+        await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
       }
       return { ok: true as const, state: "approved" as const, code: desk.code || "000000", retryAt: now, expiresAt: Number(sms.expires_at) };
     }

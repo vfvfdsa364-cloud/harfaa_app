@@ -1,6 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
-import { setResponseStatus } from "@tanstack/react-start/server";
-import { consumeRate, type RateBucket } from "@/lib/security";
+import { getRequestIP, setResponseStatus } from "@tanstack/react-start/server";
+import { consumeRate, failureDelayMs, type RateBucket } from "@/lib/security";
 
 const hits = new Map<string, RateBucket>();
 const WINDOW_MS = 10 * 60 * 1000;
@@ -9,6 +9,14 @@ const CODE_MS = 15 * 60 * 1000;
 
 function hashValue(value: string) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function clientIp() {
+  try {
+    return getRequestIP({ xForwardedFor: true }) || "0";
+  } catch {
+    return "0";
+  }
 }
 
 function cleanPhone(value: string) {
@@ -225,6 +233,11 @@ export async function redeemDeviceCode(phoneRaw: string, deviceKey: string, code
   const sql = await db();
   if (await locked(sql, phone)) throw new Error("محاولات كثيرة. حاول لاحقاً.");
   const now = Date.now();
+  const ipGate = consumeRate(hits, `code-ip:${hashValue(clientIp())}`, 8, WINDOW_MS, now);
+  if (!ipGate.ok) {
+    setResponseStatus(429);
+    throw new Error("محاولات كثيرة. حاول لاحقاً.");
+  }
   const gate = consumeRate(hits, `code:${phone}`, 5, WINDOW_MS, now);
   if (!gate.ok) {
     await sql`
@@ -240,11 +253,17 @@ export async function redeemDeviceCode(phoneRaw: string, deviceKey: string, code
     select expires_at, used_at from device_link_codes where code_hash = ${codeHash} limit 1
   `;
   const row = rows[0];
-  if (!row || row.used_at || Number(row.expires_at) < now) throw new Error("الرمز غير صالح أو انتهت مدته.");
+  if (!row || row.used_at || Number(row.expires_at) < now) {
+    await new Promise((resolve) => setTimeout(resolve, failureDelayMs()));
+    throw new Error("الرمز غير صالح أو انتهت مدته.");
+  }
   const claimed = await sql<{ code_hash: string }>`
     update device_link_codes set used_at = ${now} where code_hash = ${codeHash} and used_at is null returning code_hash
   `;
-  if (!claimed[0]) throw new Error("الرمز غير صالح أو انتهت مدته.");
+  if (!claimed[0]) {
+    await new Promise((resolve) => setTimeout(resolve, failureDelayMs()));
+    throw new Error("الرمز غير صالح أو انتهت مدته.");
+  }
   const keyHash = hashValue(key);
   await sealDevice(sql, phone, keyHash);
   await log(sql, phone, keyHash, "code");

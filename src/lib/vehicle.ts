@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { isSafeDocumentDataUrl, isSafeImageDataUrl, isSafePdfDataUrl } from "@/lib/security";
 
 export const saveVehiclePaper = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
@@ -33,9 +34,9 @@ export const saveVehiclePaper = createServerFn({ method: "POST" })
     const vehicle = Boolean(kind || model || plate || chassis);
     if (vehicle && (!kind || !model || !color || !plate || !holder)) throw new Error("أكمل بيانات المركبة.");
     if (vehicle && !/^[A-Z0-9]{6,20}$/.test(chassis)) throw new Error("رقم الشاصي من 6 إلى 20 حرفاً أو رقماً.");
-    if (vehicle && (!docName || !docData.startsWith("data:"))) throw new Error("ارفع المستند أو العقد.");
-    if (!portrait.startsWith("data:image/")) throw new Error("أرفق صورة شخصية واضحة.");
-    if (!pdf.startsWith("data:application/pdf")) throw new Error("تعذر إنشاء ملف PDF.");
+    if (vehicle && (!docName || !isSafeDocumentDataUrl(docData))) throw new Error("ارفع المستند أو العقد بصيغة صورة أو PDF.");
+    if (!isSafeImageDataUrl(portrait)) throw new Error("أرفق صورة شخصية واضحة.");
+    if (!isSafePdfDataUrl(pdf)) throw new Error("تعذر إنشاء ملف PDF.");
     if (docData.length > 450_000 || portrait.length > 180_000 || pdf.length > 550_000) {
       throw new Error("الملف كبير. استخدم صورة أوضح وأصغر.");
     }

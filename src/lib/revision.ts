@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { cityById, tradeById } from "@/data/catalog";
 import { assertRealPersonName } from "@/lib/real-name";
 
-import { consumeRate, type RateBucket } from "@/lib/security";
+import { consumeRate, isSafeImageDataUrl, type RateBucket } from "@/lib/security";
 
 const revisionHits = new Map<string, RateBucket>();
 
@@ -71,7 +71,7 @@ export const listRevisions = createServerFn({ method: "POST" })
       summary: row.summary,
       detail: profileDetail(row.payload, row.summary),
       photo: readProfile(row.payload)?.photo ?? "",
-      proof: row.proof.startsWith("data:image/") ? row.proof : "",
+      proof: isSafeImageDataUrl(row.proof) ? row.proof : "",
       at: Number(row.created_at),
     }));
   });

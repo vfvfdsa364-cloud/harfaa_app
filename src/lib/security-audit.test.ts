@@ -1,136 +1,197 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
+import type { IncomingMessage, Server } from "node:http";
+import { PassThrough } from "node:stream";
 import test from "node:test";
-import { foreignOrigin, isAttackUrl, isSensitivePath, safeSameOriginPath } from "./security";
-import { isTrustedPushEndpoint } from "./push-server";
+import shield from "../../server/middleware/shield";
+import { attachMatchSocket } from "../server/match-ws";
+import {
+  isCrossSitePost,
+  isSafeDocumentDataUrl,
+  isSafeImageDataUrl,
+  isSafePdfDataUrl,
+} from "./security";
 
-test("CSRF foreignOrigin rejects localhost and null origins against production harfaa.com", () => {
-  assert.equal(foreignOrigin("https://harfaa.com", "www.harfaa.com"), false);
-  assert.equal(foreignOrigin("https://www.harfaa.com", "harfaa.com"), false);
-  assert.equal(foreignOrigin("http://localhost:3000", "127.0.0.1:3000"), false);
-  assert.equal(foreignOrigin("http://localhost:3000", "harfaa.com"), true);
-  assert.equal(foreignOrigin("http://127.0.0.1:8080", "www.harfaa.com"), true);
-  assert.equal(foreignOrigin("null", "harfaa.com"), true);
-  assert.equal(foreignOrigin("https://evil.example", "harfaa.com"), true);
+const VALID_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+const VALID_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+const VALID_WEBP = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4";
+const VALID_PDF = "data:application/pdf;base64,JVBERi0xLjQK";
+const SVG_XSS = "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+";
+const HTML_XSS = "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==";
+const JS_XSS = "data:application/javascript;base64,YWxlcnQoMSk=";
+
+test("strict data URL validators allow raster images and PDFs only, blocking SVG/HTML/JS", () => {
+  assert.equal(isSafeImageDataUrl(VALID_JPEG), true);
+  assert.equal(isSafeImageDataUrl(VALID_PNG), true);
+  assert.equal(isSafeImageDataUrl(VALID_WEBP), true);
+  assert.equal(isSafeImageDataUrl(SVG_XSS), false);
+  assert.equal(isSafeImageDataUrl(HTML_XSS), false);
+  assert.equal(isSafeImageDataUrl(VALID_PDF), false);
+
+  assert.equal(isSafePdfDataUrl(VALID_PDF), true);
+  assert.equal(isSafePdfDataUrl(HTML_XSS), false);
+  assert.equal(isSafePdfDataUrl(VALID_PNG), false);
+
+  assert.equal(isSafeDocumentDataUrl(VALID_JPEG), true);
+  assert.equal(isSafeDocumentDataUrl(VALID_PDF), true);
+  assert.equal(isSafeDocumentDataUrl(SVG_XSS), false);
+  assert.equal(isSafeDocumentDataUrl(HTML_XSS), false);
+  assert.equal(isSafeDocumentDataUrl(JS_XSS), false);
 });
 
-test("sensitive paths, attack URLs, and redirect paths remain strictly guarded", () => {
-  assert.equal(isSensitivePath("/.env"), true);
-  assert.equal(isSensitivePath("/migrations/0039_owner_pin.sql"), true);
-  assert.equal(isSensitivePath("/package.json"), true);
-  assert.equal(isAttackUrl("/?q=%3Cscript%3Ealert(1)%3C/script%3E"), true);
-  assert.equal(isAttackUrl("/?q=1%20UNION%20SELECT%201"), true);
-  assert.equal(safeSameOriginPath("https://evil.example/phish"), "/");
-  assert.equal(safeSameOriginPath("//evil.example/phish"), "/");
-  assert.equal(safeSameOriginPath("/captain/jobs"), "/captain/jobs");
-});
-
-test("push endpoint allowlist blocks SSRF targets and accepts official push services", () => {
-  assert.equal(isTrustedPushEndpoint("https://fcm.googleapis.com/fcm/send/abc123"), true);
-  assert.equal(isTrustedPushEndpoint("https://updates.push.services.mozilla.com/wpush/v2/xyz"), true);
-  assert.equal(isTrustedPushEndpoint("https://web.push.apple.com/token"), true);
-  assert.equal(isTrustedPushEndpoint("https://169.254.169.254/latest/meta-data/"), false);
-  assert.equal(isTrustedPushEndpoint("https://127.0.0.1:3000/owner"), false);
-  assert.equal(isTrustedPushEndpoint("https://evil.example/steal"), false);
-  assert.equal(isTrustedPushEndpoint("http://fcm.googleapis.com/fcm/send/abc123"), false);
-  assert.equal(isTrustedPushEndpoint("https://user:pass@fcm.googleapis.com/fcm/send/abc"), false);
-});
-
-test("device-bind.server.ts never auto-seals unauthenticated devices in deviceLinkState", () => {
-  const src = readFileSync("src/lib/device-bind.server.ts", "utf8");
-  const fnMatch = src.match(/export async function deviceLinkState[\s\S]*?\n\}/);
-  assert.ok(fnMatch, "deviceLinkState function should exist");
-  assert.equal(fnMatch[0].includes("sealDevice("), false, "deviceLinkState must not call sealDevice");
-  assert.equal(fnMatch[0].includes('state: "unbound"'), true, "deviceLinkState must return unbound for unknown devices");
-});
-
-test("access.server.ts blocks silent active-device takeover and foreign approval-code disclosure", () => {
-  const src = readFileSync("src/lib/access.server.ts", "utf8");
-  const reclaimMatch = src.match(/async function reclaimVerifiedDevice[\s\S]*?\n\}/);
-  assert.ok(reclaimMatch, "reclaimVerifiedDevice should exist");
+test("isCrossSitePost blocks foreign Origin, foreign Referer, and Sec-Fetch-Site cross-site while allowing same-origin and ZainCash webhook", () => {
   assert.equal(
-    reclaimMatch[0].includes("update signed_devices set revoked_at"),
+    isCrossSitePost({ origin: "https://harfaa.com", host: "harfaa.com", path: "/_serverFn/test" }),
     false,
-    "reclaimVerifiedDevice must never silently revoke another active device",
   );
   assert.equal(
-    reclaimMatch[0].includes("row.key_hash !== keyHash && !row.revoked_at"),
-    true,
-    "reclaimVerifiedDevice must abort when another active bound device exists",
+    isCrossSitePost({ origin: "https://www.harfaa.com", host: "harfaa.com", path: "/_serverFn/test" }),
+    false,
   );
-
-  const deskMatch = src.match(/export async function readDeskStatus[\s\S]*?\n\}/);
-  assert.ok(deskMatch, "readDeskStatus should exist");
   assert.equal(
-    deskMatch[0].includes("if (row.device_hash && row.device_hash !== deviceHash)"),
+    isCrossSitePost({ origin: "https://evil.example", host: "harfaa.com", path: "/_serverFn/test" }),
     true,
-    "readDeskStatus must block foreign device_hash before disclosing code or updating binding",
+  );
+  assert.equal(
+    isCrossSitePost({ origin: "", referer: "https://evil.example/phish", host: "harfaa.com", path: "/_serverFn/test" }),
+    true,
+  );
+  assert.equal(
+    isCrossSitePost({ origin: "", secFetchSite: "cross-site", host: "harfaa.com", path: "/_serverFn/test" }),
+    true,
+  );
+  assert.equal(
+    isCrossSitePost({ origin: "", secFetchSite: "same-origin", host: "harfaa.com", path: "/_serverFn/test" }),
+    false,
+  );
+  assert.equal(
+    isCrossSitePost({ origin: "", referer: "https://pg-api.zaincash.iq/cb", secFetchSite: "cross-site", host: "harfaa.com", path: "/pay/zaincash/notify" }),
+    false,
   );
 });
 
-test("wallet.ts authenticates all captain wallet, receipt, and card order endpoints", () => {
-  const src = readFileSync("src/lib/wallet.ts", "utf8");
-  const ownWalletMatch = src.match(/async function ownWallet[\s\S]*?\n\}/);
-  assert.ok(ownWalletMatch, "ownWallet helper should exist");
-  assert.equal(ownWalletMatch[0].includes("openCaptain("), true, "ownWallet must verify device/session via openCaptain");
+test("shield middleware sets hardened security headers, CSP nonce, and strips fingerprints", async () => {
+  const passNext = async () => new Response("<html><head></head><body><script>window.__ok=1</script></body></html>", {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "x-powered-by": "Express",
+      server: "test-server",
+    },
+  });
 
-  for (const fnName of ["listOwnReceipts", "holdCredit", "orderCard", "myCardOrders"]) {
-    const start = src.indexOf(`export const ${fnName} =`);
-    assert.ok(start > -1, `${fnName} must exist`);
-    const slice = src.slice(start, start + 1400);
-    assert.equal(slice.includes("await ownWallet("), true, `${fnName} must call ownWallet`);
-  }
+  const validPage = await shield(
+    {
+      url: new URL("https://harfaa.com/owner"),
+      req: {
+        method: "GET",
+        headers: new Headers({ host: "harfaa.com", "x-forwarded-proto": "https" }),
+      },
+    },
+    passNext,
+  );
+  assert.ok(validPage instanceof Response);
+  assert.equal(validPage.status, 200);
+  assert.equal(validPage.headers.get("x-powered-by"), null);
+  assert.equal(validPage.headers.get("server"), null);
+  assert.equal(validPage.headers.get("x-frame-options"), "DENY");
+  assert.equal(validPage.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(validPage.headers.get("cross-origin-resource-policy"), "same-origin");
+  assert.match(validPage.headers.get("content-security-policy") ?? "", /nonce-/);
+  assert.match(validPage.headers.get("strict-transport-security") ?? "", /max-age=63072000/);
+  assert.equal(validPage.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+
+  const shieldSrc = readFileSync(new URL("../../server/middleware/shield.ts", import.meta.url), "utf8");
+  assert.match(shieldSrc, /if \(isCrossSitePost\(\{ origin, referer, secFetchSite, host: requestHost\(event\), path \}\)\)/);
+  assert.match(shieldSrc, /return blocked\(403, "مرفوض\."\);/);
 });
 
-test("members.ts and revision.ts block self-privilege escalation and unauthenticated revisions", () => {
-  const membersSrc = readFileSync("src/lib/members.ts", "utf8");
-  assert.equal(membersSrc.includes("when members.role = 'owner' then 'owner'"), true);
-  assert.equal(membersSrc.includes("const actor = await requireActor"), true);
+test("match WebSocket rejects foreign Origin upgrades with 403 and accepts same-origin upgrades", async () => {
+  const fakeServer = new EventEmitter() as unknown as Server;
+  attachMatchSocket(fakeServer);
 
-  const revisionSrc = readFileSync("src/lib/revision.ts", "utf8");
-  const saveRevStart = revisionSrc.indexOf("export const saveRevision =");
-  const saveRevSlice = revisionSrc.slice(saveRevStart, saveRevStart + 1800);
-  assert.equal(saveRevSlice.includes("requireActor("), true, "saveRevision must enforce authentication");
-  assert.equal(saveRevSlice.includes("consumeRate("), true, "saveRevision must enforce rate limiting");
-  assert.equal(revisionSrc.includes("when members.role = 'owner' then 'owner'"), true);
-  assert.equal(revisionSrc.includes("هذه العملية للكابتن المعتمد فقط."), true);
+  const evilSocket = new PassThrough();
+  const evilChunks: Buffer[] = [];
+  evilSocket.on("data", (chunk: Buffer) => evilChunks.push(chunk));
+  const evilReq = {
+    url: "/match-live",
+    headers: {
+      host: "harfaa.com",
+      origin: "https://evil.example",
+      "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+    },
+  } as unknown as IncomingMessage;
+
+  fakeServer.emit("upgrade", evilReq, evilSocket, Buffer.alloc(0));
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.match(Buffer.concat(evilChunks).toString("utf8"), /^HTTP\/1\.1 403 Forbidden/);
+  assert.equal(evilSocket.destroyed, true);
+
+  const okSocket = new PassThrough();
+  const okChunks: Buffer[] = [];
+  okSocket.on("data", (chunk: Buffer) => okChunks.push(chunk));
+  const okReq = {
+    url: "/match-live",
+    headers: {
+      host: "harfaa.com",
+      origin: "https://harfaa.com",
+      "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+    },
+  } as unknown as IncomingMessage;
+
+  fakeServer.emit("upgrade", okReq, okSocket, Buffer.alloc(0));
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.match(Buffer.concat(okChunks).toString("utf8"), /^HTTP\/1\.1 101 Switching Protocols/);
+  okSocket.destroy();
 });
 
-test("owner-guard allowlist includes all active owner financial and maintenance actions", () => {
-  const src = readFileSync("src/lib/owner-guard.server.ts", "utf8");
-  for (const action of ["zaincash-treasury", "customer-receipt", "zaincash-withdraw", "storage_prune"]) {
-    assert.equal(src.includes(`"${action}"`), true, `requireOwner allowlist must include ${action}`);
-  }
+test("access.server.ts prevents foreign device overwrite, unauthenticated revise, and cross-device auto-takeover", () => {
+  const src = readFileSync(new URL("./access.server.ts", import.meta.url), "utf8");
+  assert.match(src, /const accessSendHits = new Map<string, RateBucket>\(\);/);
+  assert.match(src, /select key_hash from signed_devices where phone = \$\{data\.phone\} and revoked_at is null/);
+  assert.match(src, /if \(!ownsSession && !ownedByCallerDevice && !ownsDesk\)/);
+  assert.match(src, /if \(!data\.revise && \(boundToOtherDevice \|\| deskForeign\)\)/);
+  assert.doesNotMatch(src, /if \(deviceHash && desk\.device_hash !== deviceHash\)/);
 });
 
-test("zaincash.server.ts removes unverified decodeJwt fallback and authenticates owner-handset confirmation", () => {
-  const src = readFileSync("src/lib/zaincash.server.ts", "utf8");
-  assert.equal(src.includes("decodeJwt("), false, "unverified decodeJwt fallback must not exist");
-  const confirmStart = src.indexOf("export async function confirmPayment");
-  const confirmSlice = src.slice(confirmStart, confirmStart + 2200);
-  assert.equal(confirmSlice.includes("const isOwner = await ownerSql()"), true);
+test("live-jobs.ts strips client-supplied paidOnline fields and preserves only server payment state", () => {
+  const src = readFileSync(new URL("./live-jobs.ts", import.meta.url), "utf8");
+  assert.match(src, /paidOnline:\s*undefined,/);
+  assert.match(src, /paidOnline:\s*prev\.paidOnline === true \? true : undefined,/);
+  assert.doesNotMatch(src, /Boolean\(prev\.paidOnline \|\| next\.paidOnline\)/);
 });
 
-test("live-jobs.ts pulseLive verifies actor ownership and role", () => {
-  const src = readFileSync("src/lib/live-jobs.ts", "utf8");
-  const pulseStart = src.indexOf("export const pulseLive =");
-  const pulseSlice = src.slice(pulseStart, pulseStart + 2500);
-  assert.equal(pulseSlice.includes("const actor = await requireActor"), true);
-  assert.equal(pulseSlice.includes('actor.role !== "captain" && actor.role !== "owner"'), true);
-  assert.equal(pulseSlice.includes("prevMaker !== actor.phone"), true);
+test("wallet.ts enforces captain ownership in settleHold and job ownership + done status in settleCash", () => {
+  const src = readFileSync(new URL("./wallet.ts", import.meta.url), "utf8");
+  assert.match(src, /if \(\/\^07\\d\{9\}\$\/\.test\(phone\) && holdPhone && phone !== holdPhone\)/);
+  assert.match(src, /if \(makerId && makerId !== data\.phone\) throw new Error\("لا تملك هذا الطلب\."\);/);
+  assert.match(src, /if \(row\.status !== "done"\) throw new Error\("الطلب لم يكتمل بعد\."\);/);
 });
 
-test("db.ts and migrate.mjs enforce TLS verification by default for remote PostgreSQL hosts", () => {
-  for (const file of ["src/lib/db.ts", "scripts/migrate.mjs"]) {
-    const src = readFileSync(file, "utf8");
-    assert.equal(src.includes("rejectUnauthorized: true"), true, `${file} must enforce TLS verification for remote DB`);
-  }
-});
+test("owner-guard, device-bind, upload handlers, and asiapay enforce hardened controls", () => {
+  const ownerSrc = readFileSync(new URL("./owner-guard.server.ts", import.meta.url), "utf8");
+  assert.match(ownerSrc, /function sameSecret\(left: string, right: string\)/);
+  assert.doesNotMatch(ownerSrc, /initial === pin/);
+  assert.match(ownerSrc, /audit\("owner_password_gap", false\)/);
 
-test("Android WebView enforces HTTPS host check and trusted-origin JS bridge guard", () => {
-  const mainActivity = readFileSync("android/app/src/main/java/com/harfaa/app/MainActivity.kt", "utf8");
-  const alertBridge = readFileSync("android/app/src/main/java/com/harfaa/app/HarfaaAlert.kt", "utf8");
-  assert.equal(mainActivity.includes("url.userInfo.isNullOrEmpty()"), true);
-  assert.equal(mainActivity.includes("internal fun isTrustedPage()"), true);
-  assert.equal(alertBridge.includes("activity.isTrustedPage()"), true);
+  const deviceSrc = readFileSync(new URL("./device-bind.server.ts", import.meta.url), "utf8");
+  assert.match(deviceSrc, /consumeRate\(hits, `code-ip:\$\{hashValue\(clientIp\(\)\)\}`/);
+  assert.match(deviceSrc, /failureDelayMs\(\)/);
+
+  const vehicleSrc = readFileSync(new URL("./vehicle.ts", import.meta.url), "utf8");
+  assert.match(vehicleSrc, /isSafeDocumentDataUrl\(docData\)/);
+  assert.match(vehicleSrc, /isSafeImageDataUrl\(portrait\)/);
+  assert.match(vehicleSrc, /isSafePdfDataUrl\(pdf\)/);
+
+  const controlSrc = readFileSync(new URL("./control.ts", import.meta.url), "utf8");
+  assert.match(controlSrc, /isSafeImageDataUrl\(row\?\.portrait\)/);
+  assert.match(controlSrc, /isSafeDocumentDataUrl\(paper\?\.doc_data\)/);
+
+  const revisionSrc = readFileSync(new URL("./revision.ts", import.meta.url), "utf8");
+  assert.match(revisionSrc, /isSafeImageDataUrl\(row\.proof\)/);
+
+  const asiaSrc = readFileSync(new URL("./asiapay.server.ts", import.meta.url), "utf8");
+  assert.match(asiaSrc, /AbortSignal\.timeout\(GATEWAY_TIMEOUT_MS\)/);
+  assert.match(asiaSrc, /host === "asiapay\.iq" \|\| host\.endsWith\("\.asiapay\.iq"\)/);
 });

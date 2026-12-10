@@ -8,6 +8,12 @@ function sha256(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function sameSecret(left: string, right: string) {
+  const a = Buffer.from(sha256(left));
+  const b = Buffer.from(sha256(right));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export function hashPin(pin: string) {
   const salt = randomBytes(16);
   const key = scryptSync(pin, salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
@@ -150,7 +156,7 @@ export async function loginOwner(pin: string) {
   const rows = await sql<{ pin_hash: string | null }>`select pin_hash from app_control where id = 1`;
   const stored = rows[0]?.pin_hash || "";
   const initial = process.env.OWNER_INITIAL_PIN;
-  const ok = shapeOk && ((stored && pinMatches(pin, stored)) || Boolean(!stored && initial && initial === pin));
+  const ok = shapeOk && ((stored && pinMatches(pin, stored)) || Boolean(!stored && initial && sameSecret(initial, pin)));
   if (!ok) {
     const next = fails + 1;
     const lock = now + lockoutMs(next);
@@ -192,11 +198,12 @@ export async function assertOwnerPassword(pin: string) {
   const shapeOk = acceptableOwnerPin(pin);
   const ipKey = sha256(clientIp());
   const now = Date.now();
-  const guard = await sql<{ fails: number; locked_until: number }>`
-    select fails, locked_until from owner_login_guard where id = ${ipKey}
+  const guard = await sql<{ fails: number; locked_until: number; last_try: number }>`
+    select fails, locked_until, last_try from owner_login_guard where id = ${ipKey}
   `;
   const fails = guard[0]?.fails ?? 0;
   const lockedUntil = Number(guard[0]?.locked_until ?? 0);
+  const lastTry = Number(guard[0]?.last_try ?? 0);
   if (lockedUntil > now) {
     await recordFailure(sql, now);
     audit("owner_password_locked", false);
@@ -204,10 +211,21 @@ export async function assertOwnerPassword(pin: string) {
     setResponseStatus(429);
     throw new Error("محاولات كثيرة. انتظر ثم أعد المحاولة.");
   }
+  if (lastTry > 0 && now - lastTry < OWNER_ATTEMPT_GAP_MS) {
+    audit("owner_password_gap", false);
+    await wait(OWNER_ATTEMPT_GAP_MS - (now - lastTry));
+    setResponseStatus(429);
+    throw new Error("انتظر قليلاً ثم أعد المحاولة.");
+  }
+  await sql`
+    insert into owner_login_guard (id, fails, locked_until, last_try)
+    values (${ipKey}, ${fails}, ${lockedUntil}, ${now})
+    on conflict (id) do update set last_try = ${now}
+  `;
   const rows = await sql<{ pin_hash: string | null }>`select pin_hash from app_control where id = 1`;
   const stored = rows[0]?.pin_hash || "";
   const initial = process.env.OWNER_INITIAL_PIN;
-  const ok = shapeOk && ((stored && pinMatches(pin, stored)) || Boolean(!stored && initial && initial === pin));
+  const ok = shapeOk && ((stored && pinMatches(pin, stored)) || Boolean(!stored && initial && sameSecret(initial, pin)));
   if (!ok) {
     const next = fails + 1;
     const lock = now + lockoutMs(next);

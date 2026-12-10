@@ -167,7 +167,11 @@ async function settleHold(sql: Sql, job: { id: string; phone: string; tradeId: s
     const wallet = await walletRow(sql, hold.phone);
     return { ...wallet, commission: Number(hold.commission ?? 0) };
   }
-  const owner = /^07\d{9}$/.test(phone) ? phone : hold.phone;
+  const holdPhone = String(hold.phone ?? "").replace(/\s/g, "");
+  if (/^07\d{9}$/.test(phone) && holdPhone && phone !== holdPhone) {
+    throw new Error("لا تملك هذا الطلب.");
+  }
+  const owner = holdPhone || phone;
   const waived = await waiveGuestVisit(sql, owner, job.tradeId, job.id);
   const amount = Number(hold.amount);
   const marked = Number(hold.commission ?? 0);
@@ -327,12 +331,30 @@ export const settleCash = createServerFn({ method: "POST" })
     return withTransaction(async (sql) => {
       await ownWallet(data.phone, data.deviceKey);
       if (await trialOpen(sql)) return { commission: 0, balance: 0, pending: 0 };
-      const job = await sql<{ trade_id: string; quote: number }>`select trade_id, quote from live_jobs where id = ${data.id}`;
+      const job = await sql<{ trade_id: string; quote: number; status: string; payload: string; accepted_captain?: string }>`
+        select trade_id, quote, status, payload, accepted_captain from live_jobs where id = ${data.id} limit 1
+      `.catch(() =>
+        sql<{ trade_id: string; quote: number; status: string; payload: string }>`
+          select trade_id, quote, status, payload from live_jobs where id = ${data.id} limit 1
+        `,
+      );
+      const row = job[0];
+      if (!row) throw new Error("الطلب غير موجود.");
+      let makerId = String((row as { accepted_captain?: string }).accepted_captain ?? "").replace(/\s/g, "");
+      if (!makerId && row.payload) {
+        try {
+          makerId = String((JSON.parse(row.payload) as { makerId?: string }).makerId ?? "").replace(/\s/g, "");
+        } catch {
+          makerId = "";
+        }
+      }
+      if (makerId && makerId !== data.phone) throw new Error("لا تملك هذا الطلب.");
+      if (row.status !== "done") throw new Error("الطلب لم يكتمل بعد.");
       const moved = await settleHold(sql, {
         id: data.id,
         phone: data.phone,
-        tradeId: job[0]?.trade_id ?? "",
-        quote: Number(job[0]?.quote ?? data.amount),
+        tradeId: row.trade_id ?? "",
+        quote: Number(row.quote ?? data.amount),
       });
       return { commission: moved?.commission ?? 0, balance: moved?.balance ?? 0, pending: moved?.pending ?? 0 };
     });

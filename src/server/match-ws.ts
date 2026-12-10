@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { matchHub, type MatchPing } from "@/lib/match-hub";
+import { foreignOrigin } from "@/lib/security";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const MAX_BUFFER_BYTES = 16_384;
 
 type SocketState = {
   phone: string;
@@ -37,6 +39,13 @@ function sendClose(socket: Duplex) {
 }
 
 async function openSocket(req: IncomingMessage, socket: Duplex, head: Buffer) {
+  const origin = String(req.headers.origin ?? "");
+  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0]?.trim() ?? "";
+  if (origin && foreignOrigin(origin, host)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
   const key = req.headers["sec-websocket-key"];
   if (!key || Array.isArray(key)) {
     socket.destroy();
@@ -89,6 +98,10 @@ async function openSocket(req: IncomingMessage, socket: Duplex, head: Buffer) {
     return frames;
   };
   socket.on("data", (chunk: Buffer) => {
+    if (buffer.length + chunk.length > MAX_BUFFER_BYTES) {
+      sendClose(socket);
+      return;
+    }
     buffer = buffer.length ? Buffer.concat([buffer, Buffer.from(chunk)]) : Buffer.from(chunk);
     const frames = takeFrames();
     for (const frame of frames) {

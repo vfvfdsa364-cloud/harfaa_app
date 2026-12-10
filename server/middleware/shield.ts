@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   consumeRate,
-  foreignOrigin,
   isAttackUrl,
+  isCrossSitePost,
   isScanner,
   isSensitivePath,
   pageCsp,
@@ -147,7 +147,9 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
   }
   if (method === "POST") {
     const origin = event.req?.headers?.get?.("origin") ?? "";
-    if (foreignOrigin(origin, requestHost(event))) {
+    const referer = event.req?.headers?.get?.("referer") ?? "";
+    const secFetchSite = event.req?.headers?.get?.("sec-fetch-site") ?? "";
+    if (isCrossSitePost({ origin, referer, secFetchSite, host: requestHost(event), path })) {
       flag(event, "origin");
       return blocked(403, "مرفوض.");
     }
