@@ -146,12 +146,12 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
             </div>
           )}
           {isBookingTrade(job.tradeId) && job.requestId && stage === "confirm" && (
-            <div className="grid gap-2">
-              <button type="button" onClick={() => setMeet(job.requestId!, "shop")} className={job.meet === "shop" ? "h-12 rounded-2xl bg-[#123a66] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
-                الزبون يأتي إليّ
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setMeet(job.requestId!, "shop")} className={job.meet === "shop" ? "harfaa-tap h-12 rounded-2xl bg-[#123a66] text-xs font-bold text-white" : "harfaa-tap h-12 rounded-2xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                الزبون يأتي إليّ (معكوس)
               </button>
-              <button type="button" onClick={() => setMeet(job.requestId!, "captain")} className={job.meet === "captain" ? "h-12 rounded-2xl bg-[#146c36] text-sm font-bold text-white" : "h-12 rounded-2xl bg-white text-sm font-bold text-ink ring-1 ring-line"}>
-                أذهب إلى بيت الزبون
+              <button type="button" onClick={() => setMeet(job.requestId!, "captain")} className={job.meet !== "shop" ? "harfaa-tap h-12 rounded-2xl bg-[#146c36] text-xs font-bold text-white" : "harfaa-tap h-12 rounded-2xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                أذهب إلى موقع الزبون
               </button>
             </div>
           )}

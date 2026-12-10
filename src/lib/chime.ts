@@ -205,6 +205,136 @@ export function playCaptainArrivePing() {
   }
 }
 
+export type OrderSoundPhase =
+  | "new"
+  | "sent"
+  | "offer"
+  | "accepted"
+  | "go"
+  | "arrived"
+  | "working"
+  | "done"
+  | "cancelled";
+
+/** نغمة مميزة لاستلام طلب جديد (مع بصمة صوتية خاصة للطلب الفرعي على الخريطة). */
+export function playNewOrderFanfare(isSubOrder = false) {
+  try {
+    if (useApp.getState().vibrate && typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate(isSubOrder ? [75, 45, 75, 65, 170] : [95, 50, 95, 50, 185]);
+    }
+    if (!useApp.getState().sounds) return;
+    const current = alarmAudio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      if (isSubOrder) {
+        // بصمة صوتية للطلب الفرعي: نبضة تثبيت مزدوجة تليها نغمة صاعدة مشرقة (D major)
+        bell(current, master, t, 587.33, 0.2, 0.22);
+        bell(current, master, t + 0.1, 739.99, 0.22, 0.26);
+        bell(current, master, t + 0.24, 880, 0.25, 0.34);
+        bell(current, master, t + 0.38, 1174.66, 0.26, 0.62);
+      } else {
+        // بصمة صوتية لطلب جديد عاجل: تآلف دافئ صاعد (C major bell fanfare)
+        bell(current, master, t, 523.25, 0.22, 0.36);
+        bell(current, master, t + 0.11, 659.25, 0.24, 0.42);
+        bell(current, master, t + 0.23, 783.99, 0.26, 0.5);
+        bell(current, master, t + 0.37, 1046.5, 0.28, 0.72);
+        bell(current, master, t + 0.37, 523.25, 0.12, 0.68);
+      }
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
+/** نغمة مميزة لكل مرحلة من تحديثات حالة الطلب والطلب الفرعي. */
+export function playSubOrderStatusSound(phase: OrderSoundPhase) {
+  try {
+    const vib = useApp.getState().vibrate && typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+    if (vib) {
+      if (phase === "done") navigator.vibrate([60, 40, 60, 40, 140]);
+      else if (phase === "arrived") navigator.vibrate([100, 55, 130]);
+      else if (phase === "cancelled") navigator.vibrate([120, 60, 80]);
+      else navigator.vibrate([55, 35, 85]);
+    }
+    const current = audio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      switch (phase) {
+        case "new":
+          playNewOrderFanfare(true);
+          return;
+        case "sent":
+          bell(current, master, t, 523.25, 0.18, 0.22);
+          bell(current, master, t + 0.1, 783.99, 0.22, 0.34);
+          return;
+        case "offer":
+        case "accepted":
+          bell(current, master, t, 659.25, 0.2, 0.26);
+          bell(current, master, t + 0.11, 830.61, 0.22, 0.3);
+          bell(current, master, t + 0.23, 987.77, 0.24, 0.48);
+          return;
+        case "go":
+          bell(current, master, t, 587.33, 0.2, 0.24);
+          bell(current, master, t + 0.12, 783.99, 0.22, 0.28);
+          bell(current, master, t + 0.24, 987.77, 0.24, 0.44);
+          return;
+        case "arrived":
+          bell(current, master, t, 783.99, 0.24, 0.28);
+          bell(current, master, t + 0.14, 1046.5, 0.26, 0.38);
+          bell(current, master, t + 0.38, 783.99, 0.2, 0.26);
+          bell(current, master, t + 0.52, 1046.5, 0.26, 0.52);
+          return;
+        case "working":
+          bell(current, master, t, 523.25, 0.2, 0.26);
+          bell(current, master, t + 0.11, 698.46, 0.22, 0.32);
+          bell(current, master, t + 0.23, 880, 0.24, 0.46);
+          return;
+        case "done":
+          bell(current, master, t, 523.25, 0.22, 0.28);
+          bell(current, master, t + 0.1, 659.25, 0.24, 0.32);
+          bell(current, master, t + 0.2, 783.99, 0.26, 0.38);
+          bell(current, master, t + 0.32, 1046.5, 0.28, 0.68);
+          return;
+        case "cancelled":
+          bell(current, master, t, 440, 0.18, 0.24);
+          bell(current, master, t + 0.16, 329.63, 0.2, 0.34);
+          return;
+      }
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
+/** نقرة تثبيت دبوس الطلب الفرعي على الخريطة. */
+export function playPinLockTick() {
+  try {
+    if (useApp.getState().vibrate && typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate(35);
+    }
+    const current = audio();
+    if (!current) return;
+    const run = () => {
+      if (current.state !== "running" || !master) return;
+      const t = current.currentTime;
+      bell(current, master, t, 740, 0.16, 0.12);
+      bell(current, master, t + 0.08, 987.77, 0.18, 0.2);
+    };
+    if (current.state === "running") run();
+    else void current.resume().then(run);
+  } catch {
+    /* الصوت اختياري */
+  }
+}
+
 let alarmOn = false;
 let alarmTimer: number | null = null;
 

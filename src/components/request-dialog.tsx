@@ -13,7 +13,7 @@ import { CaptainMap } from "@/components/captain-map";
 import { cn } from "@/lib/cn";
 import { wazeNav } from "@/lib/geo";
 import { telHref } from "@/lib/phone";
-import { customerVisits, shopVisit, type MeetWay } from "@/lib/visit";
+import { customerVisits, meetLabel, shopVisit, type MeetWay } from "@/lib/visit";
 import { AppMark } from "@/lib/brand";
 import { WorkMeter } from "@/components/work-meter";
 import { iqd, billUnit, timedBill } from "@/lib/format";
@@ -21,6 +21,7 @@ import { deliveryTrade, distanceFareTrade, passengerTrade } from "@/lib/order-st
 import { WHEN_OPTIONS, useApp, type JobRequest, type WhenId } from "@/lib/store";
 import { APP_VERSION } from "@/lib/app-admin";
 import { playSuccess, primeAudio } from "@/lib/chime";
+import { buildNewOrderFx, emitOrderFx } from "@/lib/order-fx";
 import { waHref } from "@/lib/whatsapp";
 import { LiveTrack } from "@/components/live-track";
 import { CustomerMatch } from "@/components/match-desk";
@@ -102,7 +103,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 
   useEffect(() => {
     if (!open) return;
-    setWay(meet ?? (booking ? "captain" : null));
+    setWay(booking ? (meet ?? "captain") : null);
   }, [open, meet, booking]);
 
   function curtainLimit() {
@@ -141,10 +142,14 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     const cleanPhone = state.phone.replace(/\s/g, "");
     const hasSavedIdentity = state.customerName.trim().length >= 2 && /^07\d{9}$/.test(cleanPhone);
     const ready = fromSub && hasSavedIdentity;
+    const effectiveSubMeet = booking ? (meet ?? "captain") : undefined;
     const customSubNote = subNote.trim();
+    const subMeetPrefix = effectiveSubMeet === "shop" ? "طلب فرعي (مجيء الزبون إلى المحل)" : "طلب فرعي";
     const noteText = customSubNote
-      ? `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} · ${customSubNote}`.slice(0, 500)
-      : `طلب فرعي · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
+      ? `${subMeetPrefix} · ${tradeById(tradeId)?.name ?? "حرفة"} · ${customSubNote}`.slice(0, 500)
+      : effectiveSubMeet === "shop"
+        ? `${subMeetPrefix} · ${tradeById(tradeId)?.name ?? "حرفة"} · الزبون يتجه إلى المحل`
+        : `${subMeetPrefix} · ${tradeById(tradeId)?.name ?? "حرفة"} على الدبوس`;
     const defaultPrice = Math.max(1000, Math.round(((tradeById(tradeId)?.base ?? 10000)) / 1000) * 1000);
     setName(state.customerName);
     setPhone(state.phone);
@@ -166,7 +171,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setError("");
     setShift(0);
     if (ready) {
-      const key = `${tradeId}:${makerId ?? ""}`;
+      const key = `${tradeId}:${makerId ?? ""}:${effectiveSubMeet ?? ""}`;
       if (sentGuard.current === key) return;
       sentGuard.current = key;
       const pin = state.subPin;
@@ -180,6 +185,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
         note: noteText,
         phone: cleanPhone,
         customerName: state.customerName.trim(),
+        meet: effectiveSubMeet,
         pin: pin ?? undefined,
         remote: true,
         receiverName: receiverName.trim(),
@@ -189,7 +195,15 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       setRequestId(id);
       setFoundName(makerName || makerById(makerId ?? "")?.name || "");
       void primeAudio();
-      playSuccess();
+      emitOrderFx(
+        buildNewOrderFx({
+          orderId: id,
+          tradeName: tradeById(tradeId)?.name,
+          isSubOrder: true,
+          role: "customer",
+          quote: tradeById(tradeId)?.base ?? 5000,
+        }),
+      );
       setSent(true);
       armPush(cleanPhone);
       return;
@@ -198,7 +212,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setRequestId(null);
     setFoundName("");
     if (!state.here && !state.homePin) void state.locate();
-  }, [open, tradeId, makerId, fromSub, addRequest, makerName, receiverName, receiverPhone, subNote]);
+  }, [open, tradeId, makerId, fromSub, meet, booking, addRequest, makerName, receiverName, receiverPhone, subNote]);
 
   const homePin = useApp((s) => s.homePin);
   const here = useApp((s) => s.here);
@@ -407,7 +421,17 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     }
     if (!save(input, fallbackPin)) return;
     void primeAudio();
-    playSuccess();
+    const sentId = useApp.getState().requests[0]?.id;
+    const fxEmitted = emitOrderFx(
+      buildNewOrderFx({
+        orderId: sentId,
+        tradeName: trade?.name,
+        isSubOrder: fromSub,
+        role: "customer",
+        quote: input.ask,
+      }),
+    );
+    if (!fxEmitted) playSuccess();
     setSent(true);
     armPush(input.cleanPhone);
   }
@@ -459,7 +483,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             <div>
               <Dialog.Title className="text-lg font-bold">{fromSub ? "طلب فرعي على الخريطة" : makerName ? `طلب من ${makerName}` : "طلب مفتوح"}</Dialog.Title>
               <Dialog.Description className="text-sm text-stone">
-                {trade.name} · {fromSub ? "الوجهة دبوس كرة القدم المحدد على الخريطة" : "الوجهة موقع هاتفك"}، والربط برقمك حتى التقييم
+                {trade.name} · {way === "shop" ? "الوجهة موقع / محل الكابتن (المسار المعكوس)" : fromSub ? "الوجهة دبوس كرة القدم المحدد على الخريطة" : "الوجهة موقع هاتفك"}، والربط برقمك حتى التقييم
               </Dialog.Description>
             </div>
             <div className="flex items-center gap-2">
@@ -482,6 +506,27 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             <Wait live={live} foundName={foundName} tradeId={tradeId} fromSub={fromSub} />
           ) : fromSub ? (
             <form onSubmit={submit} className="grid gap-3">
+              {booking && (
+                <div className="grid gap-1.5 rounded-2xl bg-[#f4f8fc] p-2.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                  <p className="text-xs font-bold text-[#10233d]">طريقة اللقاء (من يتجه لمن؟)</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWay("captain")}
+                      className={way !== "shop" ? "harfaa-tap h-11 rounded-xl bg-[#146c36] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}
+                    >
+                      مجيء الكابتن للموقع
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWay("shop")}
+                      className={way === "shop" ? "harfaa-tap h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}
+                    >
+                      مجيء الزبون إلى المحل
+                    </button>
+                  </div>
+                </div>
+              )}
               <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
               <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
               <FormAlert text={error} />
@@ -565,14 +610,39 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                   )}
 
                   {booking && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={() => setWay("captain")} className={way === "captain" ? "harfaa-tap h-11 rounded-xl bg-[#146c36] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
-                        يجيك الكابتن للبيت
-                      </button>
-                      <button type="button" onClick={() => setWay("shop")} className={way === "shop" ? "harfaa-tap h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
-                        تروح لمحل الكابتن
-                      </button>
-                    </div>
+                    <section className="rounded-2xl bg-[#f4f8fc] p-2.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                      <p className="text-xs font-bold text-[#10233d]">طريقة اللقاء (من يتجه لمن؟)</p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setWay("captain")}
+                          className={
+                            way !== "shop"
+                              ? "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-[#146c36] px-2 py-1.5 text-center text-white shadow-xs"
+                              : "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-white px-2 py-1.5 text-center text-[#10233d] ring-1 ring-line"
+                          }
+                        >
+                          <span className="text-xs font-bold">مجيء الكابتن إليك</span>
+                          <span className={way !== "shop" ? "text-[10px] text-white/85" : "text-[10px] text-[#4e5d6e]"}>
+                            يجيك الكابتن للبيت / الموقع
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWay("shop")}
+                          className={
+                            way === "shop"
+                              ? "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-[#123a66] px-2 py-1.5 text-center text-white shadow-xs"
+                              : "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-white px-2 py-1.5 text-center text-[#10233d] ring-1 ring-line"
+                          }
+                        >
+                          <span className="text-xs font-bold">مجيء الزبون إلى المحل</span>
+                          <span className={way === "shop" ? "text-[10px] text-white/85" : "text-[10px] text-[#4e5d6e]"}>
+                            المسار المعكوس · تروح لمحله
+                          </span>
+                        </button>
+                      </div>
+                    </section>
                   )}
 
                   {isGeneralWorker && <GeneralWorkerPanel onQuoteChange={handleWorkerQuote} />}
@@ -792,6 +862,12 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                       </button>
                     </div>
                     <dl className="mt-2.5 grid gap-1.5 text-xs">
+                      {booking && way && (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-[#4e5d6e]">طريقة اللقاء</dt>
+                          <dd className="text-end font-bold text-[#123a66]">{meetLabel(way)}</dd>
+                        </div>
+                      )}
                       {isPassenger && passengerTrip && (
                         <div className="flex items-baseline justify-between gap-2">
                           <dt className="text-[#4e5d6e]">المسار</dt>

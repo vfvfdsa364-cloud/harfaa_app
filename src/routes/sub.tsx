@@ -1,11 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LocateFixed } from "lucide-react";
+import { LocateFixed, MapPin, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { FxWaveBars, useHighlightedOrders } from "@/components/order-fx-overlay";
 import { RequestDialog } from "@/components/request-dialog";
 import { useRegistered } from "@/components/register-dialog";
 import { Shell } from "@/components/shell";
-import { cityPoint, TRADES } from "@/data/catalog";
-import { useApp } from "@/lib/store";
+import { cityPoint, TRADES, tradeById } from "@/data/catalog";
+import { playPinLockTick, playSubOrderStatusSound, primeAudio } from "@/lib/chime";
+import { cn } from "@/lib/cn";
+import { dealLabel } from "@/lib/deal";
+import { timeAgo } from "@/lib/format";
+import { resolveOrderPhase, SUB_ORDER_STEPS, subOrderStepIndex } from "@/lib/order-fx";
+import { droppedName, useApp } from "@/lib/store";
+import { isBookingTrade, type MeetWay } from "@/lib/visit";
 
 export const Route = createFileRoute("/sub")({
   component: SubPage,
@@ -41,6 +48,11 @@ function SubPage() {
   const [hostName, setHostName] = useState("");
   const [hostPhone, setHostPhone] = useState("");
   const [subNote, setSubNote] = useState("");
+  const [meet, setMeet] = useState<MeetWay>("captain");
+  const [pinPulse, setPinPulse] = useState(0);
+  const highlightedIds = useHighlightedOrders();
+  const hidden = useApp((s) => s.hidden);
+  const allRequests = useApp((s) => s.requests);
 
   useEffect(() => {
     if (!movedByUser && !subPin && here) {
@@ -53,8 +65,16 @@ function SubPage() {
     if (!query) return TRADES;
     return TRADES.filter((item) => normAr(item.name).includes(query) || normAr(item.group).includes(query));
   }, [query]);
-  const openDeal = useApp((s) => s.requests.some((req) => req.status !== "done" && req.status !== "cancelled" && req.status !== "declined"));
+  const openDeal = allRequests.some((req) => req.status !== "done" && req.status !== "cancelled" && req.status !== "declined");
+  const activeSubOrders = useMemo(
+    () =>
+      allRequests
+        .filter((req) => req.pinned && !hidden.includes(req.id) && !droppedName(req.customerName) && req.status !== "cancelled" && req.status !== "declined")
+        .slice(0, 3),
+    [allRequests, hidden],
+  );
   const trade = TRADES.find((item) => item.id === tradeId);
+  const isBooking = Boolean(trade && isBookingTrade(trade.id));
   const cleanHostPhone = hostPhone.replace(/\s/g, "");
   const hostPhoneBad = cleanHostPhone.length > 0 && !/^07\d{9}$/.test(cleanHostPhone);
 
@@ -112,7 +132,10 @@ function SubPage() {
           <button
             key={item.id}
             type="button"
-            onClick={() => setTradeId(item.id)}
+            onClick={() => {
+              setTradeId(item.id);
+              if (!isBookingTrade(item.id)) setMeet("captain");
+            }}
             className={item.id === tradeId ? "h-10 shrink-0 rounded-full bg-[#146c36] px-3.5 text-sm font-bold text-white shadow-sm" : "h-10 shrink-0 rounded-full bg-paper px-3.5 text-sm font-bold ring-1 ring-line"}
           >
             {item.name}
@@ -120,6 +143,46 @@ function SubPage() {
         ))}
         {trades.length === 0 && <p className="py-2 text-sm text-stone">لا توجد حرفة مطابقة لهذا البحث.</p>}
       </div>
+      {isBooking && (
+        <section className="mt-3 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+          <p className="text-xs font-bold text-[#10233d]">طريقة اللقاء (من يتجه لمن؟)</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setMeet("captain")}
+              className={
+                meet === "captain"
+                  ? "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-[#146c36] px-2 py-1.5 text-center text-white shadow-xs"
+                  : "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-white px-2 py-1.5 text-center text-[#10233d] ring-1 ring-[#8eb4d4]"
+              }
+            >
+              <span className="text-xs font-bold">مجيء الكابتن للموقع</span>
+              <span className={meet === "captain" ? "text-[10px] text-white/85" : "text-[10px] text-[#4e5d6e]"}>
+                الكابتن يصل لدبوس الخريطة
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMeet("shop")}
+              className={
+                meet === "shop"
+                  ? "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-[#123a66] px-2 py-1.5 text-center text-white shadow-xs"
+                  : "harfaa-tap flex min-h-12 flex-col items-center justify-center rounded-xl bg-white px-2 py-1.5 text-center text-[#10233d] ring-1 ring-[#8eb4d4]"
+              }
+            >
+              <span className="text-xs font-bold">مجيء الزبون إلى المحل</span>
+              <span className={meet === "shop" ? "text-[10px] text-white/85" : "text-[10px] text-[#4e5d6e]"}>
+                المسار المعكوس عبر ويز
+              </span>
+            </button>
+          </div>
+          {meet === "shop" && (
+            <p className="mt-2 rounded-xl bg-[#123a66]/10 px-2.5 py-2 text-xs font-bold leading-5 text-[#123a66]">
+              المسار المعكوس مفعّل ✓ سيتجه الزبون إلى محل الكابتن عبر ويز بعد الموافقة ويؤكد وصوله بزر «لقد وصلت»، والدبوس يحدد المنطقة للبحث عن أقرب كابتن.
+            </p>
+          )}
+        </section>
+      )}
       <PinMap
         center={center}
         locating={locating}
@@ -132,22 +195,100 @@ function SubPage() {
       />
       {gpsError && <p className="mt-2 text-xs font-semibold text-[#9f1d1d]">{gpsError}</p>}
       <button
+        key={`lock-${pinPulse}`}
         type="button"
         onClick={() => {
           setSubPin(center);
           setLocked(true);
+          setPinPulse((v) => v + 1);
+          void primeAudio();
+          playPinLockTick();
         }}
-        className={
-          locked
-            ? "mt-3 h-12 w-full rounded-2xl bg-[#146c36] font-bold text-white"
-            : "mt-3 h-12 w-full rounded-2xl bg-[#123a66] font-bold text-white"
-        }
+        className={cn(
+          "harfaa-tap mt-3 h-12 w-full rounded-2xl font-bold text-white",
+          locked ? "bg-[#146c36]" : "bg-[#123a66]",
+          pinPulse > 0 && locked && "harfaa-pin-lock ring-2 ring-[#f0c014]/70",
+        )}
       >
         {locked ? "✓ تم تثبيت موقع التنفيذ" : "تثبيت موقع التنفيذ"}
       </button>
       <p className="mt-2 text-center text-xs text-stone" dir="ltr">
         {center.lat.toFixed(5)} , {center.lng.toFixed(5)}
       </p>
+      {activeSubOrders.length > 0 && (
+        <section className="mt-4 grid gap-2.5 rounded-3xl bg-paper p-3.5 text-ink ring-1 ring-line">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="size-4 text-[#0a524c]" />
+              <h2 className="text-sm font-bold">متابعة الطلبات الفرعية الحية</h2>
+            </div>
+            <Link to="/requests" className="text-xs font-bold text-[#146c36] underline">
+              كل الطلبات
+            </Link>
+          </div>
+          <ul className="grid gap-2.5">
+            {activeSubOrders.map((req) => {
+              const phase = resolveOrderPhase(req.status, req.stage, req.workAt);
+              const stepIdx = subOrderStepIndex(phase);
+              const fresh = highlightedIds.has(req.id);
+              const label = dealLabel({ ...req, role: "customer" });
+              return (
+                <li
+                  key={req.id}
+                  className={cn(
+                    "rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]/70 transition-all",
+                    fresh && "harfaa-fx-card-pop ring-2 ring-[#f0c014]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">
+                        {tradeById(req.tradeId)?.name ?? "حرفة"}
+                        {req.makerName ? ` · ${req.makerName}` : ""}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-[#0a524c]">
+                        <span>{label}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#4e5d6e]">{timeAgo(req.createdAt)}</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="سماع تنبيه الحالة"
+                      onClick={() => {
+                        void primeAudio();
+                        playSubOrderStatusSound(phase);
+                      }}
+                      className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#146c36] ring-1 ring-line transition active:scale-95"
+                    >
+                      {fresh ? <FxWaveBars active className="h-3.5" /> : <Volume2 className="size-4" />}
+                    </button>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-6 gap-1" aria-label={`المرحلة الحالية: ${label}`}>
+                    {SUB_ORDER_STEPS.map((step, i) => {
+                      const reached = stepIdx >= i;
+                      const current = stepIdx === i;
+                      return (
+                        <div key={step.id} className="grid gap-1 text-center">
+                          <span
+                            className={cn(
+                              "h-1.5 rounded-full transition-all duration-300",
+                              current ? "bg-[#f0c014] ring-1 ring-[#146c36]" : reached ? "bg-[#146c36]" : "bg-[#c5d4e4]",
+                            )}
+                          />
+                          <span className={cn("truncate text-[10px]", current ? "font-extrabold text-[#146c36]" : reached ? "font-semibold text-[#10233d]" : "text-[#4e5d6e]")}>
+                            {step.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <label className="mt-3 grid gap-1.5 text-sm font-medium">
         تفاصيل العمل (اختياري)
         <input
@@ -179,6 +320,7 @@ function SubPage() {
           open={open}
           onOpenChange={setOpen}
           tradeId={trade.id}
+          meet={isBooking ? meet : null}
           fromSub
           receiverName={hostName}
           receiverPhone={cleanHostPhone}

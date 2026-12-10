@@ -28,6 +28,7 @@ import { splitRequestBoards } from "@/lib/request-board";
 import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 import { OrderOnlinePay } from "@/components/order-online-pay";
+import { useHighlightedOrders } from "@/components/order-fx-overlay";
 import { loadRatingHighlights } from "@/lib/rating-ux";
 
 export const Route = createFileRoute("/requests")({
@@ -79,6 +80,7 @@ function RequestsPage() {
   const [cancelError, setCancelError] = useState("");
   const cancelRequest = useApp((s) => s.cancelRequest);
   const removeRequest = useApp((s) => s.removeRequest);
+  const highlightedIds = useHighlightedOrders();
   const boards = splitRequestBoards(all, now);
   const requests = board === "done" ? boards.done : board === "cancelled" ? boards.cancelled : boards.open;
   const openCount = boards.open.length;
@@ -177,14 +179,18 @@ function RequestsPage() {
               ? "bg-[#146c36] text-white"
               : "bg-[#f0c014] text-[#1c1712]";
             const highlights = req.customerRating ? loadRatingHighlights(req.id) : [];
+            const fxPop = highlightedIds.has(req.id);
             return (
               <li
                 key={req.id}
                 style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
-                className="harfaa-fade-up min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ring-1 ring-line"
+                className={`harfaa-fade-up min-w-0 max-w-full overflow-hidden rounded-3xl bg-paper ${fxPop ? "harfaa-fx-card-pop ring-2 ring-[#f0c014]" : "ring-1 ring-line"}`}
               >
                 <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{state}</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{state}</span>
+                    {req.pinned && <span className="truncate text-xs font-bold text-[#0a524c]">· طلب فرعي</span>}
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-stone">{timeAgo(req.createdAt)}</span>
                     {canCancel && (

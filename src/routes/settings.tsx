@@ -15,7 +15,8 @@ import { useApp, type Lang, type ThemeMode } from "@/lib/store";
 import { deviceKey, forgetEdition } from "@/lib/device-key";
 import { lockAccount } from "@/lib/access";
 import { listNotices } from "@/lib/notices";
-import { stopAlarm } from "@/lib/chime";
+import { primeAudio, stopAlarm } from "@/lib/chime";
+import { buildNewOrderFx, buildStatusUpdateFx, emitOrderFx, resetOrderFxDedupe } from "@/lib/order-fx";
 import { dailyGuide } from "@/lib/guides";
 import { AppMark } from "@/lib/brand";
 import { HarfaaProfileIcon } from "@/components/artisan-icons";
@@ -94,25 +95,68 @@ function SettingsPage() {
       <Block icon={<Languages className="size-4" />} label={t("settings.lang")} hint={t("settings.langHint")}>
         <Choice value={lang} options={langs} onPick={setLang} />
       </Block>
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <span className="flex items-center gap-3">
-          <IconBubble>
-            <Bell className="size-4" />
-          </IconBubble>
-          <span>
-            <span className="block font-semibold">الأصوات</span>
-            <span className="block text-sm text-stone">تنبيه وصول الطلب فقط. لا توجد نقرة عند الضغط.</span>
+      <div className="px-4 py-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-3">
+            <IconBubble>
+              <Bell className="size-4" />
+            </IconBubble>
+            <span>
+              <span className="block font-semibold">الأصوات والتأثيرات البصرية</span>
+              <span className="block text-sm text-stone">رنة وتأثير بصري مميز عند استلام طلب جديد أو تحديث حالة الطلب الفرعي.</span>
+            </span>
           </span>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={sounds}
-          onClick={() => setSounds(!sounds)}
-          className={cn("h-8 w-14 rounded-full p-1", sounds ? "bg-[#146c36]" : "bg-[#c62828]")}
-        >
-          <span className={cn("block size-6 rounded-full bg-paper shadow", sounds ? "ms-auto" : "me-auto")} />
-        </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={sounds}
+            onClick={() => setSounds(!sounds)}
+            className={cn("h-8 w-14 shrink-0 rounded-full p-1", sounds ? "bg-[#146c36]" : "bg-[#c62828]")}
+          >
+            <span className={cn("block size-6 rounded-full bg-paper shadow", sounds ? "ms-auto" : "me-auto")} />
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void primeAudio();
+              resetOrderFxDedupe();
+              emitOrderFx(
+                buildNewOrderFx({
+                  orderId: `demo-new-${Date.now()}`,
+                  tradeName: "كهرباء منزلية",
+                  customerName: "أحمد",
+                  isSubOrder: false,
+                  role: "captain",
+                }),
+              );
+            }}
+            className="harfaa-tap h-11 rounded-xl bg-[#e8f7ee] px-3 text-xs font-bold text-[#146c36] ring-1 ring-[#146c36]/30"
+          >
+            تجربة تنبيه طلب جديد
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void primeAudio();
+              resetOrderFxDedupe();
+              const fx = buildStatusUpdateFx({
+                orderId: `demo-sub-${Date.now()}`,
+                status: "accepted",
+                stage: "go",
+                tradeName: "سباكة",
+                actorName: "الكابتن",
+                isSubOrder: true,
+                role: "customer",
+              });
+              if (fx) emitOrderFx(fx);
+            }}
+            className="harfaa-tap h-11 rounded-xl bg-[#e3f6f3] px-3 text-xs font-bold text-[#0a524c] ring-1 ring-[#0a524c]/30"
+          >
+            تجربة تحديث طلب فرعي
+          </button>
+        </div>
       </div>
       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
         <span className="flex items-center gap-3">

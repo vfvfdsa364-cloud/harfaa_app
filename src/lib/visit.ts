@@ -17,7 +17,7 @@ export function meetOf(value: unknown): MeetWay | undefined {
   return value === "captain" || value === "shop" ? value : undefined;
 }
 
-/** المحل فقط إذا اختار أحد الطرفين مجيء الزبون. مجيء الكابتن يعني الذهاب إلى بيت الزبون. */
+/** المحل فقط للمهن الست المخصصة للحجز إذا اختار أحد الطرفين مجيء الزبون. مجيء الكابتن يعني الذهاب إلى بيت الزبون. */
 export function shopVisit(tradeId: string, meet?: string | null) {
   if (!isBookingTrade(tradeId)) return false;
   return meet !== "captain";

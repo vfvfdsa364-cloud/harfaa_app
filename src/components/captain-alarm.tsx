@@ -1,16 +1,18 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CaptainActivePanel } from "@/captain/job";
 import { CompactNote, PriceChoice, saveRevealedOffer } from "@/components/match-desk";
+import { FxWaveBars } from "@/components/order-fx-overlay";
 import { tradeById } from "@/data/catalog";
-import { playIncoming } from "@/lib/chime";
+import { playNewOrderFanfare, primeAudio } from "@/lib/chime";
 import { captainDeviceKey, deviceKey } from "@/lib/device-key";
 import { iqd } from "@/lib/format";
 import { distanceLabel } from "@/lib/geo";
 import { pullLiveJobs } from "@/lib/live-jobs";
 import { captainWatch, settlePrice } from "@/lib/match-api";
 import type { CaptainMatchView, MatchOfferCard } from "@/lib/match-types";
+import { buildNewOrderFx, emitOrderFx } from "@/lib/order-fx";
 import { useApp } from "@/lib/store";
 import { TimedTradeBadge } from "@/lib/timed-trade";
 import { showJobNotice } from "@/lib/wake-push";
@@ -94,16 +96,31 @@ export function CaptainAlarm({ active }: { active: boolean }) {
       seen.current.add(offer.id);
       setDismissedId("");
 
+      const isSubOffer = Boolean(offer.note?.includes("طلب فرعي") || offer.note?.includes("الدبوس"));
       const bridge = (window as unknown as { HarfaaAlert?: { incoming?: (title: string, body: string) => void } }).HarfaaAlert;
       bridge?.incoming?.(
-        "⚡ طلب حرفة جديد عاجل!",
+        isSubOffer ? "⚡ طلب فرعي جديد عاجل!" : "⚡ طلب حرفة جديد عاجل!",
         `${offer.tradeName || "طلب مهنة"} · زبون ينتظرك الآن. اضغط للموافقة فورا`,
       );
 
       if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500, 150, 800, 200, 800]);
-      if (useApp.getState().sounds) playIncoming();
+      const emitted = emitOrderFx(
+        buildNewOrderFx({
+          orderId: offer.orderId || offer.id,
+          tradeName: offer.tradeName,
+          customerName: offer.firstName,
+          isSubOrder: isSubOffer,
+          role: "captain",
+          quote: offer.quote,
+        }),
+      );
+      if (!emitted && useApp.getState().sounds) playNewOrderFanfare(isSubOffer);
       const tag = `harfaa-jump-${offer.id.replace(/[^a-z0-9-]/gi, "").slice(0, 24)}`;
-      void showJobNotice("⚡ طلب زبون عاجل على موقعك", `${offer.tradeName || "حرفة"} · اضغط وافتح الطلب فوراً`, tag);
+      void showJobNotice(
+        isSubOffer ? "⚡ طلب فرعي جديد على موقعك" : "⚡ طلب زبون عاجل على موقعك",
+        `${offer.tradeName || "حرفة"} · اضغط وافتح الطلب فوراً`,
+        tag,
+      );
     };
     const pull = (force = false) => {
       const key = keyRef.current;
@@ -208,9 +225,10 @@ export function CaptainAlarm({ active }: { active: boolean }) {
           onClick={() => {
             setDismissedId("");
           }}
-          className="block w-full bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg animate-pulse"
+          className="arrive-pulse flex w-full items-center justify-center gap-2 bg-[#146c36] px-4 py-3 text-center text-sm font-bold text-white shadow-lg"
         >
-          ⚡ طلب زبون قريب على موقع هاتفك · {liveOffer.tradeName || "طلب قريب"} · اضغط لفتح العرض فوراً
+          <FxWaveBars active className="text-[#f0c014]" />
+          <span>طلب زبون قريب على موقع هاتفك · {liveOffer.tradeName || "طلب قريب"} · اضغط لفتح العرض فوراً</span>
         </button>
       )}
 
@@ -224,10 +242,10 @@ export function CaptainAlarm({ active }: { active: boolean }) {
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]" />
+          <Dialog.Overlay className="harfaa-backdrop-in fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]" />
           <Dialog.Content
             onPointerDownOutside={(e) => e.preventDefault()}
-            className="sheet-max fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md overflow-y-auto rounded-t-3xl bg-paper p-4 text-ink shadow-2xl ring-1 ring-line sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
+            className="harfaa-sheet-in sheet-max fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md overflow-y-auto rounded-t-3xl bg-paper p-4 text-ink shadow-2xl ring-2 ring-[#f0c014]/70 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
           >
             {popupJob ? (
               <div className="grid gap-3">
@@ -248,7 +266,7 @@ export function CaptainAlarm({ active }: { active: boolean }) {
                     type="button"
                     aria-label="إغلاق"
                     onClick={() => setPopupJobId(null)}
-                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sand text-ink ring-1 ring-line"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sand text-ink ring-1 ring-line"
                   >
                     <X className="size-4" />
                   </button>
@@ -259,26 +277,42 @@ export function CaptainAlarm({ active }: { active: boolean }) {
             ) : liveOffer ? (
               <div className="grid gap-3">
                 <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#146c36] px-2.5 py-1 text-xs font-bold text-white">
-                      <span className="size-2 rounded-full bg-[#f0c014] animate-ping" />
-                      عرض لحظي جديد
-                    </span>
-                    {countdown && (
-                      <span className="rounded-lg bg-sand px-2 py-0.5 text-xs font-bold text-ink">
-                        ⏳ {countdown}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="relative flex size-8 shrink-0 items-center justify-center">
+                      <span aria-hidden="true" className="harfaa-fx-ripple absolute inset-0 rounded-full border-2 border-[#f0c014]" />
+                      <span className="relative z-10 flex size-7 items-center justify-center rounded-full bg-[#146c36] text-[#f0c014]">
+                        <FxWaveBars active className="h-3" />
                       </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-stone">
-                      📍 {liveOffer.km >= 0 ? distanceLabel(liveOffer.km) : "قريب"}
                     </span>
+                    <div className="min-w-0 text-xs">
+                      <p className="truncate font-extrabold text-[#146c36]">
+                        {liveOffer.note?.includes("طلب فرعي") || liveOffer.note?.includes("الدبوس")
+                          ? "طلب فرعي جديد"
+                          : "عرض لحظي جديد"}
+                      </p>
+                      <p className="truncate text-[11px] font-semibold text-stone">
+                        {countdown ? `ينتهي خلال ${countdown}` : "استجابة فورية"} · {liveOffer.km >= 0 ? distanceLabel(liveOffer.km) : "قريب"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="إعادة رنة الطلب"
+                      onClick={() => {
+                        const isSubOffer = Boolean(liveOffer.note?.includes("طلب فرعي") || liveOffer.note?.includes("الدبوس"));
+                        void primeAudio();
+                        playNewOrderFanfare(isSubOffer);
+                      }}
+                      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#e8f7ee] text-[#146c36] ring-1 ring-[#146c36]/25 transition active:scale-95"
+                    >
+                      <Volume2 className="size-4" />
+                    </button>
                     <button
                       type="button"
                       aria-label="تصغير العرض"
                       onClick={() => setDismissedId(liveOffer.id)}
-                      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sand text-ink ring-1 ring-line"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sand text-ink ring-1 ring-line"
                     >
                       <X className="size-4" />
                     </button>

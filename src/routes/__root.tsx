@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { Preferences } from "@/components/preferences";
+import { OrderFxOverlay } from "@/components/order-fx-overlay";
 import { HydrateStore } from "@/components/hydrate";
 import { ChunkGuard } from "@/components/chunk-guard";
 import { AppGuard } from "@/components/app-guard";
@@ -85,6 +86,7 @@ function AppBody() {
       <OwnerFeeAlarm />
       <HydrateStore />
       <Preferences />
+      <OrderFxOverlay />
       <AuthProvider>
         <AppGuard>
           <Outlet />
