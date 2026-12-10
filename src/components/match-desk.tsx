@@ -23,6 +23,7 @@ import { showJobNotice } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
 import { TimedTradeBadge } from "@/lib/timed-trade";
 import type { MatchOfferCard } from "@/lib/match-types";
+import { parseOrderDetails } from "@/lib/service-pricing";
 
 async function syncCaptainJobsNow(key: string) {
   const cap = useApp.getState().captain;
@@ -180,38 +181,35 @@ export function RadarSwitches() {
 }
 
 export function CompactNote({ note }: { note: string }) {
-  if (!note) return null;
-  const lines = note
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const isKeyVal = lines.some((l) => l.includes(":") || l.includes("："));
-  if (isKeyVal && lines.length > 1) {
+  if (!note || !note.trim()) return null;
+  const { details, freeLines } = parseOrderDetails(note);
+  if (details.length > 0) {
     return (
-      <div className="flex flex-wrap gap-1.5 rounded-xl bg-sand/60 p-2">
-        {lines.map((line, idx) => {
-          const parts = line.split(/[:：]/);
-          if (parts.length >= 2) {
-            const k = parts[0].trim();
-            const v = parts.slice(1).join(":").trim();
-            return (
-              <span key={idx} className="inline-flex items-center gap-1 rounded-md bg-paper px-2 py-0.5 text-xs shadow-xs ring-1 ring-line/50">
-                <span className="text-[11px] text-stone">{k}:</span>
-                <span className="text-xs font-bold text-ink">{v}</span>
-              </span>
-            );
-          }
-          return (
-            <span key={idx} className="inline-block rounded-md bg-paper px-2 py-0.5 text-xs font-semibold text-ink shadow-xs ring-1 ring-line/50">
-              {line}
-            </span>
-          );
-        })}
+      <div className="rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]/80">
+        <p className="border-b border-[#8eb4d4]/40 pb-1.5 text-[11px] font-bold text-[#123a66]">
+          تفاصيل الخدمة المطلوبة
+        </p>
+        <dl className="mt-2 grid gap-1.5 text-xs">
+          {details.map((item, idx) => (
+            <div
+              key={`${item.label}-${idx}`}
+              className="flex items-baseline justify-between gap-3 border-b border-[#8eb4d4]/20 pb-1 last:border-b-0 last:pb-0"
+            >
+              <dt className="shrink-0 text-[#4e5d6e]">{item.label}</dt>
+              <dd className="text-end font-bold text-[#10233d]">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {freeLines.length > 0 && (
+          <p className="mt-2 border-t border-[#8eb4d4]/30 pt-1.5 text-xs leading-5 text-[#10233d] whitespace-pre-line">
+            {freeLines.join("\n")}
+          </p>
+        )}
       </div>
     );
   }
   return (
-    <div className="max-h-24 overflow-y-auto rounded-xl bg-sand/60 p-2 text-xs leading-5 text-ink whitespace-pre-line">
+    <div className="max-h-28 overflow-y-auto rounded-2xl bg-[#f4f8fc] p-2.5 text-xs leading-5 text-[#10233d] ring-1 ring-[#8eb4d4]/70 whitespace-pre-line">
       {note}
     </div>
   );
@@ -237,10 +235,10 @@ export function PriceChoice({
           type="button"
           disabled={busy}
           onClick={() => onRun("agree")}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#146c36] text-sm font-bold text-white shadow-sm transition-all active:scale-[0.99] disabled:opacity-50"
+          className="harfaa-tap flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#146c36] text-sm font-bold text-white shadow-sm transition-all disabled:opacity-50"
         >
           <span>{copy.agree}</span>
-          <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold text-white">{iqd(quote)}</span>
+          <span className="rounded-md bg-white/20 px-2 py-0.5 text-xs font-extrabold text-white tabular-nums">{iqd(quote)}</span>
         </button>
       )}
       <div className="grid grid-cols-2 gap-2">

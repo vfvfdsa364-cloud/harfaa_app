@@ -4,7 +4,7 @@ import { RateCaptain } from "@/components/rate-captain";
 import { Dispute } from "@/components/dispute";
 import { GateExit } from "@/components/exit-mark";
 import { useNavigate } from "@tanstack/react-router";
-import { Map, MapPinned } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Map, MapPinned, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { briefsFor, briefText } from "@/data/briefs";
 import { cityPoint, makerById, tradeById } from "@/data/catalog";
@@ -39,6 +39,7 @@ import {
   isGeneralWorkerTrade,
   type GeneralWorkerQuote,
 } from "@/lib/general-worker";
+import { calculateServicePriceOptions } from "@/lib/service-pricing";
 
 type Props = {
   open: boolean;
@@ -81,6 +82,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   const [editInfo, setEditInfo] = useState(false);
   const [forOther, setForOther] = useState(false);
   const [more, setMore] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [priceTouched, setPriceTouched] = useState(false);
   const [passengerTrip, setPassengerTrip] = useState<PassengerTripSelection | null>(null);
   const [workerQuote, setWorkerQuote] = useState<GeneralWorkerQuote | null>(null);
   const lastAutoFare = useRef<number | null>(null);
@@ -148,6 +151,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
     setEditInfo(!hasSavedIdentity);
     setForOther(Boolean(receiverName.trim() || receiverPhone.trim()));
     setMore(false);
+    setStep(1);
+    setPriceTouched(false);
     setHostName(receiverName);
     setHostPhone(receiverPhone);
     setNote(fromSub ? noteText : "");
@@ -202,18 +207,42 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
   if (!trade) return null;
 
   const basePrice = Math.max(1000, Math.round((trade.base || 10000) / 1000) * 1000);
-  const pricePresets = Array.from(
-    new Set([basePrice, basePrice + 5000, basePrice + 10000]),
-  );
+  const tradeBriefs = briefsFor(trade.id, trade.skills);
+  const serviceEstimate = calculateServicePriceOptions({
+    basePrice,
+    picks,
+    when,
+    urgent,
+  });
   const passengerPresets =
     isPassenger && passengerTrip
       ? [
-          { label: "اقتصادي", amount: passengerTrip.fare.eco },
-          { label: "الخوارزمية ✓", amount: passengerTrip.fare.recommended },
-          { label: "أولوية", amount: passengerTrip.fare.priority },
+          { id: "eco", label: "اقتصادي", hint: "أقل كروة", amount: passengerTrip.fare.eco },
+          { id: "recommended", label: "الخوارزمية ✓", hint: "الأقرب للموافقة", amount: passengerTrip.fare.recommended },
+          { id: "priority", label: "أولوية", hint: "قبول أسرع", amount: passengerTrip.fare.priority },
         ]
       : null;
-  const workerPresets = isGeneralWorker && workerQuote ? workerQuote.presets : null;
+  const workerPresets =
+    isGeneralWorker && workerQuote
+      ? workerQuote.presets.map((item, idx) => ({
+          id: idx === 0 ? "eco" : idx === 1 ? "recommended" : "priority",
+          label: item.label,
+          hint: idx === 0 ? "بداية تفاوض" : idx === 1 ? "الأقرب للموافقة" : "قبول أسرع",
+          amount: item.amount,
+        }))
+      : null;
+  const activePresets = passengerPresets ?? workerPresets ?? serviceEstimate.presets;
+  const activeRecommended = passengerTrip?.fare.recommended ?? workerQuote?.recommended ?? serviceEstimate.recommended;
+  const pickedEntries = tradeBriefs
+    .filter((item) => picks[item.id])
+    .map((item) => ({ id: item.id, label: item.ask, value: picks[item.id] }));
+  const primaryBrief = tradeBriefs[0];
+  const hasPrimaryDetail =
+    isPassenger ||
+    isGeneralWorker ||
+    !primaryBrief ||
+    Boolean(picks[primaryBrief.id]) ||
+    note.trim().length >= 3;
 
   function handlePassengerTrip(nextTrip: PassengerTripSelection) {
     setPassengerTrip(nextTrip);
@@ -229,6 +258,51 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       lastAutoFare.current = nextQuote.recommended;
       setPrice(String(nextQuote.recommended));
     }
+  }
+
+  function validateStepOne() {
+    const customerName = name.trim();
+    const cleanPhone = phone.replace(/\s/g, "");
+    if (customerName.length < 2) {
+      setEditInfo(true);
+      setError("اكتب اسمك حتى يعرّفك الحرفي.");
+      return false;
+    }
+    if (!/^07\d{9}$/.test(cleanPhone)) {
+      setEditInfo(true);
+      setError("رقم الهاتف عراقي من 11 خانة ويبدأ بـ 07.");
+      return false;
+    }
+    const hostTel = (fromSub ? receiverPhone : hostPhone).replace(/\s/g, "");
+    if (hostTel && !/^07\d{9}$/.test(hostTel)) {
+      setForOther(true);
+      setMore(true);
+      setError("هاتف المستلم عراقي من 11 خانة ويبدأ بـ 07، أو اتركه فارغاً.");
+      return false;
+    }
+    if (!hasPrimaryDetail && primaryBrief) {
+      setError(`اختر «${primaryBrief.ask}» أو اكتب وصفاً قصيراً حتى يفهم الكابتن طلبك.`);
+      document.getElementById(`ask-${primaryBrief.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return false;
+    }
+    return true;
+  }
+
+  function goToPriceStep() {
+    setError("");
+    if (!validateStepOne()) return;
+    if (!isPassenger && !isGeneralWorker && !priceTouched) {
+      setPrice(String(serviceEstimate.recommended));
+    }
+    setStep(2);
+  }
+
+  function nudgePrice(delta: number) {
+    setError("");
+    setPriceTouched(true);
+    const current = Math.round(Number(price) || activeRecommended);
+    const next = Math.max(1000, current + delta);
+    setPrice(String(next));
   }
 
   function fields() {
@@ -259,7 +333,7 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
       const subClean = (note.trim() || `طلب فرعي · ${trade?.name ?? "حرفة"} على الدبوس`).slice(0, 500);
       return { customerName, cleanPhone, cleanNote: subClean, ask: trade?.base ?? 5000, host, hostTel };
     }
-    const ask = Math.round(Number(price) || (passengerTrip?.fare.recommended ?? workerQuote?.recommended ?? basePrice));
+    const ask = Math.round(Number(price) || activeRecommended);
     if (ask < 1000) {
       setError("اختر أو اكتب السعر الذي يناسبك (أقل شي ١,٠٠٠ دينار).");
       return null;
@@ -316,6 +390,10 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (!fromSub && step === 1) {
+      goToPriceStep();
+      return;
+    }
     const input = fields();
     if (!input) return;
     let fallbackPin: { lat: number; lng: number } | undefined;
@@ -411,192 +489,222 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
             </form>
           ) : (
             <form onSubmit={submit} className="grid gap-3">
-              {isTimedTrade(trade.id, isGeneralWorker && workerQuote ? workerQuote.byTime : undefined) && (
-                <div className="rounded-2xl bg-[#123a66]/10 p-2.5 ring-1 ring-[#123a66]/20">
-                  <TimedTradeBadge />
-                  <p className="mt-1 text-[11px] leading-4 text-stone">
-                    الحساب بالوقت لضمان حقك وحق الكابتن بالساعة أو اليوم.
-                  </p>
-                </div>
-              )}
-              {maker && <CaptainMap maker={maker} />}
-
-              {!editInfo && name.trim().length >= 2 && /^07\d{9}$/.test(phone.replace(/\s/g, "")) ? (
-                <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#f4f8fc] px-3.5 py-2.5 ring-1 ring-[#8eb4d4]">
-                  <div className="min-w-0 text-sm">
-                    <p className="truncate font-bold text-[#10233d]">{name}</p>
-                    <p className="text-xs font-medium text-[#4e5d6e]" dir="ltr">{phone}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditInfo(true)}
-                    className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-[#123a66] ring-1 ring-[#8eb4d4]"
-                  >
-                    تعديل
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-2.5 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
-                  <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك الكامل" />
-                  <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
-                </div>
-              )}
-
-              {booking && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setWay("captain")} className={way === "captain" ? "h-10 rounded-xl bg-[#146c36] text-xs font-bold text-white" : "h-10 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
-                    يجيك الكابتن للبيت
-                  </button>
-                  <button type="button" onClick={() => setWay("shop")} className={way === "shop" ? "h-10 rounded-xl bg-[#123a66] text-xs font-bold text-white" : "h-10 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
-                    تروح لمحل الكابتن
-                  </button>
-                </div>
-              )}
-
-              {isGeneralWorker && <GeneralWorkerPanel onQuoteChange={handleWorkerQuote} />}
-
-              {isPassenger ? (
-                <PassengerFarePanel
-                  tradeId={trade.id}
-                  cityId={cityId}
-                  gpsPoint={here}
-                  homePin={homePin}
-                  onLocateGps={async () => {
-                    const pt = await useApp.getState().locate(true);
-                    if (pt) useApp.getState().setHomePin(pt, "بيتي");
-                    return pt;
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#f4f8fc] p-1 ring-1 ring-[#8eb4d4]/70">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setStep(1);
                   }}
-                  onTripChange={handlePassengerTrip}
-                />
-              ) : way === "shop" ? (
-                <p className="rounded-xl bg-[#123a66]/10 px-3 py-2 text-xs font-bold text-[#123a66] ring-1 ring-[#123a66]/20">
-                  الوجهة: موقع / محل الكابتن ✓ (سيصلك المسار عبر ويز بعد الموافقة)
-                </p>
-              ) : (
-                <section className="rounded-2xl bg-[#f4f8fc] p-2.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-[#10233d]">موقعك لوصول الكابتن</p>
-                    <span className="text-[11px] font-bold text-[#146c36]">
-                      {homePin || here ? "✓ جاهز" : "تلقائي بالمحافظة"}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={savingHome}
-                      onClick={async () => {
-                        setPinMode("home");
-                        setSavingHome(true);
-                        setError("");
-                        const point = await useApp.getState().locate(true);
-                        setSavingHome(false);
-                        if (point) useApp.getState().setHomePin(point, "بيتي");
-                      }}
-                      className={cn(
-                        "flex h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition",
-                        pinMode === "home" ? "bg-[#146c36] text-white" : "bg-white text-ink ring-1 ring-line",
-                      )}
-                    >
-                      <Map className="size-3.5 shrink-0" />
-                      <span>{savingHome ? "يتحدد…" : "موقعي الحالي"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenChange(false);
-                        void navigate({ to: "/sub" });
-                      }}
-                      className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-white px-2 text-xs font-bold text-ink ring-1 ring-line"
-                    >
-                      <MapPinned className="size-3.5 shrink-0 text-[#123a66]" />
-                      <span>مكان آخر بالخريطة</span>
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              <div className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold">
-                    {isPassenger
-                      ? "خيارات الكروة الخوارزمية"
-                      : isGeneralWorker && workerQuote
-                        ? `الأجر المقترح (${workerQuote.modeLabel} · ${workerQuote.workersLabel})`
-                        : "السعر المقترح"}
+                  className={cn(
+                    "harfaa-tap flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors",
+                    step === 1 ? "bg-[#10233d] text-white shadow-xs" : "text-[#4e5d6e] hover:text-[#10233d]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-extrabold",
+                      step === 1 ? "bg-[#f0c014] text-[#10233d]" : "bg-[#146c36] text-white",
+                    )}
+                  >
+                    {step === 2 ? <Check className="size-3" strokeWidth={3} /> : "١"}
                   </span>
-                  <span className="text-[11px] text-stone">
-                    {passengerTrip
-                      ? `المحسوبة ${iqd(passengerTrip.fare.recommended)}`
-                      : workerQuote
-                        ? `المقترح ${iqd(workerQuote.recommended)}`
-                        : `المتوسط ${iqd(basePrice)}`}
+                  <span className="truncate">تفاصيل الخدمة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={goToPriceStep}
+                  className={cn(
+                    "harfaa-tap flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors",
+                    step === 2 ? "bg-[#146c36] text-white shadow-xs" : "text-[#4e5d6e] hover:text-[#10233d]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-extrabold",
+                      step === 2 ? "bg-white text-[#146c36]" : "bg-[#10233d]/10 text-[#10233d]",
+                    )}
+                  >
+                    ٢
                   </span>
-                </div>
-                {passengerPresets || workerPresets ? (
-                  <div className="grid grid-cols-3 gap-2">
-                    {(passengerPresets ?? workerPresets ?? []).map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => {
-                          setError("");
-                          setPrice(String(preset.amount));
-                        }}
-                        className={cn(
-                          "flex flex-col items-center justify-center rounded-xl py-1.5 text-xs font-bold transition",
-                          Number(price) === preset.amount ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
-                        )}
-                      >
-                        <span className="text-[10px] opacity-85">{preset.label}</span>
-                        <span className="tabular-nums">{iqd(preset.amount)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    {pricePresets.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => {
-                          setError("");
-                          setPrice(String(preset));
-                        }}
-                        className={cn(
-                          "h-9 rounded-xl text-xs font-bold transition",
-                          Number(price) === preset ? "bg-[#146c36] text-white" : "bg-[#e7f1fa] text-[#10233d] ring-1 ring-[#8eb4d4]",
-                        )}
-                      >
-                        {iqd(preset)}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                  <span className="truncate">خيارات السعر</span>
+                </button>
               </div>
 
-              <input
-                value={note}
-                onChange={(e) => {
-                  setError("");
-                  setNote(e.target.value);
-                }}
-                placeholder={`وصف سريع للمشكلة (اختياري · مثلاً: ${trade.name})`}
-                className="h-11 rounded-xl bg-[#e7f1fa] px-3 text-sm font-normal text-ink outline-none"
-              />
+              {step === 1 ? (
+                <div className="harfaa-fade-up grid gap-3">
+                  {isTimedTrade(trade.id, isGeneralWorker && workerQuote ? workerQuote.byTime : undefined) && (
+                    <div className="rounded-2xl bg-[#123a66]/10 p-2.5 ring-1 ring-[#123a66]/20">
+                      <TimedTradeBadge />
+                      <p className="mt-1 text-[11px] leading-4 text-stone">
+                        الحساب بالوقت لضمان حقك وحق الكابتن بالساعة أو اليوم.
+                      </p>
+                    </div>
+                  )}
+                  {maker && <CaptainMap maker={maker} />}
 
-              <button
-                type="button"
-                onClick={() => setMore((v) => !v)}
-                className="flex items-center justify-between rounded-xl bg-sand/70 px-3 py-2 text-xs font-bold text-[#123a66]"
-              >
-                <span>{more ? "إخفاء الخيارات الإضافية" : "خيارات إضافية (الوقت · تفاصيل سريعة · مبلغ مخصص)"}</span>
-                <span>{more ? "▲" : "▼"}</span>
-              </button>
+                  {!editInfo && name.trim().length >= 2 && /^07\d{9}$/.test(phone.replace(/\s/g, "")) ? (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#f4f8fc] px-3.5 py-2.5 ring-1 ring-[#8eb4d4]">
+                      <div className="min-w-0 text-sm">
+                        <p className="truncate font-bold text-[#10233d]">{name}</p>
+                        <p className="text-xs font-medium text-[#4e5d6e]" dir="ltr">{phone}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditInfo(true)}
+                        className="harfaa-tap shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-[#123a66] ring-1 ring-[#8eb4d4]"
+                      >
+                        تعديل
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-2.5 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                      <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك الكامل" />
+                      <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
+                    </div>
+                  )}
 
-              {more && (
-                <div className="grid gap-2.5 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
-                  <div>
-                    <p className="mb-1 text-xs font-bold">متى تريد الكابتن؟</p>
+                  {booking && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => setWay("captain")} className={way === "captain" ? "harfaa-tap h-11 rounded-xl bg-[#146c36] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                        يجيك الكابتن للبيت
+                      </button>
+                      <button type="button" onClick={() => setWay("shop")} className={way === "shop" ? "harfaa-tap h-11 rounded-xl bg-[#123a66] text-xs font-bold text-white" : "harfaa-tap h-11 rounded-xl bg-white text-xs font-bold text-ink ring-1 ring-line"}>
+                        تروح لمحل الكابتن
+                      </button>
+                    </div>
+                  )}
+
+                  {isGeneralWorker && <GeneralWorkerPanel onQuoteChange={handleWorkerQuote} />}
+
+                  {isPassenger ? (
+                    <PassengerFarePanel
+                      tradeId={trade.id}
+                      cityId={cityId}
+                      gpsPoint={here}
+                      homePin={homePin}
+                      onLocateGps={async () => {
+                        const pt = await useApp.getState().locate(true);
+                        if (pt) useApp.getState().setHomePin(pt, "بيتي");
+                        return pt;
+                      }}
+                      onTripChange={handlePassengerTrip}
+                    />
+                  ) : way === "shop" ? (
+                    <p className="rounded-xl bg-[#123a66]/10 px-3 py-2 text-xs font-bold text-[#123a66] ring-1 ring-[#123a66]/20">
+                      الوجهة: موقع / محل الكابتن ✓ (سيصلك المسار عبر ويز بعد الموافقة)
+                    </p>
+                  ) : (
+                    <section className="rounded-2xl bg-[#f4f8fc] p-2.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[#10233d]">موقعك لوصول الكابتن</p>
+                        <span className="text-[11px] font-bold text-[#146c36]">
+                          {homePin || here ? "✓ جاهز" : "تلقائي بالمحافظة"}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={savingHome}
+                          onClick={async () => {
+                            setPinMode("home");
+                            setSavingHome(true);
+                            setError("");
+                            const point = await useApp.getState().locate(true);
+                            setSavingHome(false);
+                            if (point) useApp.getState().setHomePin(point, "بيتي");
+                          }}
+                          className={cn(
+                            "harfaa-tap flex h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition",
+                            pinMode === "home" ? "bg-[#146c36] text-white" : "bg-white text-ink ring-1 ring-line",
+                          )}
+                        >
+                          <Map className="size-3.5 shrink-0" />
+                          <span>{savingHome ? "يتحدد…" : "موقعي الحالي"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenChange(false);
+                            void navigate({ to: "/sub" });
+                          }}
+                          className="harfaa-tap flex h-10 items-center justify-center gap-1.5 rounded-xl bg-white px-2 text-xs font-bold text-ink ring-1 ring-line"
+                        >
+                          <MapPinned className="size-3.5 shrink-0 text-[#123a66]" />
+                          <span>مكان آخر بالخريطة</span>
+                        </button>
+                      </div>
+                    </section>
+                  )}
+
+                  {tradeBriefs.length > 0 && (
+                    <section className="rounded-2xl bg-[#f4f8fc] p-3.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="text-sm font-bold text-[#10233d]">تفاصيل الخدمة التي يحتاج فهمها الكابتن</h3>
+                        <span className="shrink-0 text-[11px] font-semibold text-[#4e5d6e] tabular-nums">
+                          {pickedEntries.length} / {tradeBriefs.length}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#4e5d6e]">
+                        اختر ما يناسب طلبك لتتحدد خيارات السعر بدقة ويوافق الكابتن أسرع.
+                      </p>
+                      <div className="mt-3 divide-y divide-[#8eb4d4]/30">
+                        {tradeBriefs.map((item, idx) => {
+                          const isPrimary = idx === 0 && !isPassenger && !isGeneralWorker;
+                          return (
+                            <div
+                              key={item.id}
+                              id={`ask-${item.id}`}
+                              className={cn("grid gap-2", idx === 0 ? "pb-3" : "py-3 last:pb-0")}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[#10233d]">{item.ask}</span>
+                                {isPrimary && !picks[item.id] && (
+                                  <span className="text-[11px] font-semibold text-[#9f1d1d]">أساسي</span>
+                                )}
+                                {picks[item.id] && (
+                                  <span className="text-[11px] font-bold text-[#146c36]">✓ تم الاختيار</span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {item.options.map((option) => {
+                                  const on = picks[item.id] === option;
+                                  return (
+                                    <button
+                                      key={option}
+                                      type="button"
+                                      onClick={() => {
+                                        setError("");
+                                        setPicks((prev) => {
+                                          if (prev[item.id] === option && !isPrimary) {
+                                            const next = { ...prev };
+                                            delete next[item.id];
+                                            return next;
+                                          }
+                                          return { ...prev, [item.id]: option };
+                                        });
+                                      }}
+                                      className={cn(
+                                        "harfaa-tap min-h-10 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors",
+                                        on
+                                          ? "bg-[#146c36] text-white shadow-xs"
+                                          : "bg-white text-[#10233d] ring-1 ring-[#8eb4d4]/80 hover:bg-[#e7f1fa]",
+                                      )}
+                                    >
+                                      {option}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  <div className="grid gap-1.5">
+                    <span className="text-xs font-bold text-[#10233d]">متى تريد الكابتن؟</span>
                     <div className="grid grid-cols-3 gap-2">
                       {WHEN_OPTIONS.map((item) => (
                         <button
@@ -604,8 +712,8 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                           type="button"
                           onClick={() => setWhen(item.id)}
                           className={cn(
-                            "h-9 rounded-xl text-xs font-bold transition",
-                            when === item.id ? "bg-[#123a66] text-white" : "bg-white text-[#10233d] ring-1 ring-[#8eb4d4]",
+                            "harfaa-tap h-10 rounded-xl text-xs font-bold transition",
+                            when === item.id ? "bg-[#123a66] text-white" : "bg-[#f4f8fc] text-[#10233d] ring-1 ring-[#8eb4d4]",
                           )}
                         >
                           {item.label}
@@ -615,61 +723,217 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
                   </div>
 
                   <input
-                    inputMode="numeric"
-                    value={price}
-                    onChange={(event) => {
+                    value={note}
+                    onChange={(e) => {
                       setError("");
-                      setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 6));
+                      setNote(e.target.value);
                     }}
-                    placeholder={`مبلغ آخر بالدينار (مثلاً ${basePrice})`}
-                    className="h-10 rounded-xl bg-white px-3 text-sm font-semibold text-ink outline-none ring-1 ring-[#8eb4d4]"
+                    placeholder={`توضيح إضافي للكابتن (اختياري · مثلاً: ${trade.name})`}
+                    className="h-11 rounded-xl bg-[#e7f1fa] px-3 text-sm font-normal text-ink outline-none ring-1 ring-[#8eb4d4]/60 focus:ring-[#123a66]"
                   />
 
-                  {briefsFor(trade.id, trade.skills).slice(0, 2).map((item) => (
-                    <div key={item.id} id={`ask-${item.id}`} className="grid gap-1">
-                      <span className="text-[11px] font-bold text-[#10233d]">{item.ask}</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.options.map((option) => {
-                          const on = picks[item.id] === option;
-                          return (
-                            <button
-                              key={option}
-                              type="button"
-                              onClick={() => {
-                                setError("");
-                                setPicks((prev) => ({ ...prev, [item.id]: option }));
-                              }}
-                              className={on ? "h-8 rounded-lg bg-[#146c36] px-2.5 text-xs font-bold text-white" : "h-8 rounded-lg bg-white px-2.5 text-xs font-semibold text-ink ring-1 ring-[#8eb4d4]"}
-                            >
-                              {option}
+                  {way !== "shop" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setMore((v) => !v)}
+                        className="flex min-h-10 items-center justify-between rounded-xl bg-sand/70 px-3 py-2 text-xs font-bold text-[#123a66]"
+                      >
+                        <span>{more ? "إخفاء خيار الطلب لشخص آخر" : "الطلب لشخص ثاني (أهلك / صديقك)"}</span>
+                        <span>{more ? "▲" : "▼"}</span>
+                      </button>
+
+                      {more && (
+                        <div className="grid gap-2 rounded-2xl bg-[#f4f8fc] p-3 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                          {!forOther ? (
+                            <button type="button" onClick={() => setForOther(true)} className="text-start text-xs font-bold text-[#123a66]">
+                              + إضافة اسم ورقم المستلم
                             </button>
-                          );
-                        })}
+                          ) : (
+                            <div className="grid gap-2">
+                              <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="اسم المستلم (مثلاً: أبو علي)" className="h-10 rounded-xl bg-white px-3 text-xs font-normal text-ink outline-none ring-1 ring-[#8eb4d4]" />
+                              <input inputMode="tel" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="رقم المستلم (اختياري)" className="h-10 rounded-xl bg-white px-3 text-xs font-normal text-ink outline-none ring-1 ring-[#8eb4d4]" dir="ltr" />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  <div className="sticky bottom-0 -mx-5 border-t border-line/60 bg-paper px-5 pb-1 pt-2.5">
+                    <FormAlert text={error} />
+                    <button
+                      type="button"
+                      onClick={goToPriceStep}
+                      className="harfaa-tap flex h-13 w-full items-center justify-between rounded-2xl bg-[#10233d] px-4 text-sm font-bold text-white shadow-sm"
+                    >
+                      <span>التالي: خيارات السعر للكابتن</span>
+                      <span className="flex items-center gap-1 text-xs font-bold text-[#f0c014] tabular-nums">
+                        <span>{iqd(activeRecommended)}</span>
+                        <ChevronLeft className="size-4" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="harfaa-fade-up grid gap-3">
+                  <section className="rounded-2xl bg-[#f4f8fc] p-3.5 text-[#10233d] ring-1 ring-[#8eb4d4]">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#8eb4d4]/40 pb-2">
+                      <h3 className="text-xs font-bold text-[#10233d]">ملخص التفاصيل التي ستصل للكابتن</h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setStep(1);
+                        }}
+                        className="harfaa-tap text-xs font-bold text-[#123a66] underline underline-offset-2"
+                      >
+                        تعديل التفاصيل
+                      </button>
+                    </div>
+                    <dl className="mt-2.5 grid gap-1.5 text-xs">
+                      {isPassenger && passengerTrip && (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-[#4e5d6e]">المسار</dt>
+                          <dd className="text-end font-bold text-[#10233d]">
+                            {passengerTrip.fromLabel} ← {passengerTrip.toLabel}
+                          </dd>
+                        </div>
+                      )}
+                      {isGeneralWorker && workerQuote && (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-[#4e5d6e]">نظام العمل والعدد</dt>
+                          <dd className="text-end font-bold text-[#10233d]">
+                            {workerQuote.modeLabel} · {workerQuote.workersLabel}
+                          </dd>
+                        </div>
+                      )}
+                      {pickedEntries.map((entry) => (
+                        <div key={entry.id} className="flex items-baseline justify-between gap-2">
+                          <dt className="text-[#4e5d6e]">{entry.label}</dt>
+                          <dd className="text-end font-bold text-[#10233d]">{entry.value}</dd>
+                        </div>
+                      ))}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-[#4e5d6e]">الموعد</dt>
+                        <dd className="text-end font-bold text-[#10233d]">
+                          {WHEN_OPTIONS.find((item) => item.id === when)?.label ?? "اليوم"}
+                        </dd>
+                      </div>
+                      {note.trim() && (
+                        <div className="mt-1 border-t border-[#8eb4d4]/30 pt-1.5 text-[#10233d]">
+                          <span className="text-[#4e5d6e]">ملاحظة: </span>
+                          <span className="font-semibold">{note.trim()}</span>
+                        </div>
+                      )}
+                    </dl>
+                  </section>
+
+                  <section className="grid gap-2.5 rounded-2xl bg-white p-3.5 text-[#10233d] ring-1 ring-line">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[#10233d]">
+                        {isPassenger
+                          ? "خيارات الكروة ليوافق عليها الكابتن"
+                          : isGeneralWorker && workerQuote
+                            ? `خيارات الأجر (${workerQuote.modeLabel} · ${workerQuote.workersLabel})`
+                            : "اختر السعر المناسب ليوافق عليه الكابتن"}
+                      </h3>
+                      <span className="shrink-0 text-xs font-bold text-[#146c36] tabular-nums">
+                        المقترح {iqd(activeRecommended)}
+                      </span>
+                    </div>
+                    {!isPassenger && !isGeneralWorker && (
+                      <p className="text-xs leading-5 text-[#4e5d6e]">{serviceEstimate.reason}</p>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {activePresets.map((preset) => {
+                        const selected = Number(price) === preset.amount;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setError("");
+                              setPriceTouched(true);
+                              setPrice(String(preset.amount));
+                            }}
+                            className={cn(
+                              "harfaa-tap flex min-h-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-2 text-center transition-all",
+                              selected
+                                ? "bg-[#146c36] text-white shadow-sm ring-2 ring-[#146c36]/30"
+                                : "bg-[#f4f8fc] text-[#10233d] ring-1 ring-[#8eb4d4] hover:bg-[#e7f1fa]",
+                            )}
+                          >
+                            <span className="text-[11px] font-bold leading-tight">{preset.label}</span>
+                            <span className="text-sm font-extrabold tabular-nums">{iqd(preset.amount)}</span>
+                            <span className={cn("text-[10px] leading-tight", selected ? "text-white/85" : "text-[#4e5d6e]")}>
+                              {preset.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid gap-1.5 border-t border-line/60 pt-2.5">
+                      <span className="text-xs font-bold text-[#4e5d6e]">أو عدّل السعر المقترح يدوياً</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label="إنقاص السعر"
+                          onClick={() => nudgePrice(activeRecommended >= 10000 ? -5000 : -1000)}
+                          className="harfaa-tap flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f4f8fc] text-[#10233d] ring-1 ring-[#8eb4d4]"
+                        >
+                          <Minus className="size-4" />
+                        </button>
+                        <input
+                          inputMode="numeric"
+                          value={price}
+                          onChange={(event) => {
+                            setError("");
+                            setPriceTouched(true);
+                            setPrice(event.target.value.replace(/[^\d]/g, "").slice(0, 6));
+                          }}
+                          placeholder={`مبلغ بالدينار (مثلاً ${activeRecommended})`}
+                          className="h-11 min-w-0 flex-1 rounded-xl bg-[#f4f8fc] px-3 text-center text-base font-extrabold text-[#10233d] tabular-nums outline-none ring-1 ring-[#8eb4d4] focus:ring-[#146c36]"
+                        />
+                        <button
+                          type="button"
+                          aria-label="زيادة السعر"
+                          onClick={() => nudgePrice(activeRecommended >= 10000 ? 5000 : 1000)}
+                          className="harfaa-tap flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f4f8fc] text-[#10233d] ring-1 ring-[#8eb4d4]"
+                        >
+                          <Plus className="size-4" />
+                        </button>
                       </div>
                     </div>
-                  ))}
 
-                  {way !== "shop" && (
-                    !forOther ? (
-                      <button type="button" onClick={() => setForOther(true)} className="text-start text-xs font-bold text-[#123a66]">
-                        + الطلب لشخص ثاني (أهلك / صديقك)
+                    <p className="text-[11px] leading-5 text-[#4e5d6e]">
+                      سيصل هذا السعر مع تفاصيل الخدمة مباشرة للكابتن للموافقة الفورية أو اقتراح سعر بديل.
+                    </p>
+                  </section>
+
+                  <div className="sticky bottom-0 -mx-5 border-t border-line/60 bg-paper px-5 pb-1 pt-2.5">
+                    <FormAlert text={error} />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError("");
+                          setStep(1);
+                        }}
+                        className="harfaa-tap flex h-13 shrink-0 items-center justify-center gap-1 rounded-2xl bg-[#f4f8fc] px-3.5 text-sm font-bold text-[#10233d] ring-1 ring-[#8eb4d4]"
+                      >
+                        <ChevronRight className="size-4" />
+                        <span>رجوع</span>
                       </button>
-                    ) : (
-                      <div className="grid gap-2 border-t border-line pt-2">
-                        <input value={hostName} onChange={(e) => setHostName(e.target.value.slice(0, 80))} placeholder="اسم المستلم (مثلاً: أبو علي)" className="h-10 rounded-xl bg-white px-3 text-xs font-normal text-ink outline-none ring-1 ring-[#8eb4d4]" />
-                        <input inputMode="tel" value={hostPhone} onChange={(e) => setHostPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 11))} placeholder="رقم المستلم (اختياري)" className="h-10 rounded-xl bg-white px-3 text-xs font-normal text-ink outline-none ring-1 ring-[#8eb4d4]" dir="ltr" />
-                      </div>
-                    )
-                  )}
+                      <button type="submit" className="harfaa-tap h-13 flex-1 rounded-2xl bg-copper text-base font-bold text-on-copper shadow-sm">
+                        إرسال الطلب الآن
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
-
-              <div className="sticky bottom-0 -mx-5 border-t border-line/60 bg-paper px-5 pb-1 pt-2.5">
-                <FormAlert text={error} />
-                <button type="submit" className="harfaa-tap h-13 w-full rounded-2xl bg-copper text-base font-bold text-on-copper shadow-sm">
-                  إرسال الطلب الآن
-                </button>
-              </div>
             </form>
           )}
         </Dialog.Content>

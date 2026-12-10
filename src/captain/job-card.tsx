@@ -2,6 +2,7 @@ import { CloudRain } from "lucide-react";
 import { CaptainActivePanel } from "@/captain/job";
 import { WazeGo } from "@/captain/waze-go";
 import { ExitMark } from "@/components/exit-mark";
+import { CompactNote } from "@/components/match-desk";
 import { cityById, cityPoint, tradeById } from "@/data/catalog";
 import { cn } from "@/lib/cn";
 import { timeAgo } from "@/lib/format";
@@ -47,7 +48,11 @@ export function CaptainJobCard({ job }: { job: CaptainJob }) {
           {city ? ` · ${city.name}` : ""}
           {when ? ` · ${when}` : ""}
         </p>
-        {job.note && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6">{job.note}</p>}
+        {job.note && (
+          <div className="mt-2.5">
+            <CompactNote note={job.note} />
+          </div>
+        )}
         {isTimedTrade(job.tradeId, job.byTime) && (
           <div className="mt-2">
             <TimedTradeBadge />
