@@ -65,20 +65,33 @@ export function SafetyCard({ role }: { role: "customer" | "captain" }) {
   );
 }
 
-export function SafetyButton({ role }: { role: "customer" | "captain" }) {
+export function SafetyButton({
+  role,
+  onOpenChange,
+  tabIndex,
+}: {
+  role: "customer" | "captain";
+  onOpenChange?: (open: boolean) => void;
+  tabIndex?: number;
+}) {
   return (
-    <Dialog.Root>
+    <Dialog.Root onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
-        <button type="button" aria-label="الأمان والمساعدة" className="flex size-10 items-center justify-center rounded-full bg-[#123a66] text-white sm:size-11">
+        <button
+          type="button"
+          tabIndex={tabIndex}
+          aria-label="الأمان والمساعدة"
+          className="harfaa-tap flex size-10 items-center justify-center rounded-full bg-[#123a66] text-white sm:size-11"
+        >
           <ShieldCheck className="size-5" />
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="sheet-max fixed inset-x-0 bottom-0 z-50 overflow-y-auto rounded-t-3xl bg-paper p-4 text-ink shadow-xl">
+        <Dialog.Overlay className="harfaa-backdrop-in fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Content className="harfaa-sheet-in sheet-max fixed inset-x-0 bottom-0 z-50 overflow-y-auto rounded-t-3xl bg-paper p-4 text-ink shadow-xl">
           <div className="mb-3 flex items-center justify-between">
             <Dialog.Title className="font-bold">الأمان والمساعدة</Dialog.Title>
-            <Dialog.Close aria-label="إغلاق" className="flex size-10 items-center justify-center rounded-full bg-[#f0c014] text-[#1c1712]">
+            <Dialog.Close aria-label="إغلاق" className="harfaa-tap flex size-10 items-center justify-center rounded-full bg-[#f0c014] text-[#1c1712]">
               <X className="size-5" />
             </Dialog.Close>
           </div>

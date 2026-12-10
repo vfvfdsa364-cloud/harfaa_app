@@ -21,6 +21,7 @@ import { AppMark } from "@/lib/brand";
 import { HarfaaProfileIcon } from "@/components/artisan-icons";
 import { RadarSwitches } from "@/components/match-desk";
 import { ProfileFile } from "@/components/profile-file";
+import { UserProfilePanel } from "@/components/user-profile-panel";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
 
@@ -395,25 +396,31 @@ function SettingsPage() {
         </div>
       </header>
 
-      <Link
-        to="/profile"
-        className="mt-4 flex items-center justify-between gap-3 rounded-[1.5rem] bg-paper px-4 py-3.5 text-ink shadow-sm ring-1 ring-line"
+      <details
+        id="profile"
+        open
+        className="group mt-4 overflow-hidden rounded-[1.6rem] bg-paper text-ink shadow-sm ring-1 ring-line"
       >
-        <span className="flex items-center gap-3 min-w-0">
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#123a66] text-white">
-            <HarfaaProfileIcon className="size-5" />
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-bold">الملف الشخصي ومراسلة فريق حرفة</span>
-            <span className="block truncate text-xs text-stone">
-              {captainMode
-                ? "عرض معلوماتك الكاملة، استمارة الاسم الصريح والرقم الوطني، ومراسلة الإدارة"
-                : "عرض معلوماتك بسهولة ومراسلة فريق حرفة مباشرة"}
+        <summary className="harfaa-tap flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#123a66] text-white">
+              <HarfaaProfileIcon className="size-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-bold">الملف الشخصي ومراسلة فريق حرفة</span>
+              <span className="block truncate text-xs text-stone">
+                {captainMode
+                  ? "معلوماتك الكاملة، استمارة الهوية، ومراسلة الإدارة مباشرة داخل الإعدادات"
+                  : "معلوماتك الشخصية، التعديل السريع، ومراسلة فريق حرفة مباشرة داخل الإعدادات"}
+              </span>
             </span>
           </span>
-        </span>
-        <span className="shrink-0 rounded-xl bg-[#146c36] px-3 py-1.5 text-xs font-bold text-white">فتح</span>
-      </Link>
+          <span className="shrink-0 text-sm text-stone transition group-open:rotate-180">▾</span>
+        </summary>
+        <div className="border-t border-line/50 p-3.5">
+          <UserProfilePanel embedded />
+        </div>
+      </details>
 
       <AdminMail />
       {!captainMode && (

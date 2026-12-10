@@ -45,11 +45,19 @@ const CAPTAIN_NAV = [
   { to: "/captain/earn", label: "nav.pay", icon: HarfaaWalletIcon },
 ] as const;
 
+const HEADER_TOOLS_HIDE_MS = 3000;
+
 export function Mark({ className, captain = false }: { className?: string; captain?: boolean }) {
   return <AppMark captain={captain} className={cn("size-12 shrink-0 rounded-2xl object-cover shadow-sm", className)} />;
 }
 
-function CityButton() {
+function CityButton({
+  onOpenChange,
+  tabIndex,
+}: {
+  onOpenChange?: (open: boolean) => void;
+  tabIndex?: number;
+}) {
   const cityId = useApp((s) => s.cityId);
   const setCity = useApp((s) => s.setCity);
   const city = CITIES.find((c) => c.id === cityId) ?? CITIES[0];
@@ -62,16 +70,23 @@ function CityButton() {
     return CITIES.filter((c) => norm(c.name).includes(n) || c.areas.some((a) => norm(a).includes(n)));
   }, [q]);
 
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+    if (!next) setQ("");
+  };
+
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQ("");
-      }}
+      onOpenChange={handleOpenChange}
     >
       <Dialog.Trigger asChild>
-        <button type="button" className="inline-flex h-10 max-w-16 items-center gap-1 rounded-full bg-paper px-2 text-xs font-medium ring-1 ring-line sm:h-11 sm:max-w-44 sm:px-3 sm:text-sm">
+        <button
+          type="button"
+          tabIndex={tabIndex}
+          className="harfaa-tap inline-flex h-10 max-w-16 items-center gap-1 rounded-full bg-paper px-2 text-xs font-medium ring-1 ring-line sm:h-11 sm:max-w-44 sm:px-3 sm:text-sm"
+        >
           <MapPin className="size-4 shrink-0 text-copper" />
           <span className="truncate">{city.name}</span>
         </button>
@@ -106,7 +121,7 @@ function CityButton() {
                     type="button"
                     onClick={() => {
                       setCity(c.id);
-                      setOpen(false);
+                      handleOpenChange(false);
                     }}
                     className={cn("flex w-full items-center justify-between rounded-2xl px-3 py-3 text-start", active ? "bg-[#146c36] text-white" : "text-[#c62828] ring-1 ring-[#c62828]")}
                   >
@@ -165,11 +180,15 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
   const lang = useApp((s) => s.lang);
   const [ready, setReady] = useState(false);
   const [tools, setTools] = useState(true);
+  const [cityOpen, setCityOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const toolModalOpen = cityOpen || safetyOpen;
+  const toolsVisible = tools || toolModalOpen;
   useEffect(() => {
-    if (captainMode || !tools) return;
-    const timer = window.setTimeout(() => setTools(false), 5000);
+    if (!tools || toolModalOpen) return;
+    const timer = window.setTimeout(() => setTools(false), HEADER_TOOLS_HIDE_MS);
     return () => window.clearTimeout(timer);
-  }, [captainMode, tools]);
+  }, [tools, toolModalOpen]);
   const [release, setRelease] = useState<"check" | "ok" | "old">("ok");
   const [latest, setLatest] = useState(APP_VERSION);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -461,19 +480,35 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
           )}
         </div>
       )}
-      <header className="sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b border-[#d7e8dc] bg-white/95 pt-[env(safe-area-inset-top,0px)] text-[#123524] backdrop-blur">
-        <div className="mx-auto flex w-full min-w-0 max-w-6xl items-center justify-between gap-2 px-3 py-2">
+      <header
+        onClick={() => {
+          if (!toolsVisible) setTools(true);
+        }}
+        className="sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b border-[#d7e8dc] bg-white/95 pt-[env(safe-area-inset-top,0px)] text-[#123524] backdrop-blur"
+      >
+        <div
+          className={cn(
+            "mx-auto flex w-full min-w-0 max-w-6xl items-center justify-between gap-2 px-3 transition-[padding] duration-300",
+            toolsVisible ? "py-2" : "py-1.5",
+          )}
+        >
           <Link
             to={captainMode ? "/captain" : "/"}
             onClick={(event) => {
-              if (!captainMode && !tools) {
+              if (!toolsVisible) {
                 event.preventDefault();
                 setTools(true);
               }
             }}
             className="flex min-w-0 items-center gap-2"
           >
-            <Mark captain={captainMode} className="size-11 shrink-0 rounded-[1rem] sm:size-14 sm:rounded-[1.1rem]" />
+            <Mark
+              captain={captainMode}
+              className={cn(
+                "shrink-0 transition-all duration-300",
+                toolsVisible ? "size-11 rounded-[1rem] sm:size-14 sm:rounded-[1.1rem]" : "size-9 rounded-[0.85rem] sm:size-11 sm:rounded-[1rem]",
+              )}
+            />
             <span className="min-w-0">
               <span className="block leading-none">
                 <span className="text-xl font-bold">حرفة</span>
@@ -503,31 +538,37 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 );
               })}
             </nav>
-            {(captainMode || tools) ? (
-            <div className="flex items-center gap-1">
-              <SafetyButton role={captainMode ? "captain" : "customer"} />
-              <CityButton />
+            <div
+              aria-hidden={!toolsVisible}
+              className={cn(
+                "flex items-center gap-1 transition-all duration-300 ease-out",
+                toolsVisible
+                  ? "max-w-60 translate-x-0 scale-100 opacity-100"
+                  : "pointer-events-none max-w-0 translate-x-2 scale-90 overflow-hidden opacity-0",
+              )}
+            >
+              <SafetyButton
+                role={captainMode ? "captain" : "customer"}
+                onOpenChange={setSafetyOpen}
+                tabIndex={toolsVisible ? 0 : -1}
+              />
+              <CityButton onOpenChange={setCityOpen} tabIndex={toolsVisible ? 0 : -1} />
               <Link
                 to="/settings"
+                tabIndex={toolsVisible ? 0 : -1}
                 aria-label={t("settings.title")}
-                className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white")}
+                className={cn(
+                  "harfaa-tap flex size-10 shrink-0 items-center justify-center rounded-full sm:size-11",
+                  path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white",
+                )}
               >
                 <HarfaaSettingsIcon className="size-5" />
               </Link>
             </div>
-            ) : (
-            <Link
-              to="/settings"
-              aria-label={t("settings.title")}
-              className={cn("flex size-10 items-center justify-center rounded-full sm:size-11", path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white")}
-            >
-              <HarfaaSettingsIcon className="size-5" />
-            </Link>
-            )}
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full min-w-0 max-w-lg overflow-x-hidden px-4 py-4 sm:max-w-6xl">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-none overflow-x-hidden px-3 py-3 sm:max-w-6xl sm:px-5 sm:py-4">{children}</main>
       <InstallBar />
       <nav className="fixed inset-x-0 bottom-0 z-40 w-full overflow-hidden border-t border-line bg-paper nav-safe md:hidden">
         <ul className={cn("grid", items.length >= 5 ? "grid-cols-5" : items.length > 3 ? "grid-cols-4" : "grid-cols-3")}>
