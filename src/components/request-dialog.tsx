@@ -1338,9 +1338,9 @@ function Ride({
       ) : (timedBill(unit, true) && startedAt) ? (
         <WorkMeter banner="وقت العمل" startedAt={startedAt} quote={quote} unit={unit} pausedMs={pausedMs} pausedAt={pausedAt ?? 0} cityId={cityId} />
       ) : null}
-      {!(isShop && (stage === "go" || (stage === "arrived" && !startedAt))) && (
-        <a href={wazeNav(isShop ? shopDest : place)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
-          {isShop ? "التوجه إلى موقع الكابتن عبر ويز" : "الوجهة على ويز"}
+      {isShop && !startedAt && stage !== "go" && stage !== "arrived" && (
+        <a href={wazeNav(shopDest)} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
+          التوجه إلى موقع الكابتن عبر ويز
         </a>
       )}
       <CaptainCard name={name} car={car} />

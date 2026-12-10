@@ -91,9 +91,15 @@ export function HarfaaProfileIcon({ className = "size-5", ...props }: IconProps)
 
 export function HarfaaSettingsIcon({ className = "size-5", ...props }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
-      <path d="M12 3.5 14.1 5l2.55-.35.95 2.4 2.15 1.45-.5 2.55 1.25 2.25-1.25 2.25.5 2.55-2.15 1.45-.95 2.4-2.55-.35L12 20.5 9.9 19l-2.55.35-.95-2.4-2.15-1.45.5-2.55L3.5 12l1.25-2.25-.5-2.55 2.15-1.45.95-2.4L9.9 5 12 3.5Z" />
-      <circle cx="12" cy="12" r="2.75" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+      <path
+        d="M10.6 3.1h2.8l.45 2.05c.6.18 1.18.42 1.75.7l1.7-1.15 2 2-1.15 1.7c.28.57.52 1.15.7 1.75l2.05.45v2.8l-2.05.45c-.18.6-.42 1.18-.7 1.75l1.15 1.7-2 2-1.7-1.15c-.57.28-1.15.52-1.75.7l-.45 2.05h-2.8l-.45-2.05c-.6-.18-1.18-.42-1.75-.7l-1.7 1.15-2-2 1.15-1.7c-.28-.57-.52-1.15-.7-1.75L3.1 13.4v-2.8l2.05-.45c.18-.6.42-1.18.7-1.75L4.7 6.7l2-2 1.7 1.15c.57-.28 1.15-.52 1.75-.7L10.6 3.1Z"
+        fill="currentColor"
+        fillOpacity={0.14}
+      />
+      <circle cx="12" cy="12" r="5.35" strokeWidth={1.1} opacity={0.45} />
+      <circle cx="12" cy="12" r="3.1" strokeWidth={1.8} />
+      <circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none" />
     </svg>
   );
 }

@@ -331,9 +331,6 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
           <a href={wazeNav(here ?? house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#33ccff] font-bold text-[#10233d]">
             موقعك الآن على ويز
           </a>
-          <a href={wazeNav(house ?? cityPoint(job.cityId))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#146c36] font-bold text-white">
-            الوجهة على ويز
-          </a>
         </div>
       )}
 

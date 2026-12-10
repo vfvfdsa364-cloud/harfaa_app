@@ -558,11 +558,17 @@ export function Shell({ children, docked = false }: { children: ReactNode; docke
                 tabIndex={toolsVisible ? 0 : -1}
                 aria-label={t("settings.title")}
                 className={cn(
-                  "harfaa-tap flex size-10 shrink-0 items-center justify-center rounded-full sm:size-11",
-                  path.startsWith("/settings") ? "bg-[#146c36] text-white" : "bg-[#c62828] text-white",
+                  "harfaa-tap group relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full transition-all duration-300 sm:size-11",
+                  path.startsWith("/settings")
+                    ? "bg-gradient-to-br from-[#f0c014] via-[#e2ae12] to-[#c98f06] text-[#10233d] ring-2 ring-[#146c36]/35 shadow-[0_4px_14px_rgba(240,192,20,0.45)]"
+                    : "bg-gradient-to-br from-[#198242] via-[#146c36] to-[#0d4a25] text-[#fff8e1] ring-1 ring-[#f0c014]/70 shadow-[0_3px_10px_rgba(20,108,54,0.28)] hover:brightness-110",
                 )}
               >
-                <HarfaaSettingsIcon className="size-5" />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0.5 rounded-full border border-white/25"
+                />
+                <HarfaaSettingsIcon className="relative z-10 size-[21px] transition-transform duration-500 ease-out group-hover:rotate-90 group-active:rotate-45" />
               </Link>
             </div>
           </div>
