@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, UserRound, Wrench } from "lucide-react";
+import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, ShieldCheck, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
@@ -86,6 +86,7 @@ const NAV = [
   ["pay", "الدفع", CreditCard],
   ["bans", "الحظر", Shield],
   ["trash", "السلة", Database],
+  ["shield", "درع حرفة", ShieldCheck],
   ["settings", "الإعدادات", Lock],
 ];
 
@@ -251,19 +252,27 @@ function OwnerPage() {
       setOpening("");
     }
   }
-  async function dropFile(phone: string) {
-    if (!window.confirm("حذف هذا الملف نهائياً من اللوحة؟")) return;
-    setOpening(phone);
-    try {
-      await dropCaptainFile({ data: { phone } });
-      setFiles((rows) => rows?.filter((row) => row.phone !== phone) ?? rows);
-      setSheet((row) => (row?.phone === phone ? null : row));
-      flash("حُذف الملف نهائياً");
-    } catch (reason) {
-      flash(reason instanceof Error ? reason.message : "تعذر الحذف", true);
-    } finally {
-      setOpening("");
-    }
+  function dropFile(phone: string) {
+    setAsk({
+      title: "حذف ملف الكابتن",
+      body: `حذف ملف ${phone} نهائياً من اللوحة؟`,
+      run: () => {
+        setAsk(null);
+        setOpening(phone);
+        void dropCaptainFile({ data: { phone } })
+          .then(() => {
+            setFiles((rows) => rows?.filter((row) => row.phone !== phone) ?? rows);
+            setSheet((row) => (row?.phone === phone ? null : row));
+            flash("حُذف الملف نهائياً");
+          })
+          .catch((reason) => {
+            flash(reason instanceof Error ? reason.message : "تعذر الحذف", true);
+          })
+          .finally(() => {
+            setOpening("");
+          });
+      },
+    });
   }
   async function revealFiles() {
     setFilesBusy(true);
@@ -814,9 +823,18 @@ function OwnerPage() {
           {log.length === 0 && (brief.bans ?? []).length === 0 && <Empty>لا يوجد نشاط بعد.</Empty>}
         </section>
       )}
+      {tab === "shield" && <OwnerSecurityFortress />}
       {tab === "settings" && (
         <div className="grid gap-3">
-          <OwnerSecurityFortress />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
+            <div>
+              <p className="text-sm font-bold">درع حرفة – مركز الأمن والحماية</p>
+              <p className="mt-0.5 text-xs text-stone">لوحة مستقلة للمراقبة والتشخيص والإصلاحات وسلسلة الأمان والنسخ الاحتياطي.</p>
+            </div>
+            <button type="button" onClick={() => setTab("shield")} className="h-10 rounded-xl bg-[#10233d] px-4 text-xs font-bold text-[#f0c014]">
+              فتح درع حرفة
+            </button>
+          </div>
           <LiveStrip online={online} link={link} ping={ping} now={now} syncedAt={syncedAt} samples={samples} tape={tape} quiet={quiet} onToggle={() => { muted.current = !muted.current; setQuiet(muted.current); if (!muted.current) primeAudio(); }} />
           <button type="button" onClick={() => setNight((value) => !value)} className="h-11 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line">{night ? "الوضع الفاتح" : "الوضع الداكن"}</button>
           {[
@@ -944,7 +962,7 @@ function OwnerPage() {
         </div>
       </div>
       {brief && (
-        <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-1 border-t border-white/10 bg-sand px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+        <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-white/10 bg-sand px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
           {NAV.map(([id, label, Icon]) => (
             <button key={id} type="button" onClick={() => setTab(id)} className={`relative grid h-14 place-items-center rounded-2xl px-1 text-[10px] font-bold leading-tight ${tab === id ? "bg-gold text-on-gold" : "text-white"}`}>
               <Icon className="size-4" />
@@ -1055,18 +1073,22 @@ function FactoryReset() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
-  async function wipeScope(scope: "captain" | "customer") {
+  const [confirmScope, setConfirmScope] = useState<null | "captain" | "customer">(null);
+  function requestScopeWipe(scope: "captain" | "customer") {
     if (!/^\d{6}$/.test(pin)) {
       setError("اكتب رمز المالك من ست خانات قبل المسح");
       return;
     }
-    const label = scope === "captain" ? "كل الحرفيين" : "كل الزبائن";
-    if (!window.confirm(`يمسح ${label} من اللوحة والتطبيق. حساب المالك يبقى.`)) return;
+    setError("");
+    setConfirmScope(scope);
+  }
+  async function wipeScope(scope: "captain" | "customer") {
     setBusy(true);
     setError("");
     try {
       const done = await factoryReset({ data: { scope, pin } });
       setResult(scope === "captain" ? `تم مسح الحرفيين: ${done.removed}` : `تم مسح الزبائن: ${done.removed}`);
+      setConfirmScope(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر المسح");
     } finally {
@@ -1108,9 +1130,24 @@ function FactoryReset() {
       {error && <p className="mt-2 text-sm font-bold">{error}</p>}
       <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))} type="password" inputMode="numeric" autoComplete="current-password" placeholder="رمز المالك" className="mt-3 h-12 w-full rounded-xl bg-white px-3 text-ink outline-none" />
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" disabled={busy || pin.length !== 6} onClick={() => void wipeScope("captain")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الحرفيين</button>
-        <button type="button" disabled={busy || pin.length !== 6} onClick={() => void wipeScope("customer")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الزبائن</button>
+        <button type="button" disabled={busy || pin.length !== 6} onClick={() => requestScopeWipe("captain")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الحرفيين</button>
+        <button type="button" disabled={busy || pin.length !== 6} onClick={() => requestScopeWipe("customer")} className="h-11 rounded-xl bg-white text-sm font-bold text-[#9f1d1d] disabled:opacity-50">مسح الزبائن</button>
       </div>
+      {confirmScope && (
+        <div className="mt-3 grid gap-2 rounded-2xl bg-black/25 p-3 ring-1 ring-white/25">
+          <p className="text-xs font-bold">
+            تأكيد المسح: يمسح {confirmScope === "captain" ? "كل الحرفيين" : "كل الزبائن"} من اللوحة والتطبيق. حساب المالك يبقى.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={busy} onClick={() => void wipeScope(confirmScope)} className="h-10 rounded-xl bg-white text-xs font-bold text-[#9f1d1d] disabled:opacity-50">
+              تأكيد المسح الآن
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirmScope(null)} className="h-10 rounded-xl bg-transparent text-xs font-bold text-white ring-1 ring-white">
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
       {!open ? (
         <button type="button" onClick={() => { setError(""); setOpen(true); }} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-bold text-[#9f1d1d]">إعادة ضبط المصنع</button>
       ) : (

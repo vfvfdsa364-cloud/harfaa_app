@@ -399,7 +399,7 @@ export async function submitCaptainIdentityProfileServer(input: {
     );
   }
 
-  void import("@/lib/push-server")
+  void import("@/lib/push-dispatch.server")
     .then(({ alertPhones }) =>
       import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) =>
         alertPhones([ADMIN_PHONE], {
@@ -576,7 +576,7 @@ export async function decideOwnerCaptainIdentityFormServer(input: {
     on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
   `.catch(() => undefined);
 
-  void import("@/lib/push-server")
+  void import("@/lib/push-dispatch.server")
     .then(({ alertPhones }) =>
       alertPhones([phone], {
         title: decision === "APPROVED" ? "تمت الموافقة النهائية على ملفك" : "ملاحظة حول استمارة ملفك",
@@ -662,7 +662,7 @@ export async function sendMySupportMessageServer(input: {
     values (${id}, ${actor.phone}, ${role}, ${senderName}, ${"user"}, ${body}, ${false}, ${now})
   `;
 
-  void import("@/lib/push-server")
+  void import("@/lib/push-dispatch.server")
     .then(({ alertPhones }) =>
       import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) =>
         alertPhones([ADMIN_PHONE], {
@@ -794,7 +794,7 @@ export async function replyOwnerSupportThreadServer(input: {
     on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
   `.catch(() => undefined);
 
-  void import("@/lib/push-server")
+  void import("@/lib/push-dispatch.server")
     .then(({ alertPhones }) =>
       alertPhones([phone], {
         title: "رد من فريق حرفة",

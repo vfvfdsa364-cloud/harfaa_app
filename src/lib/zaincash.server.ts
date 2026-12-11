@@ -755,11 +755,11 @@ export async function acceptPaymentNotice(token: string) {
       insert into admin_notices (id, phone, title, body, created_at)
       values (${`pay-${claims.eventId}`.slice(0, 80)}, ${phone}, ${"تم الدفع"}, ${body}, ${Date.now()})
     `.catch(() => undefined);
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([phone], { title: "تم الدفع", body, url: targetUrl }).catch(() => undefined);
   }
   if (phone && (result.status === "FAILED" || result.status === "CANCELLED")) {
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([phone], {
       title: "تعذر إتمام الدفع",
       body: "لم يكتمل دفع زين كاش. لم يُضف رصيد.",

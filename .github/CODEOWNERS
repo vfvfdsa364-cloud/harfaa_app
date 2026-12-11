@@ -1,0 +1,12 @@
+# مالك مشروع حرفة (Owner Authority)
+# أي تغيير في ملفات الأمان أو البنية أو التدفقات يتطلب مراجعة وموافقة صريحة من مالك المستودع.
+* @vfvfdsa364
+/.github/ @vfvfdsa364
+/server/ @vfvfdsa364
+/migrations/ @vfvfdsa364
+/src/lib/owner-guard.server.ts @vfvfdsa364
+/src/lib/security.ts @vfvfdsa364
+/src/lib/shield* @vfvfdsa364
+/src/lib/wallet.ts @vfvfdsa364
+/src/lib/control.ts @vfvfdsa364
+/src/routes/owner.tsx @vfvfdsa364

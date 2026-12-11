@@ -399,7 +399,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const fresh = row.status === "new" && (!prev || prev.status !== "new");
     const changed = !prev || prev.status !== row.status || prev.stage !== row.stage || prev.quote !== row.quote || prev.entry !== row.entry || Boolean(prev.closing) !== Boolean(row.closing);
     if (fresh || changed) {
-      void import("@/lib/push-server").then(({ alertPhones }) => {
+      void import("@/lib/push-dispatch.server").then(({ alertPhones }) => {
         const phones = row.touch === "captain" ? [row.phone, row.ownerPhone ?? ""] : [row.makerId ?? ""];
         return alertPhones(phones, {
           title: fresh ? "طلب جديد" : "تحديث من حرفة",

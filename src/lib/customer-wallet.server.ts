@@ -567,7 +567,7 @@ export async function payCaptainFromCustomerWalletServer(input: {
       values (${`opay-${result.jobId}`.slice(0, 80)}, ${result.captainPhone}, ${"تم استلام دفع أونلاين"}, ${msg}, ${result.paidAt})
       on conflict (id) do nothing
     `.catch(() => undefined);
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([result.captainPhone], {
       title: "تم استلام دفع أونلاين",
       body: msg,
@@ -806,7 +806,7 @@ export async function approveCustomerReceiptServer(id: string) {
       values (${`ctop-${approved.reference}`.slice(0, 80)}, ${approved.phone}, ${"تم شحن محفظتك"}, ${body}, ${approved.now})
       on conflict (id) do nothing
     `.catch(() => undefined);
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([approved.phone], { title: "تم شحن محفظتك", body, url: "/wallet" }).catch(() => undefined);
   } catch {
     /* إشعار اختياري */

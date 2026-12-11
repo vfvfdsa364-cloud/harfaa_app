@@ -373,7 +373,7 @@ async function pushOffer(
     sql,
     { ...input, id, fingerprint },
     async () => {
-      const { alertPhones } = await import("@/lib/push-server");
+      const { alertPhones } = await import("@/lib/push-dispatch.server");
       const sent = await alertPhones([input.captainId], {
         title: input.open ? "طلب مفتوح محفوظ في طلباتي" : "طلب قريب منك",
         body: input.open ? "حُفظ في أيقونة طلباتي لتتواصل معه متى شئت." : "عرض لحرفتك. أمامك ٣٠ ثانية.",

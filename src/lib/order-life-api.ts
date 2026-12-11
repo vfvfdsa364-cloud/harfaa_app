@@ -81,7 +81,7 @@ export const finishWork = createServerFn({ method: "POST" })
       await save(tx, data.id, { ...prev, ...next, id: data.id });
       return { ...prev, ...next, id: data.id };
     });
-    void import("@/lib/push-server").then(({ alertPhones }) => alertPhones([saved.phone || "", saved.ownerPhone || ""], {
+    void import("@/lib/push-dispatch.server").then(({ alertPhones }) => alertPhones([saved.phone || "", saved.ownerPhone || ""], {
       title: "انتهاء العمل",
       body: "أعلن الكابتن انتهاء العمل. أكّد الإنجاز من طلباتك.",
       url: "/requests",
@@ -143,7 +143,7 @@ export const confirmWork = createServerFn({ method: "POST" })
     });
     const phone = String(saved.makerId ?? "");
     if (phone) {
-      void import("@/lib/push-server").then(({ alertPhones }) => alertPhones([phone], {
+      void import("@/lib/push-dispatch.server").then(({ alertPhones }) => alertPhones([phone], {
         title: data.yes ? "تأكيد الزبون" : "العمل لم يكتمل",
         body: data.yes ? "أكّد الزبون إنجاز العمل." : "الزبون قال إن العمل لم يكتمل ويحتاج معالجة.",
         url: "/captain/jobs",

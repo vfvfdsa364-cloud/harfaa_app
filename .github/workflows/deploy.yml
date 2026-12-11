@@ -3,35 +3,84 @@ name: نشر حرفة
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: harfaa-production
+  group: harfaa-ci-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
+  security_and_build:
+    name: التحقق الأمني والبناء
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx tsc --noEmit
+
+      - name: تثبيت الاعتماديات عبر القفل
+        run: bun install --frozen-lockfile
+
+      - name: فحص ثغرات الاعتماديات
+        run: bun audit --audit-level=high
+
+      - name: فحص الأنواع والقواعد
+        run: |
+          npx tsc --noEmit
+          npm run check:auth
+          npm run lint
+
+      - name: فحص اختبارات الأمان والسياسات
+        run: npm run test:security
+
+      - name: بناء المشروع
+        run: npm run build
+
+  deploy:
+    name: نشر الإنتاج
+    needs: security_and_build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
       - run: npm run build
-      - name: نشر الإنتاج
+
+      - name: نشر الإنتاج على Vercel
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "لا أسرار إضافية. فيرسل ينشر وحده عند الدفع إلى فرع main في GitHub."
+            echo "لا أسرار إضافية. فيرسل ينشر وحده عند الدفع إلى فرع main في GitHub بعد نجاح بوابة الفحص."
             exit 0
           fi
           npx vercel deploy --prebuilt --prod --yes

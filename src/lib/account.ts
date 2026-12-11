@@ -188,7 +188,7 @@ export const eraseAccount = createServerFn({ method: "POST" })
       values (${`renew-${data.phone}`.slice(0, 80)}, ${data.phone}, ${renewTitle}, ${renewBody}, ${Date.now()})
       on conflict (id) do update set title = excluded.title, body = excluded.body, created_at = excluded.created_at
     `.catch(() => undefined);
-    const { alertPhoneList } = await import("@/lib/push-server");
+    const { alertPhoneList } = await import("@/lib/push-dispatch.server");
     await alertPhoneList([data.phone], { title: renewTitle, body: renewBody, url: "/settings", tag: "harfaa-renew" }).catch(() => undefined);
     await sql`
       delete from job_messages

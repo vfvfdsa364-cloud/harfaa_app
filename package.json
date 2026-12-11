@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
     "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/security.test.ts src/lib/zaincash-policy.test.ts src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts",
+    "test:security": "bun test src/lib/security.test.ts src/lib/security-audit.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -30,7 +31,7 @@
     "@tanstack/react-start": "^1.168.60",
     "@tanstack/router-plugin": "^1.168.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "better-auth": "~1.6.30",
+    "better-auth": "1.7.30",
     "clsx": "^2.1.1",
     "jose": "6.2.9",
     "kysely": "^0.28.5",

@@ -17,10 +17,14 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build_and_verify:
+    name: فحص وبناء حزمة أندرويد
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -28,6 +32,14 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: تجهيز إعدادات Firebase (اختياري عبر الأسرار)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+          fi
 
       - name: تجهيز مفتاح التوقيع
         env:
@@ -40,29 +52,50 @@ jobs:
           echo "$HARFAA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/harfaa.jks"
           echo "HARFAA_KEYSTORE=$RUNNER_TEMP/harfaa.jks" >> "$GITHUB_ENV"
 
-      - name: بناء حزمة النشر
+      - name: فحص وبناء حزمة النشر
         working-directory: android
         env:
           HARFAA_STORE_PASSWORD: ${{ secrets.HARFAA_STORE_PASSWORD }}
           HARFAA_KEY_ALIAS: ${{ secrets.HARFAA_KEY_ALIAS }}
           HARFAA_KEY_PASSWORD: ${{ secrets.HARFAA_KEY_PASSWORD }}
-        run: chmod +x ./gradlew && ./gradlew :app:bundleRelease --stacktrace
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:lintRelease :app:bundleRelease --stacktrace
 
-      - uses: actions/upload-artifact@v4
+      - name: حذف ملف Firebase المؤقت قبل الأرشفة
+        run: rm -f android/app/google-services.json
+
+      - name: حفظ الحزمة الموقّعة
+        if: env.HARFAA_KEYSTORE != ''
+        uses: actions/upload-artifact@v4
         with:
           name: harfaa-aab
           path: android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
+
+  publish_play:
+    name: الرفع إلى Google Play (بموافقة المالك)
+    needs: build_and_verify
+    if: github.event.inputs.track != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.event.inputs.track == 'production' && 'production' || 'internal' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: harfaa-aab
+          path: release-bundle
 
       - name: السماح بالرفع
         env:
           PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
-          if [ -n "$HARFAA_KEYSTORE" ] && [ -n "$PLAY_JSON" ]; then
+          if [ -n "$PLAY_JSON" ] && [ -f release-bundle/app-release.aab ]; then
             echo "PLAY_READY=1" >> "$GITHUB_ENV"
           else
-            echo "الحزمة محفوظة كملف. الرفع يحتاج مفتاح التوقيع و PLAY_SERVICE_ACCOUNT_JSON."
+            echo "الرفع يتطلب الحزمة الموقّعة و PLAY_SERVICE_ACCOUNT_JSON."
+            exit 1
           fi
 
       - name: رفع إلى Google Play
@@ -71,6 +104,6 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.harfaa.app
-          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          releaseFiles: release-bundle/app-release.aab
           track: ${{ github.event.inputs.track || 'internal' }}
           status: completed

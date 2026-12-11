@@ -272,8 +272,11 @@ test("multi-channel jump push (FCM + APNs + Web Push), Android full-screen jump,
 
   const pushServer = readFileSync(new URL("./push-server.ts", import.meta.url), "utf8");
   assert.match(pushServer, /export const saveNativePushToken = createServerFn/);
-  assert.match(pushServer, /dispatchNativeTokens\(/);
-  assert.match(pushServer, /requireActor\(data\.deviceKey,\s*data\.phone\)/);
+  assert.doesNotMatch(pushServer, /web-push/);
+
+  const pushDispatch = readFileSync(new URL("./push-dispatch.server.ts", import.meta.url), "utf8");
+  assert.match(pushDispatch, /dispatchNativeTokens\(/);
+  assert.match(pushDispatch, /requireActor\(data\.deviceKey,\s*data\.phone\)/);
 
   const incomingActivity = readFileSync(
     new URL("../../android/app/src/main/java/com/harfaa/app/IncomingOrderActivity.kt", import.meta.url),
@@ -322,4 +325,63 @@ test("multi-channel jump push (FCM + APNs + Web Push), Android full-screen jump,
   const jumpCard = readFileSync(new URL("../components/captain-jump-card.tsx", import.meta.url), "utf8");
   assert.match(jumpCard, /اختبار قفزة الطلب الآن/);
   assert.match(jumpCard, /triggerJumpTest/);
+});
+
+test("HARFAA Security Shield enforces single-owner PIN + single-use proposal tokens, honest external status, 13 dashboard sections, and hardened CI/DB", () => {
+  const migSql = readFileSync(new URL("../../migrations/0043_harfaa_security_shield.sql", import.meta.url), "utf8");
+  for (const table of [
+    "shield_rate_limits",
+    "shield_checks",
+    "shield_alerts",
+    "shield_incidents",
+    "shield_repair_proposals",
+    "shield_owner_approvals",
+    "shield_audit_log",
+    "shield_backup_snapshots",
+    "shield_chain_verifications",
+  ]) {
+    assert.match(migSql, new RegExp(`create table if not exists ${table}`, "i"));
+  }
+  assert.doesNotMatch(migSql, /\bdrop\s+table\b|\btruncate\b/i);
+
+  const shieldServer = readFileSync(new URL("./shield.server.ts", import.meta.url), "utf8");
+  assert.match(shieldServer, /requireOwner\("shield"\)/);
+  assert.match(shieldServer, /requireOwner\("shield-approve"\)/);
+  assert.match(shieldServer, /sameToken\(proposal\.approval_token,\s*input\.approvalToken\)/);
+  assert.match(shieldServer, /if \(proposal\.risk_level !== "low"\)[\s\S]*assertOwnerPassword\(input\.pin\)/);
+  assert.match(shieldServer, /set status = 'executing', approval_token = ''/);
+  assert.match(shieldServer, /"غير متصلة أو غير مفحوصة"/);
+  assert.doesNotMatch(shieldServer, /process\.env\.SESSION_SECRET|process\.env\.DATABASE_URL|process\.env\.FCM_PRIVATE_KEY/);
+
+  const fortressUi = readFileSync(new URL("../components/owner-security-fortress.tsx", import.meta.url), "utf8");
+  assert.match(fortressUi, /درع حرفة – مركز الأمن والحماية/);
+  assert.match(fortressUi, /harfaa-shield-outage-v1/);
+  assert.match(fortressUi, /١٣\. النسخ والاستعادة/);
+  assert.doesNotMatch(fortressUi, /window\.confirm|window\.alert|window\.prompt/);
+
+  const ownerRoute = readFileSync(new URL("../routes/owner.tsx", import.meta.url), "utf8");
+  assert.match(ownerRoute, /\["shield",\s*"درع حرفة",\s*ShieldCheck\]/);
+  assert.match(ownerRoute, /tab === "shield" && <OwnerSecurityFortress \/>/);
+  assert.doesNotMatch(ownerRoute, /window\.confirm|window\.alert/);
+
+  const dbSrc = readFileSync(new URL("./db.ts", import.meta.url), "utf8");
+  assert.match(dbSrc, /statement_timeout:\s*12_000/);
+  assert.match(dbSrc, /query_timeout:\s*12_000/);
+  assert.match(dbSrc, /rejectUnauthorized:\s*true/);
+
+  const deployWorkflow = readFileSync(new URL("../../.github/workflows/deploy.yml", import.meta.url), "utf8");
+  assert.match(deployWorkflow, /persist-credentials:\s*false/);
+  assert.match(deployWorkflow, /bun audit --audit-level=high/);
+  assert.match(deployWorkflow, /npx tsc --noEmit/);
+  assert.match(deployWorkflow, /npm run check:auth/);
+  assert.match(deployWorkflow, /npm run test:security/);
+
+  const androidWorkflow = readFileSync(new URL("../../.github/workflows/android-release.yml", import.meta.url), "utf8");
+  assert.match(androidWorkflow, /persist-credentials:\s*false/);
+  assert.match(androidWorkflow, /rm -f android\/app\/google-services\.json/);
+
+  const codeowners = readFileSync(new URL("../../.github/CODEOWNERS", import.meta.url), "utf8");
+  assert.match(codeowners, /\/\.github\//);
+  assert.match(codeowners, /\/src\/lib\/owner-guard\.server\.ts/);
+  assert.match(codeowners, /\/src\/lib\/shield\*/);
 });

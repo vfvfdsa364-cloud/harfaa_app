@@ -922,7 +922,7 @@ export const postMail = createServerFn({ method: "POST" })
         values (${`m-${now}-${phone}`.slice(0, 80)}, ${phone}, ${data.title}, ${data.body}, ${now})
       `.catch(() => undefined);
     }
-    const { alertPhoneList } = await import("@/lib/push-server");
+    const { alertPhoneList } = await import("@/lib/push-dispatch.server");
     await alertPhoneList(phones, { title: data.title, body: data.body, url: "/settings", tag: "harfaa-mail" }).catch(() => undefined);
     return { ok: true as const, sent: phones.length };
   });
@@ -942,7 +942,7 @@ async function stampRenew(sql: Awaited<ReturnType<typeof openOwner>>, phones: st
     `.catch(() => undefined);
   }
   if (!push) return;
-  const { alertPhoneList } = await import("@/lib/push-server");
+  const { alertPhoneList } = await import("@/lib/push-dispatch.server");
   await alertPhoneList(phones, { title: RENEW_TITLE, body: RENEW_BODY, url: "/settings", tag: "harfaa-renew" }).catch(() => undefined);
 }
 
@@ -1085,7 +1085,7 @@ export const approveCaptainFile = createServerFn({ method: "POST" })
       values (${`papers-${data.phone}`.slice(0, 80)}, ${data.phone}, ${"إدارة فريق حرفة"}, ${body}, ${now})
       on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
     `;
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([data.phone], { title: "إدارة فريق حرفة", body, url: "/settings" }).catch(() => undefined);
     return { ok: true as const };
   });
@@ -1112,7 +1112,7 @@ export const rejectCaptainFile = createServerFn({ method: "POST" })
       values (${`papers-no-${data.phone}`.slice(0, 80)}, ${data.phone}, ${"إدارة فريق حرفة"}, ${body}, ${now})
       on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
     `.catch(() => undefined);
-    const { alertPhones } = await import("@/lib/push-server");
+    const { alertPhones } = await import("@/lib/push-dispatch.server");
     await alertPhones([data.phone], { title: "إدارة فريق حرفة", body, url: "/settings" }).catch(() => undefined);
     return { ok: true as const };
   });

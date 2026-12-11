@@ -71,7 +71,7 @@ export const saveMember = createServerFn({ method: "POST" })
     `;
     if (existingRole !== role) {
       const { ADMIN_PHONE } = await import("@/lib/admin-phone.server");
-      const { alertPhones } = await import("@/lib/push-server");
+      const { alertPhones } = await import("@/lib/push-dispatch.server");
       const who = data.name || "بدون اسم";
       const captain = role === "captain";
       await alertPhones([ADMIN_PHONE], {

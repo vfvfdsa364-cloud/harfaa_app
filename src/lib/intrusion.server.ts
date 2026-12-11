@@ -32,15 +32,40 @@ export async function noteIntrusion(data: { kind: string; ip: string; path: stri
   if (recent.size > 500) {
     for (const [id, at] of recent) if (at < now - 60_000) recent.delete(id);
   }
-  const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  await ready(sql);
-  await sql`
-    insert into intrusions (id, at, kind, ip_mask, path)
-    values (${randomBytes(8).toString("hex")}, ${now}, ${kind}, ${ipMask}, ${path})
-  `;
-  if (Math.random() < 0.05) {
-    await sql`delete from intrusions where at < ${now - 7 * 24 * 60 * 60 * 1000}`.catch(() => undefined);
+  const severity =
+    kind === "lockout" || kind === "attack" || kind === "origin"
+      ? "عالية"
+      : kind === "scanner" || kind === "flood"
+        ? "متوسطة"
+        : "منخفضة";
+  const { recordShieldIncident } = await import("@/lib/security-rate.server");
+  try {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await ready(sql);
+    await sql`
+      insert into intrusions (id, at, kind, ip_mask, path)
+      values (${randomBytes(8).toString("hex")}, ${now}, ${kind}, ${ipMask}, ${path})
+    `;
+    if (Math.random() < 0.05) {
+      await sql`delete from intrusions where at < ${now - 30 * 24 * 60 * 60 * 1000}`.catch(() => undefined);
+    }
+    await recordShieldIncident(sql, {
+      kind: `intrusion_${kind}`,
+      severity,
+      source: "edge_shield",
+      path,
+      message: `رصد محاولة (${kind}) من ${ipMask}`,
+      alsoAlert: severity === "عالية",
+    });
+  } catch {
+    await recordShieldIncident(null, {
+      kind: `intrusion_${kind}`,
+      severity,
+      source: "edge_shield",
+      path,
+      message: `رصد محاولة (${kind}) من ${ipMask}`,
+    });
   }
 }
 
@@ -49,9 +74,9 @@ export async function listIntrusions() {
   const sql = await requireOwner("intrusion");
   await ready(sql);
   const now = Date.now();
-  await sql`delete from intrusions where at < ${now - 7 * 24 * 60 * 60 * 1000}`;
+  await sql`delete from intrusions where at < ${now - 30 * 24 * 60 * 60 * 1000}`.catch(() => undefined);
   const rows = await sql<{ id: string; at: number; kind: string; ip_mask: string; path: string }>`
-    select id, at, kind, ip_mask, path from intrusions order by at desc limit 40
+    select id, at, kind, ip_mask, path from intrusions order by at desc limit 80
   `;
   return rows.map((row) => ({
     id: row.id,

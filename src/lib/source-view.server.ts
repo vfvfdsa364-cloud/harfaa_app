@@ -2,14 +2,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import snapshot from "@/lib/source-snapshot.server.json";
 
-const SKIP = /(\.test\.ts$|\/app-data\/|\/auth\/|routeTree\.gen\.ts$|zaincash-merchant\.server\.ts$)/;
+const SKIP = /(\.test\.ts$|\/app-data\/|\/auth\/|routeTree\.gen\.ts$|zaincash-merchant\.server\.ts$|native-push\.server\.ts$|push-dispatch\.server\.ts$)/;
 
 function redact(text: string) {
   return text
     .replace(/scrypt\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+/g, "scrypt$[محذوف]")
     .replace(/postgres(?:ql)?:\/\/\S+/gi, "[رابط قاعدة البيانات]")
-    .replace(/(api[_-]?key|secret|password)\s*[:=]\s*["'][^"']+["']/gi, "$1: \"[محذوف]\"")
-    .replace(/process\.env\.(SESSION_SECRET|ZAINCASH_[A-Z0-9_]+|ASIAPAY_[A-Z0-9_]+|CARD_GATEWAY_[A-Z0-9_]+|SMS_API_[A-Z0-9_]+|OWNER_INITIAL_PIN|REVIEW_PASSWORD|DATABASE_URL)/g, "process.env.[محذوف]");
+    .replace(/(api[_-]?key|secret|password|private[_-]?key|token)\s*[:=]\s*["'][^"']+["']/gi, "$1: \"[محذوف]\"")
+    .replace(/process\.env\.(SESSION_SECRET|ZAINCASH_[A-Z0-9_]+|ASIAPAY_[A-Z0-9_]+|CARD_GATEWAY_[A-Z0-9_]+|SMS_API_[A-Z0-9_]+|OWNER_INITIAL_PIN|REVIEW_PASSWORD|DATABASE_URL|VAPID_[A-Z0-9_]+|FCM_[A-Z0-9_]+|APNS_[A-Z0-9_]+|BETTER_AUTH_[A-Z0-9_]+|GROK_AUTH_[A-Z0-9_]+)/g, "process.env.[محذوف]");
 }
 
 function fromDisk() {
@@ -19,7 +19,7 @@ function fromDisk() {
     for (const name of readdirSync(dir)) {
       const abs = join(dir, name);
       const rel = relative(root, abs).replaceAll("\\", "/");
-      if (SKIP.test(`/${rel}`) || /secret|credential|\.env|snapshot\.server\.json|zaincash-merchant/i.test(rel)) continue;
+      if (SKIP.test(`/${rel}`) || /secret|credential|\.env|snapshot\.server\.json|zaincash-merchant|native-push\.server|push-dispatch\.server/i.test(rel)) continue;
       const info = statSync(abs);
       if (info.isDirectory()) {
         if (name === "node_modules" || name === "app-data" || name === "auth") continue;

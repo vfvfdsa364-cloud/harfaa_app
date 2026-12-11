@@ -94,14 +94,18 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
-    const isLocalDb = /(?:^|[@/])(localhost|127\.0\.0\.1)(?::|\/|$)/i.test(databaseUrl);
-    const hasSslMode = /[?&]sslmode=/i.test(databaseUrl);
+    const connStr = databaseUrl ?? "";
+    if (!connStr) throw new Error("DATABASE_URL is missing");
+    const isLocalDb = /(?:^|[@/])(localhost|127\.0\.0\.1)(?::|\/|$)/i.test(connStr);
+    const hasStrictSsl = /[?&]sslmode=(?:require|verify-ca|verify-full)(?:&|$)/i.test(connStr);
     const pool = new Pool({
-      connectionString: databaseUrl,
-      ...(isLocalDb || hasSslMode ? {} : { ssl: { rejectUnauthorized: true } }),
+      connectionString: connStr,
+      ...(isLocalDb || hasStrictSsl ? {} : { ssl: { rejectUnauthorized: true } }),
       max: 15,
       idleTimeoutMillis: 15_000,
       connectionTimeoutMillis: 8_000,
+      statement_timeout: 12_000,
+      query_timeout: 12_000,
       keepAlive: true,
       allowExitOnIdle: true,
     });

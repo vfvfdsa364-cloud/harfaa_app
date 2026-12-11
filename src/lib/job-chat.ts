@@ -118,7 +118,7 @@ export const pushJobMessage = createServerFn({ method: "POST" })
       if (!raw) return { ok: true as const };
       const job = JSON.parse(raw) as { phone?: string; ownerPhone?: string; makerId?: string };
       const phones = data.sender === "captain" ? [job.phone ?? "", job.ownerPhone ?? ""] : [job.makerId ?? ""];
-      void import("@/lib/push-server")
+      void import("@/lib/push-dispatch.server")
         .then(({ alertPhones }) =>
           alertPhones(phones, {
             title: data.sender === "captain" ? "رسالة من الكابتن" : "رسالة من الزبون",

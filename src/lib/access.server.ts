@@ -574,7 +574,7 @@ async function openIfComplete(
   await sealRegistration(sql, { phone, purpose }, deviceKey);
   await sql`update desk_codes set reviewed_at = null where phone = ${phone} and purpose = ${purpose} and coalesce(reviewed_at, 0) <= 0`;
   const who = name;
-  void import("@/lib/push-server")
+  void import("@/lib/push-dispatch.server")
     .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
       title: "تسجيل فُتح تلقائياً",
       body: purpose === "captain"
@@ -880,7 +880,7 @@ export async function approveDeskCode(data: { phone: string; purpose: "customer"
     values (${`join-${data.purpose}-${data.phone}`.slice(0, 80)}, ${data.phone}, ${"إدارة فريق حرفة"}, ${body}, ${saved.now})
     on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
   `.catch(() => undefined);
-  const { alertPhones } = await import("@/lib/push-server");
+  const { alertPhones } = await import("@/lib/push-dispatch.server");
   await alertPhones([data.phone], { title: "إدارة فريق حرفة", body, url: data.purpose === "captain" ? "/captain" : "/" }).catch(() => undefined);
   return { ok: true as const };
 }
@@ -897,7 +897,7 @@ export async function rejectDeskCode(data: { phone: string; purpose: "customer" 
     values (${`join-no-${data.purpose}-${data.phone}`.slice(0, 80)}, ${data.phone}, ${"إدارة فريق حرفة"}, ${body}, ${now})
     on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
   `.catch(() => undefined);
-  const { alertPhones } = await import("@/lib/push-server");
+  const { alertPhones } = await import("@/lib/push-dispatch.server");
   await alertPhones([data.phone], { title: "إدارة فريق حرفة", body, url: "/settings" }).catch(() => undefined);
   return { ok: true as const };
 }
@@ -953,7 +953,7 @@ export async function askDeskFix(data: { phone: string; purpose: "customer" | "c
     values (${`join-fix-${data.purpose}-${data.phone}`.slice(0, 80)}, ${data.phone}, ${"إدارة فريق حرفة"}, ${body}, ${now})
     on conflict (id) do update set body = excluded.body, created_at = excluded.created_at
   `.catch(() => undefined);
-  const { alertPhones } = await import("@/lib/push-server");
+  const { alertPhones } = await import("@/lib/push-dispatch.server");
   await alertPhones([data.phone], { title: "إدارة فريق حرفة", body, url: "/settings" }).catch(() => undefined);
   return { ok: true as const };
 }
@@ -1053,7 +1053,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     if (data.revise) {
       await sql`update members set name = ${given}, updated_at = ${now} where phone = ${data.phone} and role <> 'owner'`.catch(() => undefined);
       await sql`update desk_codes set name = ${given}, reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
-      void import("@/lib/push-server")
+      void import("@/lib/push-dispatch.server")
         .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
           title: "تعديل ملف للمراجعة",
           body: `${who} غيّر ملفه. راجع الاسم الواحد في اللوحة، واحذف الحساب أو اطلب تعديلاً إن وُجد خطأ.`,
@@ -1065,7 +1065,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     const saved = await sealRegistration(sql, data, data.deviceKey || undefined);
     await sql`update desk_codes set reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
     const issued = await sql<{ code: string }>`select code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1`;
-    void import("@/lib/push-server")
+    void import("@/lib/push-dispatch.server")
       .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
         title: "تسجيل فُتح تلقائياً",
         body: captain
