@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { iqd } from "@/lib/format";
 import { isIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
@@ -8,6 +8,9 @@ import { claimAccountSession } from "@/lib/account";
 import { saveMember } from "@/lib/members";
 import { loadInternalWallet } from "@/lib/wallet";
 import { startWalletTopup, walletTopupGate } from "@/lib/zaincash";
+import { startAsiaTopup } from "@/lib/asiapay";
+import { USER_PAYOUT_LABEL, type UserPayoutMethod } from "@/lib/user-payout";
+import { withdrawOwnBalance } from "@/lib/user-withdraw";
 import { captainDeviceKey } from "@/lib/device-key";
 
 type Card = { id: string; number: string; amount: number; createdAt: number; expiresAt: number };
@@ -40,6 +43,12 @@ export function HarfaWallet() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [slip, setSlip] = useState<Card | null>(null);
+  const [rail, setRail] = useState<UserPayoutMethod>("zain");
+  const [payoutWallet, setPayoutWallet] = useState("");
+  const [payoutAmount, setPayoutAmount] = useState("");
+  const [payoutBusy, setPayoutBusy] = useState(false);
+  const payoutKey = useRef("");
+  const spendable = Math.max(0, balance - pending);
 
   useEffect(() => {
     if (!registered) return;
@@ -125,6 +134,54 @@ export function HarfaWallet() {
     }
   }
 
+  async function payAsia() {
+    if (busy) return;
+    setBusy(true);
+    setNote("");
+    try {
+      const phone = own.replace(/\s/g, "");
+      const key = await captainDeviceKey(phone).catch(() => "");
+      const result = await startAsiaTopup({ data: { amount: pack, deviceKey: key } });
+      if (result.redirectUrl) {
+        window.location.href = result.redirectUrl;
+        return;
+      }
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "تعذر إتمام الدفع");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cashOut() {
+    if (payoutBusy) return;
+    if (!payoutKey.current) payoutKey.current = crypto.randomUUID().replace(/-/g, "");
+    setPayoutBusy(true);
+    setNote("");
+    try {
+      const phone = own.replace(/\s/g, "");
+      const key = await captainDeviceKey(phone).catch(() => "");
+      const row = await withdrawOwnBalance({
+        data: {
+          phone,
+          amount: Math.round(Number(payoutAmount) || 0),
+          method: rail,
+          wallet: payoutWallet || phone,
+          clientKey: payoutKey.current,
+          deviceKey: key,
+        },
+      });
+      payoutKey.current = "";
+      setPayoutAmount("");
+      setBalance(row.spendable + pending);
+      setNote(row.duplicate ? "هذا السحب مسجّل مرة واحدة." : `سُجّل السحب إلى ${USER_PAYOUT_LABEL[rail]}.`);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "تعذر السحب.");
+    } finally {
+      setPayoutBusy(false);
+    }
+  }
+
   if (role !== "captain") return null;
   if (!registered) {
     return (
@@ -197,7 +254,22 @@ export function HarfaWallet() {
             ))}
           </ul>
         )}
-        <p className="mt-3 text-xs leading-5 text-stone">رصيد داخلي داخل حرفة. لا يُسحب نقداً. الشحن عبر زين كاش، ولا يزيد الرصيد قبل تأكيد البوابة.</p>
+        <p className="mt-3 text-xs leading-5 text-stone">تسحب من رصيدك فقط إلى زين كاش أو آسيا حوالة أو سوبر كي. الشحن يزيد الرصيد بعد تأكيد البوابة.</p>
+        <div className="mt-3 grid gap-2 rounded-2xl bg-white p-3 ring-1 ring-line">
+          <p className="text-sm font-bold">سحب الرصيد · {dinar(spendable)} متاح</p>
+          <div className="grid grid-cols-3 gap-1">
+            {(Object.keys(USER_PAYOUT_LABEL) as UserPayoutMethod[]).map((id) => (
+              <button key={id} type="button" onClick={() => setRail(id)} className={rail === id ? "h-10 rounded-xl bg-[#10233d] text-xs font-bold text-white" : "h-10 rounded-xl bg-[#f3f6fa] text-xs font-bold text-[#10233d]"}>
+                {USER_PAYOUT_LABEL[id]}
+              </button>
+            ))}
+          </div>
+          <input value={payoutAmount} inputMode="numeric" onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="المبلغ" className="h-11 rounded-xl bg-[#f7f5f0] px-3 text-sm font-bold ring-1 ring-line" />
+          <input value={payoutWallet} dir="ltr" onChange={(e) => setPayoutWallet(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="07xxxxxxxxx" className="h-11 rounded-xl bg-[#f7f5f0] px-3 text-sm font-bold ring-1 ring-line" />
+          <button type="button" disabled={payoutBusy || spendable < 1000} onClick={() => void cashOut()} className="h-11 rounded-xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-60">
+            {payoutBusy ? "جارٍ السحب…" : "تأكيد السحب"}
+          </button>
+        </div>
       </div>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
@@ -240,6 +312,10 @@ export function HarfaWallet() {
                     <img src="/zaincash-mark.svg" alt="" width={112} height={32} className="h-7 w-auto" />
                     {busy ? "جارٍ التحويل…" : "اشحن عبر زين كاش"}
                   </button>
+                  <button type="button" disabled={busy} onClick={() => void payAsia()} className="h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white disabled:opacity-50">
+                    اشحن عبر آسيا حوالة
+                  </button>
+                  <p className="text-center text-xs leading-5 text-stone">سوبر كي متاح للسحب من رصيدك. الشحن منه لا يزيد الرصيد قبل ربط بوابته.</p>
                   {payTest && <p className="text-center text-xs font-bold text-copper">بيئة دفع تجريبية</p>}
                   {!payReady && <p className="text-center text-xs text-stone">بوابة زين كاش غير جاهزة على السيرفر.</p>}
                   <p className="text-center text-xs leading-5 text-stone">المبلغ يُحسب على السيرفر. الرصيد يزيد فقط إذا نجح دفع زين كاش وطابق المبلغ وهذا الحساب. بيع بطاقات حرفة يبقى متاحاً. آسيا حوالة تُفتح عند وصول مفاتيحها، ومن دونها لا يتحرك رصيد.</p>

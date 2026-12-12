@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 
-const PACKS = [5000, 10000, 15000, 20000, 25000];
+const PACKS = [5000, 10000, 15000, 20000, 25000, 50000, 100000];
 
 function env(name: string) {
   const value = process.env[name];
@@ -71,8 +71,8 @@ function redirectOf(payload: unknown, base: string) {
 export async function startAsiaTopup(amount: number, deviceKey: string) {
   const { requireActor } = await import("@/lib/access.server");
   const actor = await requireActor(deviceKey);
-  if (actor.role !== "captain" && actor.role !== "owner") throw new Error("هذه المحفظة للكابتن فقط.");
-  if (!/^07\d{9}$/.test(actor.phone)) throw new Error("سجّل دخول الكابتن أولاً");
+  if (actor.role !== "captain" && actor.role !== "owner" && actor.role !== "customer") throw new Error("هذه المحفظة لصاحب الحساب فقط.");
+  if (!/^07\d{9}$/.test(actor.phone)) throw new Error("سجّل دخولك أولاً");
   if (!PACKS.includes(amount)) throw new Error("الفئة غير معتمدة");
   const row = config();
   if (!asiaHawalaGate().ready) throw new Error("آسيا حوالة غير مفعّلة. لا يتحرك أي رصيد قبل وصول مفاتيح التاجر.");
@@ -165,8 +165,14 @@ export async function confirmAsiaTopup(orderId: string, deviceKey: string) {
     await sql`update asiapay_payments set status = ${"REVIEW"}, updated_at = ${Date.now()} where id = ${payment.id} and user_id = ${actor.phone}`;
     return { ok: false as const, message: "العملية قيد المراجعة" };
   }
-  const { creditWalletOnce } = await import("./zaincash.server");
-  await creditWalletOnce(sql, actor.phone, Number(payment.amount), orderId);
+  const members = await sql<{ role: string }>`select role from members where phone = ${actor.phone} limit 1`;
+  if (members[0]?.role === "customer") {
+    const { creditCustomerWalletOnce } = await import("./customer-wallet.server");
+    await creditCustomerWalletOnce(sql, actor.phone, Number(payment.amount), orderId, "شحن محفظة الزبون عبر آسيا حوالة");
+  } else {
+    const { creditWalletOnce } = await import("./zaincash.server");
+    await creditWalletOnce(sql, actor.phone, Number(payment.amount), orderId);
+  }
   await sql`update asiapay_payments set status = ${"SUCCESS"}, updated_at = ${Date.now()} where id = ${payment.id} and user_id = ${actor.phone}`;
   return { ok: true as const, message: "تم الدفع بنجاح" };
 }

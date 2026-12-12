@@ -14,7 +14,7 @@ export const startAsiaTopup = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const amount = Number((input as { amount?: unknown } | null)?.amount);
     const deviceKey = String((input as { deviceKey?: unknown } | null)?.deviceKey ?? "");
-    if (![5000, 10000, 15000, 20000, 25000].includes(amount)) throw new Error("الفئة غير معتمدة");
+    if (![5000, 10000, 15000, 20000, 25000, 50000, 100000].includes(amount)) throw new Error("الفئة غير معتمدة");
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(deviceKey)) throw new Error("تعذر التحقق من هذا الجهاز.");
     return { amount, deviceKey };
   })

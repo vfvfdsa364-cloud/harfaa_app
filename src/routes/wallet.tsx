@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDownLeft, ArrowUpRight, ClipboardList, Copy, Plus, Upload, Wallet } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { readCustomerWallet, submitCustomerTopUpReceipt } from "@/lib/customer-wallet";
 import { deviceKey } from "@/lib/device-key";
@@ -9,6 +9,9 @@ import { iqd } from "@/lib/format";
 import { isIraqiPhone } from "@/lib/phone";
 import { useApp } from "@/lib/store";
 import { startCustomerWalletTopup, walletTopupGate } from "@/lib/zaincash";
+import { startAsiaTopup } from "@/lib/asiapay";
+import { USER_PAYOUT_LABEL, type UserPayoutMethod } from "@/lib/user-payout";
+import { withdrawOwnBalance } from "@/lib/user-withdraw";
 
 export const Route = createFileRoute("/wallet")({
   component: CustomerWalletPage,
@@ -46,6 +49,11 @@ function CustomerWalletPage() {
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [rail, setRail] = useState<UserPayoutMethod>("zain");
+  const [payoutWallet, setPayoutWallet] = useState("");
+  const [payoutAmount, setPayoutAmount] = useState("");
+  const [payoutBusy, setPayoutBusy] = useState(false);
+  const payoutKey = useRef("");
 
   const loadWallet = useCallback(async () => {
     if (!registered) return;
@@ -93,6 +101,52 @@ function CustomerWalletPage() {
       setError(reason instanceof Error ? reason.message : "تعذر فتح بوابة زين كاش.");
     } finally {
       setGatewayBusy(false);
+    }
+  }
+
+  async function handleAsiaTopUp() {
+    if (gatewayBusy || !registered) return;
+    setGatewayBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await startAsiaTopup({ data: { amount: pack, deviceKey: deviceKey("customer") } });
+      if (result.redirectUrl) {
+        window.location.href = result.redirectUrl;
+        return;
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر فتح آسيا حوالة.");
+    } finally {
+      setGatewayBusy(false);
+    }
+  }
+
+  async function handleWithdraw() {
+    if (payoutBusy || !registered) return;
+    if (!payoutKey.current) payoutKey.current = crypto.randomUUID().replace(/-/g, "");
+    setPayoutBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const row = await withdrawOwnBalance({
+        data: {
+          phone: cleanPhone,
+          amount: Math.round(Number(payoutAmount) || 0),
+          method: rail,
+          wallet: payoutWallet || cleanPhone,
+          clientKey: payoutKey.current,
+          deviceKey: deviceKey("customer"),
+        },
+      });
+      payoutKey.current = "";
+      setPayoutAmount("");
+      setNotice(row.duplicate ? "هذا السحب مسجّل مرة واحدة." : `سُجّل السحب إلى ${USER_PAYOUT_LABEL[rail]}.`);
+      await loadWallet();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر السحب.");
+    } finally {
+      setPayoutBusy(false);
     }
   }
 
@@ -161,7 +215,7 @@ function CustomerWalletPage() {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">محفظتي الرقمية</h1>
-          <p className="text-xs text-stone">اشحن عبر زين كاش وادفع أونلاين للكابتن الذي قدّم لك الخدمة.</p>
+          <p className="text-xs text-stone">اشحن من زين كاش أو آسيا حوالة، واسحب رصيدك إلى زين كاش أو آسيا أو سوبر كي.</p>
         </div>
         <Link
           to="/requests"
@@ -218,9 +272,9 @@ function CustomerWalletPage() {
               {notice && <p role="status" className="mb-3 rounded-2xl bg-[#146c36] px-3 py-2.5 text-xs font-bold text-white">{notice}</p>}
               {error && <p role="alert" className="mb-3 rounded-2xl bg-[#9f1d1d] px-3 py-2.5 text-xs font-bold text-white">{error}</p>}
 
-              <h2 className="text-base font-bold">شحن محفظة الزبون عبر زين كاش</h2>
+              <h2 className="text-base font-bold">شحن وسحب</h2>
               <p className="mt-1 text-xs leading-5 text-stone">
-                اختر الفئة واشحن مباشرة عبر بوابة زين كاش، ثم ادفع أونلاين لأي كابتن من صفحة «طلباتي».
+                الشحن من زين كاش أو آسيا حوالة يزيد الرصيد بعد تأكيد البوابة. السحب من رصيدك فقط، والحد الأدنى 1,000 دينار. سوبر كي للسحب لأن بوابته غير مربوطة.
               </p>
 
               <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -252,6 +306,29 @@ function CustomerWalletPage() {
                 <img src="/zaincash-mark.svg" alt="" width={112} height={32} className="h-7 w-auto" />
                 {gatewayBusy ? "جارٍ التحويل لزين كاش…" : `شحن ${iqd(pack)} عبر زين كاش`}
               </button>
+              <button
+                type="button"
+                disabled={gatewayBusy}
+                onClick={() => void handleAsiaTopUp()}
+                className="mt-2 h-12 w-full rounded-2xl bg-[#10233d] text-sm font-bold text-white disabled:opacity-50"
+              >
+                {gatewayBusy ? "جارٍ التحويل…" : `شحن ${iqd(pack)} عبر آسيا حوالة`}
+              </button>
+              <div className="mt-3 grid gap-2 rounded-2xl bg-white p-3 ring-1 ring-line">
+                <p className="text-sm font-bold">سحب الرصيد · {iqd(Math.max(0, wallet?.balance ?? 0))} متاح</p>
+                <div className="grid grid-cols-3 gap-1">
+                  {(Object.keys(USER_PAYOUT_LABEL) as UserPayoutMethod[]).map((id) => (
+                    <button key={id} type="button" onClick={() => setRail(id)} className={rail === id ? "h-10 rounded-xl bg-[#10233d] text-xs font-bold text-white" : "h-10 rounded-xl bg-[#f3f6fa] text-xs font-bold text-[#10233d]"}>
+                      {USER_PAYOUT_LABEL[id]}
+                    </button>
+                  ))}
+                </div>
+                <input value={payoutAmount} inputMode="numeric" onChange={(e) => setPayoutAmount(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="المبلغ" className="h-11 rounded-xl bg-[#f7f5f0] px-3 text-sm font-bold ring-1 ring-line" />
+                <input value={payoutWallet} dir="ltr" onChange={(e) => setPayoutWallet(e.target.value.replace(/\D/g, "").slice(0, 11))} placeholder="07xxxxxxxxx" className="h-11 rounded-xl bg-[#f7f5f0] px-3 text-sm font-bold ring-1 ring-line" />
+                <button type="button" disabled={payoutBusy || (wallet?.balance ?? 0) < 1000} onClick={() => void handleWithdraw()} className="h-11 rounded-xl bg-[#146c36] text-sm font-bold text-white disabled:opacity-60">
+                  {payoutBusy ? "جارٍ السحب…" : "تأكيد السحب"}
+                </button>
+              </div>
               {payTest && <p className="mt-1 text-center text-xs font-bold text-copper">بيئة دفع تجريبية</p>}
               {!payReady && (
                 <p className="mt-1 text-center text-xs text-stone">
@@ -375,7 +452,7 @@ function CustomerWalletPage() {
                             </span>
                             <div className="min-w-0">
                               <p className="truncate text-sm font-bold">
-                                {tx.kind === "TOPUP" ? "شحن عبر زين كاش" : "دفع أونلاين للكابتن"}
+                                {tx.kind === "TOPUP" ? "شحن" : tx.kind === "WITHDRAW" ? (tx.note || "سحب") : "دفع أونلاين للكابتن"}
                               </p>
                               <p className="truncate text-[11px] text-stone">
                                 {tx.counterPhone ? `الكابتن ${tx.counterPhone} · ` : ""}
