@@ -212,7 +212,9 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   const { releaseFinished } = await import("@/lib/captain-duty.server");
   await releaseFinished(sql);
   const { deskReady, settleCaptainForms } = await import("@/lib/access.server");
+  const { ensureResidentVerificationSchema } = await import("@/lib/resident-verification.server");
   await deskReady(sql);
+  await ensureResidentVerificationSchema(sql);
   await settleCaptainForms(sql).catch(() => undefined);
   const limit = job.pinned ? MATCH_KM : RADAR_KM;
   const now = Date.now();
@@ -232,10 +234,12 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     from desk_codes d
     left join members m on m.phone = d.phone and m.trashed_at is null
     left join captain_settings cs on cs.captain_id = d.phone
+    left join user_verifications uv on replace(uv.phone, ' ', '') = replace(d.phone, ' ', '')
     where d.purpose = 'captain'
       and coalesce(d.approved_at, 0) > 0
       and (coalesce(d.rejected_at, 0) <= 0 or coalesce(d.approved_at, 0) >= coalesce(d.rejected_at, 0))
       and coalesce(cs.active_order_id, '') = ''
+      and (uv.phone is null or uv.nationality_type <> 'foreign' or uv.verification_status = 'approved')
       and not exists (
         select 1 from user_bans b where replace(b.phone, ' ', '') = replace(d.phone, ' ', '')
       )
@@ -780,6 +784,8 @@ export async function engageOpenOrder(data: { orderId: string; deviceKey: string
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await tables(sql);
+  const { accountHold } = await import("@/lib/access.server");
+  if (who.role !== "owner" && await accountHold(sql, who.phone, "customer")) throw new Error("حسابك قيد المراجعة");
   const job = await readJob(sql, data.orderId);
   if (who.phone !== job.phone.replace(/\s/g, "") && who.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
   if (job.status === "cancelled" || job.status === "done" || job.status === "declined") throw new Error("هذا الطلب مغلق.");

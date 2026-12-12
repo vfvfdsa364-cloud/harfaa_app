@@ -10,6 +10,14 @@ import { isIraqiPhone, rememberedCaptainPhone, toIraqiPhone } from "@/lib/phone"
 import { useApp } from "@/lib/store";
 import { notice } from "@/lib/notice";
 import { FormAlert } from "@/components/form-alert";
+import {
+  NationalityVerificationFields,
+  createInitialResidentState,
+  releaseResidentPreviews,
+  uploadPendingResidentFiles,
+  validateResidentFields,
+  type ResidentFormState,
+} from "@/components/nationality-verification-fields";
 
 export function useRegistered() {
   const phone = useApp((s) => s.phone);
@@ -37,13 +45,18 @@ export function RegisterDialog() {
   const [sending, setSending] = useState(false);
   const [againAt, setAgainAt] = useState(0);
   const [, setClock] = useState(0);
+  const [residentState, setResidentState] = useState<ResidentFormState>(createInitialResidentState);
   const draftArmed = useRef(false);
   const customerFields = useRef({ name, phone, email, accepted });
+  const residentRef = useRef(residentState);
   customerFields.current = { name, phone, email, accepted };
+  residentRef.current = residentState;
 
   useEffect(() => {
     if (!open) {
       draftArmed.current = false;
+      releaseResidentPreviews(residentRef.current);
+      setResidentState(createInitialResidentState());
       return;
     }
     const draft = readCustomerDraft();
@@ -129,17 +142,51 @@ export function RegisterDialog() {
       setError("البريد غير صحيح، أو اتركه فارغاً.");
       return;
     }
+    const residentError = validateResidentFields(residentState);
+    if (residentError) {
+      setError(residentError);
+      return;
+    }
     if (!accepted) {
       setError("وافق على شروط الاستخدام أولاً.");
       return;
     }
     const place = "العراق · بغداد";
+    const key = deviceKey("customer");
     setError("");
     setSending(true);
-    setWaiting(true);
-    void requestAccessCode({
-      data: { phone: clean, purpose: "customer", name: name.trim(), email: email.trim().toLowerCase(), address: place, deviceKey: deviceKey("customer") },
-    }).then((row) => {
+    try {
+      let residentPayload:
+        | {
+            passportNumber: string;
+            residencyExpiryDate: string;
+            passportImagePath: string;
+            residencyImagePath: string;
+            selfieWithPassportPath: string;
+          }
+        | undefined;
+      if (residentState.nationalityType === "foreign") {
+        residentPayload = await uploadPendingResidentFiles({
+          phone: clean,
+          deviceKey: key,
+          state: residentState,
+          setState: setResidentState,
+        });
+      }
+
+      setWaiting(true);
+      const row = await requestAccessCode({
+        data: {
+          phone: clean,
+          purpose: "customer",
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          address: place,
+          deviceKey: key,
+          nationalityType: residentState.nationalityType,
+          resident: residentPayload,
+        },
+      });
       if (row.state === "active") {
         setWaiting(false);
         register(name.trim(), clean, place);
@@ -151,11 +198,13 @@ export function RegisterDialog() {
         return;
       }
       setAgainAt(Number(row.retryAt) || Date.now() + 15 * 60 * 1000);
-    }).catch((reason) => {
+    } catch (reason) {
       setWaiting(false);
       setAgainAt(0);
       setError(reason instanceof Error ? reason.message : "تعذر إرسال الطلب.");
-    }).finally(() => setSending(false));
+    } finally {
+      setSending(false);
+    }
   }
 
   useEffect(() => {
@@ -171,7 +220,12 @@ export function RegisterDialog() {
           if (row.state === "rejected") {
             done = true;
             setWaiting(false);
-            setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+            const reason = "rejectionReason" in row && typeof row.rejectionReason === "string" ? row.rejectionReason : "";
+            setError(
+              reason
+                ? `رفضت الإدارة طلب توثيق الإقامة: ${reason}. صحّح البيانات وأعد الإرسال.`
+                : "رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.",
+            );
             return;
           }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
@@ -196,6 +250,7 @@ export function RegisterDialog() {
   }, [waiting]);
 
   const canResend = waiting && againAt > 0 && Date.now() >= againAt;
+  const isForeign = residentState.nationalityType === "foreign";
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && closeGate()}>
@@ -207,7 +262,9 @@ export function RegisterDialog() {
             <div>
               <Dialog.Title className="text-lg font-bold">سجّل كزبون</Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-stone">
-                اكتب اسمك ورقم هاتفك. إذا اكتملت الاستمارة يُفتح التطبيق فوراً، ويراجع فريق حرفة الملف بعد الفتح.
+                {isForeign
+                  ? "للمقيم والأجنبي: أرفق الجواز والإقامة. يبقى الحساب قيد المراجعة حتى موافقة الإدارة."
+                  : "اكتب اسمك ورقم هاتفك. إذا اكتملت الاستمارة يُفتح التطبيق فوراً، ويراجع فريق حرفة الملف بعد الفتح."}
               </Dialog.Description>
             </div>
             <GateExit />
@@ -246,6 +303,13 @@ export function RegisterDialog() {
                 className="h-12 rounded-xl bg-sand px-3 font-normal outline-none ring-1 ring-line"
               />
             </label>
+            <NationalityVerificationFields
+              state={residentState}
+              setState={setResidentState}
+              phone={phone}
+              deviceKey={deviceKey("customer")}
+              disabled={sending}
+            />
             <p className="text-xs leading-5 text-[#3d6b52]">النطاق العراق. لا يُطلب حي أو مدينة. الطلب يصل بموقع الهاتف ورقمه.</p>
             <TermsNote />
             <label className="flex items-center gap-2 text-sm font-bold leading-6">
@@ -260,9 +324,15 @@ export function RegisterDialog() {
               className="h-12 rounded-xl bg-[#123a66] font-semibold text-white disabled:opacity-70"
               disabled={sending || (waiting && !canResend)}
             >
-              {waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل كزبون"}
+              {sending ? "جارٍ حفظ الطلب والوثائق…" : waiting && !canResend ? (isForeign ? "قيد المراجعة" : "بانتظار الموافقة") : canResend ? "أعد الإرسال" : "سجّل كزبون"}
             </button>
-            {waiting && <p className="text-sm leading-6 text-[#123a66]">يتم فتح التطبيق إذا كانت الاستمارة مكتملة. فريق حرفة يراجع الملف بعد الفتح.</p>}
+            {waiting && (
+              <p className="text-sm leading-6 text-[#123a66]">
+                {isForeign
+                  ? "تم استلام طلبك ووثائق الإقامة. حسابك قيد المراجعة ولن يتمكن من إرسال أو استقبال الطلبات حتى موافقة الإدارة."
+                  : "يتم فتح التطبيق إذا كانت الاستمارة مكتملة. فريق حرفة يراجع الملف بعد الفتح."}
+              </p>
+            )}
           </form>
         </Dialog.Content>
       </Dialog.Portal>

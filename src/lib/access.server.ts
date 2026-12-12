@@ -261,11 +261,17 @@ export async function readActor() {
   `;
   if (members[0]?.trashed_at) return null;
   const role = (members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : row.role === "captain" ? "captain" : "customer") as Role;
+  if (role !== "owner") {
+    const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+    if (await getForeignVerificationBlock(sql, row.phone)) return null;
+  }
   return { phone: row.phone, role, userId: row.user_id || row.phone, deviceHash: row.device_hash };
 }
 
 async function reviveApproved(sql: Awaited<ReturnType<typeof db>>, phone: string, keyHash: string) {
   await deskReady(sql);
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  if (await getForeignVerificationBlock(sql, phone)) return null;
   const rows = await sql<{ purpose: string; name: string }>`
     select purpose, name from desk_codes
     where phone = ${phone}
@@ -318,6 +324,11 @@ export async function requireActor(deviceKey: string, phone?: string) {
   }
   const members = await sql<{ role: string }>`select role from members where phone = ${bound} limit 1`;
   const role = (members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : "customer") as Role;
+  if (role !== "owner") {
+    const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+    const foreignBlock = await getForeignVerificationBlock(sql, bound);
+    if (foreignBlock) throw new Error(foreignBlock);
+  }
   return { phone: bound, role, userId: bound, deviceHash: keyHash };
 }
 
@@ -339,6 +350,11 @@ async function openPhone(phone: string, deviceKey: string, kind: Role) {
     select role, trashed_at from members where phone = ${clean} limit 1
   `;
   let member = members[0];
+  if (member?.role !== "owner") {
+    const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+    const foreignBlock = await getForeignVerificationBlock(sql, clean);
+    if (foreignBlock) throw new Error(foreignBlock);
+  }
   if (!member || member.trashed_at) {
     const revived = await reviveApproved(sql, clean, keyHash);
     if (revived) {
@@ -487,6 +503,8 @@ export async function deskReady(sql: Awaited<ReturnType<typeof db>>) {
 
 export async function accountHold(sql: Awaited<ReturnType<typeof db>>, phone: string, purpose: "customer" | "captain") {
   await deskReady(sql);
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  if (await getForeignVerificationBlock(sql, phone)) return true;
   const pending = await sql<{ phone: string }>`
     select phone from desk_codes
     where phone = ${phone} and purpose = ${purpose} and approved_at is null and rejected_at is null
@@ -559,6 +577,8 @@ async function openIfComplete(
   purpose: "customer" | "captain",
   deviceKey?: string,
 ) {
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  if (await getForeignVerificationBlock(sql, phone)) return false;
   const forms = await sql<{ name: string; address: string }>`
     select name, address from desk_codes where phone = ${phone} and purpose = ${purpose} limit 1
   `;
@@ -602,6 +622,27 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   if (row.device_hash && row.device_hash !== deviceHash) {
     return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
   }
+  const { getResidentVerificationStatusByDevice } = await import("@/lib/resident-verification.server");
+  const foreign = await getResidentVerificationStatusByDevice(sql, data.phone, deviceHash);
+  if (foreign) {
+    if (foreign.status === "rejected") {
+      return {
+        state: "rejected" as const,
+        retryAt: Date.now(),
+        expiresAt: 0,
+        nationalityType: "foreign" as const,
+        rejectionReason: foreign.rejectionReason,
+      };
+    }
+    if (foreign.status === "pending") {
+      return {
+        state: "pending" as const,
+        retryAt,
+        expiresAt,
+        nationalityType: "foreign" as const,
+      };
+    }
+  }
   if (Number(row.rejected_at) > 0) return { state: "rejected" as const, retryAt: Date.now(), expiresAt: 0 };
   if (!(Number(row.approved_at) > 0)) {
     const opened = await openIfComplete(sql, data.phone, data.purpose, data.deviceKey).catch(() => false);
@@ -641,6 +682,29 @@ export async function readDeskByDevice(data: { deviceKey: string; purpose: "cust
   const phone = row.phone;
   const name = row.name || "";
   const address = row.address || "";
+  const { getResidentVerificationStatusByDevice } = await import("@/lib/resident-verification.server");
+  const foreign = await getResidentVerificationStatusByDevice(sql, phone, deviceHash);
+  if (foreign) {
+    if (foreign.status === "rejected") {
+      return {
+        state: "rejected" as const,
+        phone,
+        name,
+        address,
+        nationalityType: "foreign" as const,
+        rejectionReason: foreign.rejectionReason,
+      };
+    }
+    if (foreign.status === "pending") {
+      return {
+        state: "pending" as const,
+        phone,
+        name,
+        address,
+        nationalityType: "foreign" as const,
+      };
+    }
+  }
   if (Number(row.rejected_at) > 0) return { state: "rejected" as const, phone, name, address };
   if (!(Number(row.approved_at) > 0)) return { state: "pending" as const, phone, name, address };
   return { state: "approved" as const, phone, name, address, code: row.code || "000000" };
@@ -736,23 +800,32 @@ function deskOpen(approved: unknown, rejected: unknown) {
 
 export async function openDeskRows(sql: Awaited<ReturnType<typeof db>>) {
   await deskReady(sql);
+  const { ensureResidentVerificationSchema } = await import("@/lib/resident-verification.server");
+  await ensureResidentVerificationSchema(sql);
   const rows = await readOpenDeskRows(sql);
   const detail = await sql<{ phone: string; purpose: string; email: string; address: string }>`
     select phone, purpose, email, address from desk_codes
   `;
+  const foreignRows = await sql<{ phone: string }>`
+    select phone from user_verifications
+    where nationality_type = 'foreign' and verification_status <> 'approved'
+  `.catch(() => []);
+  const foreignBlocked = new Set(foreignRows.map((item) => item.phone));
   const extra = new Map(detail.map((row) => [`${row.purpose}:${row.phone}`, row]));
-  return rows.filter((row) => deskOpen(row.approved_at, row.rejected_at)).map((row) => {
-    const more = extra.get(`${row.purpose}:${row.phone}`);
-    return {
-      phone: row.phone,
-      purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
-      name: row.name || "",
-      code: row.code || "",
-      email: more?.email || "",
-      address: more?.address || "",
-      createdAt: Number(row.created_at) || Date.now(),
-    };
-  });
+  return rows
+    .filter((row) => deskOpen(row.approved_at, row.rejected_at) && !foreignBlocked.has(row.phone))
+    .map((row) => {
+      const more = extra.get(`${row.purpose}:${row.phone}`);
+      return {
+        phone: row.phone,
+        purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
+        name: row.name || "",
+        code: row.code || "",
+        email: more?.email || "",
+        address: more?.address || "",
+        createdAt: Number(row.created_at) || Date.now(),
+      };
+    });
 }
 
 export async function listDeskCodes() {
@@ -793,7 +866,7 @@ export async function listDeskCodes() {
   return [...opened, ...waiting];
 }
 
-async function sealRegistration(
+export async function sealRegistration(
   sql: Awaited<ReturnType<typeof db>>,
   data: { phone: string; purpose: "customer" | "captain" },
   deviceKey?: string,
@@ -863,6 +936,10 @@ async function sealRegistration(
 export async function approveDeskCode(data: { phone: string; purpose: "customer" | "captain" }) {
   const { requireOwner } = await import("@/lib/owner-guard.server");
   const sql = await requireOwner("desk");
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  if (await getForeignVerificationBlock(sql, data.phone)) {
+    throw new Error("هذا الحساب لمقيم أو أجنبي — راجعه ووافق عليه من تبويب «توثيق الأجانب» بعد فحص الوثائق.");
+  }
   const saved = await sealRegistration(sql, data);
   await sql`update desk_codes set reviewed_at = ${saved.now} where phone = ${data.phone} and purpose = ${data.purpose}`;
   const body = "تمت الموافقة على انضمامك لعائلة حرفة بنجاح";
@@ -958,7 +1035,24 @@ export async function askDeskFix(data: { phone: string; purpose: "customer" | "c
   return { ok: true as const };
 }
 
-export async function sendAccessCode(data: { phone: string; purpose: "customer" | "captain"; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean }) {
+export async function sendAccessCode(data: {
+  phone: string;
+  purpose: "customer" | "captain";
+  name?: string;
+  deviceKey?: string;
+  code?: string;
+  email?: string;
+  address?: string;
+  revise?: boolean;
+  nationalityType?: "iraqi" | "foreign";
+  resident?: {
+    passportNumber?: string;
+    residencyExpiryDate?: string;
+    passportImagePath?: string;
+    residencyImagePath?: string;
+    selfieWithPassportPath?: string;
+  };
+}) {
     const sql = await db();
     const now = Date.now();
     const ipGate = consumeRate(accessSendHits, `send-ip:${hashValue(clientIp())}`, 15, 10 * 60 * 1000, now);
@@ -972,6 +1066,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
       const facts = await captainFacts(String(data.address ?? ""));
       if (facts.gaps.length) throw new Error(`الاستمارة ناقصة: ${facts.gaps.join(" و")}. أكملها قبل الإرسال.`);
     }
+    const nationalityType = data.nationalityType === "foreign" ? ("foreign" as const) : ("iraqi" as const);
     await deskReady(sql);
     const { accountNameClash } = await import("@/lib/account-name");
     const members = await sql<{ role: string; name: string; trashed_at: number | null }>`
@@ -1006,7 +1101,7 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     const prior = String(desk?.name || (memberLive ? member?.name : "") || "");
     const clash = accountNameClash({ given, prior, live: live || (memberLive && !desk), revise: Boolean(data.revise) });
     if (clash === "clash") throw new Error("هذا الرقم مربوط باسم واحد. لا يُفتح حساب ثانٍ. عدّل الملف من الإعدادات.");
-    if (clash === "same" && memberLive) {
+    if (nationalityType === "iraqi" && clash === "same" && memberLive) {
       if (boundToOtherDevice || deskForeign) {
         throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
       }
@@ -1028,7 +1123,25 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
     if (!data.revise && (boundToOtherDevice || deskForeign)) {
       throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
     }
-    if (!data.revise && desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
+    if (nationalityType === "foreign" && !data.revise) {
+      if (!deviceHash) throw new Error("تعذر تثبيت هذا الجهاز.");
+      const resident = data.resident ?? {};
+      const { submitForeignVerification } = await import("@/lib/resident-verification.server");
+      await submitForeignVerification(sql, {
+        phone: data.phone,
+        purpose: data.purpose,
+        deviceHash,
+        passportNumber: String(resident.passportNumber ?? ""),
+        residencyExpiryDate: String(resident.residencyExpiryDate ?? ""),
+        passportImagePath: String(resident.passportImagePath ?? ""),
+        residencyImagePath: String(resident.residencyImagePath ?? ""),
+        selfieWithPassportPath: String(resident.selfieWithPassportPath ?? ""),
+      });
+    } else if (nationalityType === "iraqi") {
+      const { clearForeignVerificationIfIraqi } = await import("@/lib/resident-verification.server");
+      await clearForeignVerificationIfIraqi(sql, data.phone);
+    }
+    if (nationalityType === "iraqi" && !data.revise && desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
       if (deviceHash && !desk.device_hash) {
         await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
       }
@@ -1062,6 +1175,16 @@ export async function sendAccessCode(data: { phone: string; purpose: "customer" 
         .catch(() => undefined);
       return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
     }
+    if (nationalityType === "foreign") {
+      // Strictly keep foreign resident account in pending review (no sealRegistration, approved_at remains null)
+      await sql`update desk_codes set approved_at = null, rejected_at = null, reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
+      return {
+        ok: true as const,
+        state: "pending" as const,
+        retryAt: now,
+        expiresAt: now + CODE_MS,
+      };
+    }
     const saved = await sealRegistration(sql, data, data.deviceKey || undefined);
     await sql`update desk_codes set reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
     const issued = await sql<{ code: string }>`select code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1`;
@@ -1087,6 +1210,9 @@ export async function confirmAccessCode(data: { phone: string; code: string; dev
     const sql = await db();
     await assertOpen(sql, data.phone);
     await deskReady(sql);
+    const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+    const foreignBlock = await getForeignVerificationBlock(sql, data.phone);
+    if (foreignBlock) throw new Error(foreignBlock);
     const desk = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string; code: string }>`
       select approved_at, rejected_at, device_hash, code from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `;
@@ -1117,6 +1243,9 @@ export async function resumeDeviceSession(data: { phone: string; deviceKey: stri
   const sql = await db();
   const keyHash = hashValue(validKey(data.deviceKey));
   const phone = cleanPhone(data.phone);
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  const foreignBlock = await getForeignVerificationBlock(sql, phone);
+  if (foreignBlock) throw new Error(foreignBlock);
   const devices = await sql<{ revoked_at: number | null }>`
     select revoked_at from signed_devices where phone = ${phone} and key_hash = ${keyHash} limit 1
   `;
@@ -1144,6 +1273,9 @@ export async function resumeDeviceSession(data: { phone: string; deviceKey: stri
 export async function openDeviceForPayment(phone: string, deviceKey: string) {
   const sql = await db();
   const clean = cleanPhone(phone);
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  const foreignBlock = await getForeignVerificationBlock(sql, clean);
+  if (foreignBlock) throw new Error(foreignBlock);
   const keyHash = hashValue(validKey(deviceKey));
   const byKey = await sql<{ phone: string; revoked_at: number | null }>`
     select phone, revoked_at from signed_devices where key_hash = ${keyHash} and revoked_at is null limit 1
@@ -1240,8 +1372,10 @@ export async function checkAccountSessionStatus(data: { phone: string; deviceKey
   const members = await sql<{ role: string; trashed_at: number | null }>`
     select role, trashed_at from members where phone = ${phone} limit 1
   `.catch(() => []);
-  const memberActive = Boolean(members[0] && !members[0].trashed_at);
-  let sessionActive = Boolean(actor && actor.phone === phone && sameHash(actor.deviceHash, keyHash));
+  const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
+  const foreignBlocked = Boolean(await getForeignVerificationBlock(sql, phone));
+  const memberActive = Boolean(members[0] && !members[0].trashed_at && !foreignBlocked);
+  let sessionActive = Boolean(actor && actor.phone === phone && sameHash(actor.deviceHash, keyHash) && !foreignBlocked);
   if (!sessionActive && deviceBound && memberActive) {
     const role: Role = members[0]?.role === "captain" ? "captain" : members[0]?.role === "owner" ? "owner" : "customer";
     try {

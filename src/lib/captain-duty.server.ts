@@ -51,8 +51,19 @@ export async function releaseFinished(sql: Sql) {
 export async function accountState(sql: Sql, phone: string): Promise<AccountState> {
   const clean = phone.replace(/\s/g, "");
   const { deskReady } = await import("@/lib/access.server");
+  const { ensureResidentVerificationSchema } = await import("@/lib/resident-verification.server");
   await deskReady(sql);
+  await ensureResidentVerificationSchema(sql);
   const banned = await sql<{ phone: string }>`select phone from user_bans where phone = ${clean} limit 1`;
+  if (banned[0]) return "SUSPENDED";
+  const foreign = await sql<{ nationality_type: string; verification_status: string }>`
+    select nationality_type, verification_status from user_verifications
+    where phone = ${clean}
+    limit 1
+  `.catch(() => []);
+  if (foreign[0]?.nationality_type === "foreign" && foreign[0].verification_status !== "approved") {
+    return foreign[0].verification_status === "rejected" ? "REJECTED" : "PENDING_APPROVAL";
+  }
   const desk = await sql<{ approved_at: number | null; rejected_at: number | null }>`
     select approved_at, rejected_at from desk_codes
     where phone = ${clean} and purpose = 'captain'

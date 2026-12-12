@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, ShieldCheck, UserRound, Wrench } from "lucide-react";
+import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, ShieldCheck, UserCheck, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
@@ -19,6 +19,7 @@ import { RevisionQueue } from "@/components/revision-queue";
 import { OwnerCaptainIdentityQueue } from "@/components/owner-captain-identity";
 import { OwnerSupportInbox } from "@/components/owner-support-inbox";
 import { OwnerSecurityFortress } from "@/components/owner-security-fortress";
+import { OwnerResidentVerifications } from "@/components/owner-resident-verifications";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
@@ -82,6 +83,7 @@ const NAV = [
   ["jobs", "الطلبات", Server],
   ["captains", "الحرفيون", Wrench],
   ["customers", "الزبائن", UserRound],
+  ["residents", "توثيق الأجانب", UserCheck],
   ["mail", "الرسائل", Mail],
   ["pay", "الدفع", CreditCard],
   ["bans", "الحظر", Shield],
@@ -449,8 +451,16 @@ function OwnerPage() {
   const pendingPay = topUps.filter((row) => row.status === "PENDING" && !marks[row.id]).length + cardOrders.filter((row) => row.status === "PENDING").length;
   const captains = (brief?.members ?? []).filter((row) => row.role === "كابتن" && row.trade && row.city && Number(row.age) >= 18).map((row) => ({ ...row, key: row.phone }));
   const customers = (brief?.members ?? []).filter((row) => row.role !== "كابتن").map((row) => ({ ...row, key: row.phone }));
-  const badges = { jobs: brief?.open ?? 0, pay: pendingPay, trash: brief?.trash?.length ?? 0, captains: captains.length, customers: customers.length };
+  const badges = {
+    jobs: brief?.open ?? 0,
+    pay: pendingPay,
+    trash: brief?.trash?.length ?? 0,
+    captains: captains.length,
+    customers: customers.length,
+    residents: brief?.pendingForeignVerifications ?? 0,
+  };
   const badgeTone = (id) => {
+    if (id === "residents" && (brief?.pendingForeignVerifications ?? 0) > 0) return "bg-copper animate-pulse";
     if (id === "captains" && captains.length > 0) return "bg-[#146c36] animate-pulse";
     if (id === "customers" && customers.length > 0) return "bg-[#146c36]";
     return "bg-copper";
@@ -661,6 +671,7 @@ function OwnerPage() {
         />
         </div>
       )}
+      {tab === "residents" && <OwnerResidentVerifications onChanged={() => void load(true)} />}
       {tab === "pay" && (
         <div className="grid gap-3">
           <OwnerZainCashTreasury />
@@ -962,12 +973,12 @@ function OwnerPage() {
         </div>
       </div>
       {brief && (
-        <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-white/10 bg-sand px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+        <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 gap-1 border-t border-white/10 bg-sand px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
           {NAV.map(([id, label, Icon]) => (
-            <button key={id} type="button" onClick={() => setTab(id)} className={`relative grid h-14 place-items-center rounded-2xl px-1 text-[10px] font-bold leading-tight ${tab === id ? "bg-gold text-on-gold" : "text-white"}`}>
-              <Icon className="size-4" />
-              {label}
-              {badges[id] > 0 && <span className={`absolute end-1 top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] text-white ${badgeTone(id)}`}>{badges[id]}</span>}
+            <button key={id} type="button" onClick={() => setTab(id)} className={`relative grid h-12 place-items-center rounded-xl px-0.5 text-[9.5px] font-bold leading-tight ${tab === id ? "bg-gold text-on-gold" : "text-white"}`}>
+              <Icon className="size-3.5" />
+              <span className="truncate max-w-full">{label}</span>
+              {badges[id] > 0 && <span className={`absolute end-0.5 top-0.5 grid min-w-4 place-items-center rounded-full px-1 text-[9px] text-white ${badgeTone(id)}`}>{badges[id]}</span>}
             </button>
           ))}
         </nav>

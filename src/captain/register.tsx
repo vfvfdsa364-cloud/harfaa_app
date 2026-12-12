@@ -10,6 +10,14 @@ import { readCaptainDraft, writeCaptainDraft } from "@/lib/form-keep";
 import { toIraqiPhone } from "@/lib/phone";
 import { assertRealPersonName } from "@/lib/real-name";
 import { useApp } from "@/lib/store";
+import {
+  NationalityVerificationFields,
+  createInitialResidentState,
+  releaseResidentPreviews,
+  uploadPendingResidentFiles,
+  validateResidentFields,
+  type ResidentFormState,
+} from "@/components/nationality-verification-fields";
 
 const FITNESS = ["يتحمل العمل الشاق", "يتحمل العمل المتوسط", "عمل خفيف فقط"];
 
@@ -33,11 +41,18 @@ export function CaptainRegister() {
   const [saved, setSaved] = useState(false);
   const [welcome, setWelcome] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [residentState, setResidentState] = useState<ResidentFormState>(createInitialResidentState);
   const editing = Boolean(captain);
   const trade = tradeById(tradeId);
   const city = cityById(cityId);
   const finishing = useRef(false);
   const draftArmed = useRef(false);
+  const residentRef = useRef(residentState);
+  residentRef.current = residentState;
+
+  useEffect(() => {
+    return () => releaseResidentPreviews(residentRef.current);
+  }, []);
 
   useEffect(() => {
     if (captain) return;
@@ -128,8 +143,16 @@ export function CaptainRegister() {
         if (stop || row.state === "none") return;
         if (row.phone) setPhone(row.phone);
         if (row.name) setFullName(row.name);
+        if ("nationalityType" in row && row.nationalityType === "foreign") {
+          setResidentState((prev) => ({ ...prev, nationalityType: "foreign" }));
+        }
         if (row.state === "rejected") {
-          setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+          const reason = "rejectionReason" in row && typeof row.rejectionReason === "string" ? row.rejectionReason : "";
+          setError(
+            reason
+              ? `رفضت الإدارة طلب توثيق الإقامة: ${reason}. صحّح البيانات وأعد الإرسال.`
+              : "رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.",
+          );
           return;
         }
         if (row.state === "pending") {
@@ -164,7 +187,12 @@ export function CaptainRegister() {
           if (row.state === "rejected") {
             stop = true;
             setWaiting(false);
-            setError("رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.");
+            const reason = "rejectionReason" in row && typeof row.rejectionReason === "string" ? row.rejectionReason : "";
+            setError(
+              reason
+                ? `رفضت الإدارة طلب توثيق الإقامة: ${reason}. صحّح البيانات وأعد الإرسال.`
+                : "رفض فريق حرفة الاستمارة. صحّح البيانات وأعد الإرسال.",
+            );
             return;
           }
           if (row.state !== "approved" || !("code" in row) || !row.code) return;
@@ -262,13 +290,37 @@ export function CaptainRegister() {
       }
       return;
     }
+      const residentError = first ? validateResidentFields(residentState) : null;
+      if (residentError) {
+        setError(residentError);
+        setSaved(false);
+        return;
+      }
       setError("");
       setSaved(false);
       setSending(true);
-      setWaiting(true);
       try {
+        const key = deviceKey("captain");
+        let residentPayload:
+          | {
+              passportNumber: string;
+              residencyExpiryDate: string;
+              passportImagePath: string;
+              residencyImagePath: string;
+              selfieWithPassportPath: string;
+            }
+          | undefined;
+        if (residentState.nationalityType === "foreign") {
+          residentPayload = await uploadPendingResidentFiles({
+            phone: clean,
+            deviceKey: key,
+            state: residentState,
+            setState: setResidentState,
+          });
+        }
+        setWaiting(true);
         try {
-          const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
+          const row = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: key } });
           if (row.state === "approved" && "code" in row && row.code) {
             await complete(clean, row.code, name);
             return;
@@ -276,14 +328,24 @@ export function CaptainRegister() {
         } catch {
           /* الرقم العراقي يكفي لفتح مسار المصادقة */
         }
-        const sent = await requestAccessCode({ data: { phone: clean, purpose: "captain", name, address: dossier, deviceKey: deviceKey("captain") } });
+        const sent = await requestAccessCode({
+          data: {
+            phone: clean,
+            purpose: "captain",
+            name,
+            address: dossier,
+            deviceKey: key,
+            nationalityType: residentState.nationalityType,
+            resident: residentPayload,
+          },
+        });
         if (sent.state === "active") {
           setWaiting(false);
           openCaptain(clean, name);
           return;
         }
         if (sent.state === "approved") {
-          const again = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: deviceKey("captain") } });
+          const again = await deskStatus({ data: { phone: clean, purpose: "captain", deviceKey: key } });
           if (again.state === "approved" && "code" in again && again.code) {
             await complete(clean, again.code, name);
             return;
@@ -346,6 +408,15 @@ export function CaptainRegister() {
           {FITNESS.map((item) => <option key={item}>{item}</option>)}
         </select>
       </label>
+      {!editing && (
+        <NationalityVerificationFields
+          state={residentState}
+          setState={setResidentState}
+          phone={phone}
+          deviceKey={deviceKey("captain")}
+          disabled={sending}
+        />
+      )}
       <p className="text-xs leading-5 text-[#3d6b52]">النطاق العراق. لا يُطلب حي أو مدينة. الطلب يصل بموقع الهاتف ورقمه.</p>
       <FormAlert text={error} />
       <TermsNote />
@@ -355,9 +426,15 @@ export function CaptainRegister() {
           أوافق على جميع <Link to="/terms" className="text-[#123a66] underline">شروط الاستخدام</Link>
         </span>
       </label>
-      {editing ? null : waiting && <p className="text-sm leading-6 text-[#123a66]">إذا اكتملت الاستمارة تُفتح واجهة الكابتن فوراً. فريق حرفة يراجع الملف بعد الفتح.</p>}
+      {editing ? null : waiting && (
+        <p className="text-sm leading-6 text-[#123a66]">
+          {residentState.nationalityType === "foreign"
+            ? "تم استلام طلبك ووثائق الإقامة. حسابك قيد المراجعة ولن يتمكن من استقبال أو تنفيذ الطلبات حتى موافقة الإدارة."
+            : "إذا اكتملت الاستمارة تُفتح واجهة الكابتن فوراً. فريق حرفة يراجع الملف بعد الفتح."}
+        </p>
+      )}
       <button type="submit" disabled={sending || (waiting && !canResend && !captain)} className="h-12 rounded-xl bg-copper font-semibold text-on-copper disabled:opacity-70">
-        {captain ? "حفظ التعديل" : waiting && !canResend ? "بانتظار الموافقة" : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
+        {captain ? "حفظ التعديل" : sending ? "جارٍ حفظ الطلب والوثائق…" : waiting && !canResend ? (residentState.nationalityType === "foreign" ? "قيد المراجعة" : "بانتظار الموافقة") : canResend ? "أعد الإرسال" : "سجّل ككابتن"}
       </button>
     </form>
   );

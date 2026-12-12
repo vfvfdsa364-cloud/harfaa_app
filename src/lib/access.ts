@@ -15,7 +15,24 @@ function validKey(value: unknown) {
 
 export const requestAccessCode = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { phone?: string; purpose?: string; name?: string; deviceKey?: string; code?: string; email?: string; address?: string; revise?: boolean };
+    const row = (input ?? {}) as {
+      phone?: string;
+      purpose?: string;
+      name?: string;
+      deviceKey?: string;
+      code?: string;
+      email?: string;
+      address?: string;
+      revise?: boolean;
+      nationalityType?: string;
+      resident?: {
+        passportNumber?: string;
+        residencyExpiryDate?: string;
+        passportImagePath?: string;
+        residencyImagePath?: string;
+        selfieWithPassportPath?: string;
+      };
+    };
     const purpose = row.purpose === "captain" ? "captain" : "customer";
     const name = String(row.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
     const deviceKey = String(row.deviceKey ?? "");
@@ -24,7 +41,29 @@ export const requestAccessCode = createServerFn({ method: "POST" })
     const email = String(row.email ?? "").trim().toLowerCase().slice(0, 80);
     const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("البريد غير صحيح، أو اتركه فارغاً.");
-    return { phone: cleanPhone(row.phone), purpose, name, deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "", code, email, address, revise: row.revise === true } as const;
+    const nationalityType = row.nationalityType === "foreign" ? ("foreign" as const) : ("iraqi" as const);
+    const resident =
+      nationalityType === "foreign" && row.resident && typeof row.resident === "object"
+        ? {
+            passportNumber: String(row.resident.passportNumber ?? "").trim().slice(0, 32),
+            residencyExpiryDate: String(row.resident.residencyExpiryDate ?? "").trim().slice(0, 16),
+            passportImagePath: String(row.resident.passportImagePath ?? "").trim().slice(0, 160),
+            residencyImagePath: String(row.resident.residencyImagePath ?? "").trim().slice(0, 160),
+            selfieWithPassportPath: String(row.resident.selfieWithPassportPath ?? "").trim().slice(0, 160),
+          }
+        : undefined;
+    return {
+      phone: cleanPhone(row.phone),
+      purpose,
+      name,
+      deviceKey: /^[A-Za-z0-9_-]{43,128}$/.test(deviceKey) ? deviceKey : "",
+      code,
+      email,
+      address,
+      revise: row.revise === true,
+      nationalityType,
+      resident,
+    } as const;
   })
   .handler(async ({ data }) => {
     const { sendAccessCode } = await import("@/lib/access.server");

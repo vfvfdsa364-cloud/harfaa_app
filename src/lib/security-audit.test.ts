@@ -385,3 +385,125 @@ test("HARFAA Security Shield enforces single-owner PIN + single-use proposal tok
   assert.match(codeowners, /\/src\/lib\/owner-guard\.server\.ts/);
   assert.match(codeowners, /\/src\/lib\/shield\*/);
 });
+
+test("Foreign resident verification enforces encryption, magic-byte image inspection, 5-min signed URLs, pending locks, and 30-day pruning", async () => {
+  const {
+    SIGNED_URL_TTL_MS,
+    createSignedVerificationFileUrl,
+    decryptPassportNumber,
+    encryptPassportNumber,
+    inspectImageUpload,
+    isSafeVaultPath,
+    normalizePassportNumber,
+    passportBlindHash,
+    validateResidencyExpiryDate,
+    verifySignedVerificationToken,
+  } = await import("./resident-verification.server");
+
+  const prevKey = process.env.PASSPORT_ENCRYPTION_KEY;
+  process.env.PASSPORT_ENCRYPTION_KEY = "unit-test-resident-master-secret-32chars";
+  const fakeSql = (async () => []) as unknown as Parameters<typeof encryptPassportNumber>[0];
+
+  try {
+    // 1. Passport normalization, AES-256-GCM encryption & blind hash
+    const normalized = normalizePassportNumber(" a-1234 5678 ");
+    assert.equal(normalized, "A12345678");
+    const encrypted = await encryptPassportNumber(fakeSql, normalized);
+    assert.match(encrypted, /^enc\$v1\$/);
+    assert.equal(encrypted.includes("A12345678"), false);
+    const decrypted = await decryptPassportNumber(fakeSql, encrypted);
+    assert.equal(decrypted, "A12345678");
+    const hashA = await passportBlindHash(fakeSql, "A12345678");
+    const hashB = await passportBlindHash(fakeSql, "A12345678");
+    assert.equal(hashA, hashB);
+    assert.match(hashA, /^[a-f0-9]{64}$/);
+
+    // 2. Non-expired residency/visa date check (UTC+3 Baghdad time)
+    const fixedNow = Date.UTC(2026, 5, 10, 12, 0, 0); // 2026-06-10
+    assert.throws(() => validateResidencyExpiryDate("2026-06-09", fixedNow), /منتهٍ/);
+    assert.throws(() => validateResidencyExpiryDate("2026-06-10", fixedNow), /منتهٍ/);
+    assert.equal(validateResidencyExpiryDate("2026-06-11", fixedNow), "2026-06-11");
+
+    // 3. Magic-byte & 5MB image restriction (JPG/PNG/WEBP only)
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    const svgBytes = new TextEncoder().encode("<svg onload=alert(1)></svg>");
+
+    assert.equal(inspectImageUpload(jpegBytes, "image/jpeg").ext, "jpg");
+    assert.equal(inspectImageUpload(pngBytes, "image/png").ext, "png");
+    assert.equal(inspectImageUpload(webpBytes, "image/webp").ext, "webp");
+    assert.throws(() => inspectImageUpload(svgBytes, "image/svg+xml"), /JPG أو PNG أو WEBP/);
+    assert.throws(() => inspectImageUpload(jpegBytes, "image/png"), /لا يطابق/);
+    assert.throws(() => inspectImageUpload(new Uint8Array(5 * 1024 * 1024 + 1), "image/jpeg"), /5MB/);
+
+    // 4. Private vault paths & 5-minute HMAC signed URLs
+    const vaultPath = "vault://resident/0123456789abcdef01234567/passport.jpg";
+    assert.equal(isSafeVaultPath(vaultPath), true);
+    assert.equal(isSafeVaultPath("vault://resident/../secret/passport.jpg"), false);
+    assert.equal(isSafeVaultPath("https://public.example/passport.jpg"), false);
+
+    const signed = await createSignedVerificationFileUrl(fakeSql, vaultPath, fixedNow);
+    assert.match(signed.url, /^\/api\/owner\/verification-file\?token=/);
+    const token = decodeURIComponent(signed.url.split("token=")[1] ?? "");
+    assert.equal(await verifySignedVerificationToken(fakeSql, token, fixedNow + 60_000), vaultPath);
+    await assert.rejects(
+      () => verifySignedVerificationToken(fakeSql, token, fixedNow + SIGNED_URL_TTL_MS + 1000),
+      /انتهت صلاحية الرابط المؤقت/,
+    );
+    await assert.rejects(
+      () => verifySignedVerificationToken(fakeSql, `${token}tampered`, fixedNow + 1000),
+      /توقيع الرابط المؤقت غير صالح/,
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.PASSPORT_ENCRYPTION_KEY;
+    else process.env.PASSPORT_ENCRYPTION_KEY = prevKey;
+  }
+
+  // 5. Structural checks across schema, storage routes, access gates, matching, pruning, and UI
+  const migSql = readFileSync(new URL("../../migrations/0044_resident_verifications.sql", import.meta.url), "utf8");
+  assert.match(migSql, /create table if not exists user_verifications/i);
+  assert.match(migSql, /nationality_type text not null default 'iraqi'/i);
+  assert.match(migSql, /passport_number_hash text unique/i);
+  assert.match(migSql, /verification_status text not null default 'pending'/i);
+  assert.match(migSql, /create table if not exists private_verification_files/i);
+  assert.match(migSql, /auto_prune_foreign_passport_images boolean not null default false/i);
+
+  const fileApi = readFileSync(new URL("../routes/api.owner.verification-file.ts", import.meta.url), "utf8");
+  assert.match(fileApi, /requireOwner\("resident-file"\)/);
+  assert.match(fileApi, /verifySignedVerificationToken\(sql,\s*token\)/);
+  assert.match(fileApi, /no-store, no-cache, must-revalidate, private/);
+
+  const uploadApi = readFileSync(new URL("../routes/api.verification-upload.ts", import.meta.url), "utf8");
+  assert.match(uploadApi, /MAX_VERIFICATION_IMAGE_BYTES/);
+  assert.match(uploadApi, /storePrivateVerificationFile/);
+
+  const accessSrc = readFileSync(new URL("./access.server.ts", import.meta.url), "utf8");
+  assert.match(accessSrc, /getForeignVerificationBlock/);
+  assert.match(accessSrc, /submitForeignVerification/);
+  assert.match(accessSrc, /from user_verifications[\s\S]*nationality_type = 'foreign' and verification_status <> 'approved'/);
+
+  const dutySrc = readFileSync(new URL("./captain-duty.server.ts", import.meta.url), "utf8");
+  assert.match(dutySrc, /from user_verifications[\s\S]*PENDING_APPROVAL/);
+
+  const matchSrc = readFileSync(new URL("./match-desk.server.ts", import.meta.url), "utf8");
+  assert.match(matchSrc, /left join user_verifications uv on/);
+  assert.match(matchSrc, /uv\.verification_status = 'approved'/);
+  assert.match(matchSrc, /accountHold\(sql,\s*who\.phone,\s*"customer"\)/);
+
+  const pruneSrc = readFileSync(new URL("./storage-prune.server.ts", import.meta.url), "utf8");
+  assert.match(pruneSrc, /pruneExpiredForeignPassportImages/);
+
+  const residentUi = readFileSync(new URL("../components/nationality-verification-fields.tsx", import.meta.url), "utf8");
+  assert.match(residentUi, /مقيم أو أجنبي/);
+  assert.match(residentUi, /\/api\/verification-upload/);
+  assert.match(residentUi, /accept="\.jpg,\.jpeg,\.png,\.webp,image\/jpeg,image\/png,image\/webp"/);
+
+  const ownerUi = readFileSync(new URL("../components/owner-resident-verifications.tsx", import.meta.url), "utf8");
+  assert.match(ownerUi, /طلبات توثيق الأجانب/);
+  assert.match(ownerUi, /موافقة وتفعيل الحساب/);
+  assert.match(ownerUi, /رفض/);
+  assert.match(ownerUi, /30 يوماً/);
+  assert.doesNotMatch(ownerUi, /window\.confirm|window\.alert|window\.prompt|window\.open/);
+});
+

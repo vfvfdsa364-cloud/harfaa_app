@@ -106,6 +106,8 @@ const FACTORY_TABLES = [
   "account_sessions",
   "push_subs",
   "push_keys",
+  "user_verifications",
+  "private_verification_files",
   "desk_codes",
   "owner_trash",
   "sms_codes",
@@ -114,7 +116,7 @@ const FACTORY_TABLES = [
 
 const FACTORY_GROUPS: Record<string, readonly string[]> = {
   الطلبات: ["live_jobs", "match_offers", "match_notices", "match_state", "desk_codes"],
-  "الزبائن والكباتن": ["members", "captain_files", "captain_revisions", "captain_settings", "vehicle_papers", "user_bans", "privacy_requests", "owner_trash"],
+  "الزبائن والكباتن": ["members", "user_verifications", "private_verification_files", "captain_files", "captain_revisions", "captain_settings", "vehicle_papers", "user_bans", "privacy_requests", "owner_trash"],
   المحادثات: ["job_messages"],
   "الأرصدة والدفعات": ["captain_wallet", "wallet_holds", "wallet_charges", "wallet_logs", "wallet_receipts", "credit_vouchers", "card_orders", "zaincash_orders", "zaincash_payments", "asiapay_payments", "guest_visits", "guest_visit_jobs"],
   الإشعارات: ["admin_notices", "push_subs", "push_keys"],
@@ -230,6 +232,8 @@ export const factoryWipe = createServerFn({ method: "POST" })
 
 async function wipePhone(sql: Awaited<ReturnType<typeof openOwner>>, phone: string) {
   await sql`delete from desk_codes where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from private_verification_files where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from user_verifications where phone = ${phone}`.catch(() => undefined);
   await sql`delete from captain_settings where captain_id = ${phone}`.catch(() => undefined);
   await sql`delete from captain_revisions where phone = ${phone}`.catch(() => undefined);
   await sql`delete from captain_files where phone = ${phone}`.catch(() => undefined);
@@ -570,6 +574,10 @@ export const ownerBrief = createServerFn({ method: "POST" })
     }
     const face = (rows: Map<string, string>) =>
       [...rows.entries()].slice(0, 12).map(([phone, state]) => ({ phone, raw: phone, name: names.get(phone) || "بدون اسم", state }));
+    const pendingForeignRows = await sql<{ n: number }>`
+      select count(*)::int as n from user_verifications
+      where nationality_type = 'foreign' and verification_status = 'pending'
+    `.catch(() => [{ n: 0 }]);
     const { readAppOpen } = await import("@/lib/app-power.server");
     const appOpen = await readAppOpen();
     return {
@@ -582,6 +590,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       cancelled: count("cancelled"),
       papers: Number(papers[0]?.n ?? 0),
       messages: Number(messages[0]?.n ?? 0),
+      pendingForeignVerifications: Number(pendingForeignRows[0]?.n ?? 0),
       storage,
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },

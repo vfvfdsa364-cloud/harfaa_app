@@ -23,6 +23,16 @@ android/.gradle
 android/**/build
 public/assets/aistudio/
 public/assets/
+.aistudio/
+.tanstack/
+.grok/
+.backup-arrival/
+.nitro/
+.vinxi/
+.project_id
+screenshots/
+*.log
+.DS_Store
 *.mp4
 *.mov
 *.avi

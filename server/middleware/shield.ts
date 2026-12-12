@@ -119,7 +119,8 @@ export default async function shield(event: ShieldEvent, next: () => Promise<unk
     return blocked(405, "Not found");
   }
   const length = Number(event.req?.headers?.get?.("content-length") ?? "0");
-  if (Number.isFinite(length) && length > 4_500_000) {
+  const maxBodyBytes = path === "/api/verification-upload" ? 5_500_000 : 4_500_000;
+  if (Number.isFinite(length) && length > maxBodyBytes) {
     flag(event, "size");
     return blocked(413, "الطلب أكبر من الحد.");
   }

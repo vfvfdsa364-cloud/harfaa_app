@@ -27,6 +27,7 @@ export type PruneSummary = {
   adminNotices: number;
   ephemeralRows: number;
   expiredTrash: number;
+  foreignImagesPruned: number;
   totalRemoved: number;
 };
 
@@ -200,6 +201,10 @@ export async function runStoragePrune(sql: Sql, now = Date.now()): Promise<Prune
       and coalesce(role, '') <> 'owner'
   `.catch(() => undefined);
 
+  const { pruneExpiredForeignPassportImages } = await import("@/lib/resident-verification.server");
+  const foreignRes = await pruneExpiredForeignPassportImages(sql, now).catch(() => ({ pruned: 0 }));
+  const foreignImagesPruned = foreignRes.pruned;
+
   const totalRemoved =
     matchOffers +
     matchState +
@@ -210,7 +215,8 @@ export async function runStoragePrune(sql: Sql, now = Date.now()): Promise<Prune
     oldRevisions +
     adminNotices +
     ephemeralRows +
-    expiredTrash;
+    expiredTrash +
+    foreignImagesPruned;
 
   lastPruneAt = now;
   return {
@@ -224,6 +230,7 @@ export async function runStoragePrune(sql: Sql, now = Date.now()): Promise<Prune
     adminNotices,
     ephemeralRows,
     expiredTrash,
+    foreignImagesPruned,
     totalRemoved,
   };
 }
