@@ -3,6 +3,7 @@ import { TRIAL_FREE } from "@/lib/app-admin";
 import { WELCOME_CREDIT } from "@/lib/credit";
 import {
   computeOnlinePaymentSplit,
+  OWNER_COMMISSION_WITHDRAW_NOTE,
   summarizeOwnerZainCash,
   validateOwnerWithdrawal,
   type OwnerZainCashSource,
@@ -835,6 +836,7 @@ export async function recordOwnerZainCashWithdrawalServer(input: {
   destinationPhone: string;
   reference: string;
   note: string;
+  clientKey: string;
 }) {
   const { requireOwner } = await import("@/lib/owner-guard.server");
   await requireOwner("zaincash-withdraw");
@@ -842,9 +844,36 @@ export async function recordOwnerZainCashWithdrawalServer(input: {
 
   return withTransaction(async (sql) => {
     await ensureFinanceTables(sql);
-    // Serialize concurrent withdrawal attempts
     await sql`select id from app_control where id = 1 for update`.catch(() => undefined);
     await syncHistoricalLedger(sql);
+
+    const id = input.clientKey ? `wdk-${input.clientKey}` : `wd-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    const prior = await sql<{
+      id: string;
+      amount: number;
+      destination_phone: string;
+      created_at: number;
+    }>`
+      select id, amount, destination_phone, created_at
+      from owner_zaincash_withdrawals
+      where id = ${id}
+      limit 1
+    `;
+    if (prior[0]) {
+      const ledgerRows = await sql<{ source: string; amount: number }>`
+        select source, amount from owner_zaincash_ledger
+      `;
+      const again = summarizeOwnerZainCash(ledgerRows.map((row) => ({ source: row.source, amount: Number(row.amount) })));
+      return {
+        ok: true as const,
+        duplicate: true as const,
+        id: prior[0].id,
+        amount: Number(prior[0].amount),
+        destinationPhone: prior[0].destination_phone,
+        availableToWithdraw: again.availableToWithdraw,
+        createdAt: Number(prior[0].created_at),
+      };
+    }
 
     const ledgerRows = await sql<{ source: string; amount: number }>`
       select source, amount from owner_zaincash_ledger
@@ -860,9 +889,8 @@ export async function recordOwnerZainCashWithdrawalServer(input: {
     });
 
     const now = Date.now();
-    const id = `wd-${now}-${randomUUID().slice(0, 8)}`;
     const ref = (input.reference || id).slice(0, 80);
-    const note = (input.note || "سحب المالك إلى محفظة زين كاش").slice(0, 200);
+    const note = (input.note || OWNER_COMMISSION_WITHDRAW_NOTE).slice(0, 200);
 
     await sql`
       insert into owner_zaincash_withdrawals (id, amount, destination_phone, reference, note, status, created_at)
@@ -880,6 +908,7 @@ export async function recordOwnerZainCashWithdrawalServer(input: {
 
     return {
       ok: true as const,
+      duplicate: false as const,
       id,
       amount: checked.amount,
       destinationPhone: checked.destinationPhone,

@@ -39,7 +39,20 @@ test("summarizeOwnerZainCash consolidates captain topups, customer topups, commi
   assert.equal(summary.commissionsInflow, 4000);
   assert.equal(summary.grossZainCashTotal, 89000);
   assert.equal(summary.totalWithdrawn, 30000);
-  assert.equal(summary.availableToWithdraw, 59000);
+  assert.equal(summary.availableToWithdraw, 0);
+  assert.equal(summary.overdrawn, 26000);
+});
+
+test("available withdrawal is commission profit only", () => {
+  const summary = summarizeOwnerZainCash([
+    { source: "CAPTAIN_TOPUP", amount: 20000 },
+    { source: "CUSTOMER_TOPUP", amount: 50000 },
+    { source: "COMMISSION", amount: 8000 },
+    { source: "WITHDRAWAL", amount: 3000 },
+  ]);
+  assert.equal(summary.availableToWithdraw, 5000);
+  assert.equal(summary.overdrawn, 0);
+  assert.equal(summary.grossZainCashTotal, 78000);
 });
 
 test("validateOwnerWithdrawal rejects amounts exceeding available balance or bad phone", () => {
@@ -49,7 +62,7 @@ test("validateOwnerWithdrawal rejects amounts exceeding available balance or bad
   );
   assert.throws(
     () => validateOwnerWithdrawal({ amount: 60000, availableToWithdraw: 59000, destinationPhone: "07824283286" }),
-    /أكبر من الرصيد المتاح/,
+    /أرباح العمولة المتاحة/,
   );
   assert.throws(
     () => validateOwnerWithdrawal({ amount: 5000, availableToWithdraw: 59000, destinationPhone: "12345" }),

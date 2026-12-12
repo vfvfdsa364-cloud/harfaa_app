@@ -49,12 +49,15 @@ export type OwnerZainCashSummary = {
   commissionsInflow: number;
   grossZainCashTotal: number;
   totalWithdrawn: number;
+  /** أرباح العمولة فقط. أرصدة المستخدمين لا تدخل. */
   availableToWithdraw: number;
+  /** ما سُحب سابقاً فوق العمولات، من أرصدة المستخدمين. */
+  overdrawn: number;
 };
 
 /**
- * Summarizes all financial flows routed into the Owner's Zain Cash wallet:
- * captain wallet inflows + customer wallet inflows + deducted commissions - withdrawals.
+ * الرصيد القابل للسحب = استقطاعات العمولة − سحوبات المالك.
+ * شحن الكباتن والزبائن يبقى ظاهراً ولا يدخل في السحب.
  */
 export function summarizeOwnerZainCash(rows: OwnerZainCashRow[]): OwnerZainCashSummary {
   let captainWalletInflow = 0;
@@ -72,7 +75,8 @@ export function summarizeOwnerZainCash(rows: OwnerZainCashRow[]): OwnerZainCashS
   }
 
   const grossZainCashTotal = captainWalletInflow + customerWalletInflow + commissionsInflow;
-  const availableToWithdraw = Math.max(0, grossZainCashTotal - totalWithdrawn);
+  const commissionProfit = commissionsInflow - totalWithdrawn;
+  const availableToWithdraw = Math.max(0, commissionProfit);
 
   return {
     captainWalletInflow,
@@ -81,8 +85,12 @@ export function summarizeOwnerZainCash(rows: OwnerZainCashRow[]): OwnerZainCashS
     grossZainCashTotal,
     totalWithdrawn,
     availableToWithdraw,
+    overdrawn: commissionProfit < 0 ? -commissionProfit : 0,
   };
 }
+
+export const OWNER_COMMISSION_WITHDRAW_LABEL = "سحب من أرباح العمولة إلى زين كاش";
+export const OWNER_COMMISSION_WITHDRAW_NOTE = "سحب أرباح العمولة إلى محفظة زين كاش";
 
 export function validateOwnerWithdrawal(input: {
   amount: number;
@@ -99,7 +107,7 @@ export function validateOwnerWithdrawal(input: {
     throw new Error("أقل مبلغ للسحب هو 1,000 دينار.");
   }
   if (amount > available) {
-    throw new Error("المبلغ المطلوب أكبر من الرصيد المتاح للسحب في محفظة زين كاش.");
+    throw new Error("المبلغ أكبر من أرباح العمولة المتاحة. أرصدة المستخدمين غير قابلة للسحب.");
   }
   return { amount, destinationPhone: phone };
 }

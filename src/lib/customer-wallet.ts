@@ -102,7 +102,7 @@ export const rejectCustomerTopUpReceipt = createServerFn({ method: "POST" })
 
 export const recordOwnerZainCashWithdrawal = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const row = (input ?? {}) as { amount?: unknown; destinationPhone?: unknown; reference?: unknown; note?: unknown };
+    const row = (input ?? {}) as { amount?: unknown; destinationPhone?: unknown; reference?: unknown; note?: unknown; clientKey?: unknown };
     const amount = Math.round(Number(row.amount) || 0);
     if (!Number.isFinite(amount) || amount < MIN_ONLINE_PAY_IQD) {
       throw new Error("أقل مبلغ للسحب هو 1,000 دينار.");
@@ -112,8 +112,13 @@ export const recordOwnerZainCashWithdrawal = createServerFn({ method: "POST" })
       throw new Error("رقم محفظة زين كاش غير صالح.");
     }
     const reference = String(row.reference ?? "").replace(/[<>]/g, "").trim().slice(0, 80);
+    if (reference && !/^ZC[A-Za-z0-9_-]{0,40}$/.test(reference)) {
+      throw new Error("رقم المرجع اختياري ويبدأ بـ ZC.");
+    }
     const note = String(row.note ?? "").replace(/[<>]/g, "").trim().slice(0, 200);
-    return { amount, destinationPhone, reference, note };
+    const clientKey = String(row.clientKey ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 64);
+    if (clientKey && clientKey.length < 8) throw new Error("تعذر تثبيت عملية السحب.");
+    return { amount, destinationPhone, reference, note, clientKey };
   })
   .handler(async ({ data }) => {
     const { recordOwnerZainCashWithdrawalServer } = await import("./customer-wallet.server");

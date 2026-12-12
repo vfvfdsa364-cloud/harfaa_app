@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Check, RefreshCw, Wallet, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   approveCustomerTopUpReceipt,
   readOwnerZainCashTreasury,
@@ -39,6 +39,7 @@ export function OwnerZainCashTreasury() {
   const [withdrawNote, setWithdrawNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [receiptBusy, setReceiptBusy] = useState("");
+  const withdrawKey = useRef("");
 
   const load = useCallback(async () => {
     setError("");
@@ -68,19 +69,22 @@ export function OwnerZainCashTreasury() {
     setBusy(true);
     setError("");
     setNotice("");
+    if (!withdrawKey.current) withdrawKey.current = `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     try {
       const res = await recordOwnerZainCashWithdrawal({
         data: {
           amount,
           destinationPhone: destinationPhone.trim() || data.zainCashNumber,
           reference: withdrawRef.trim(),
-          note: withdrawNote.trim() || "سحب المالك إلى محفظة زين كاش",
+          note: withdrawNote.trim() || "سحب أرباح العمولة إلى محفظة زين كاش",
+          clientKey: withdrawKey.current,
         },
       });
+      withdrawKey.current = "";
       setWithdrawAmount("");
       setWithdrawRef("");
       setWithdrawNote("");
-      setNotice(`تم تسجيل سحب ${iqd(res.amount)} إلى محفظة زين كاش (${res.destinationPhone}).`);
+      setNotice(`تم تسجيل سحب ${iqd(res.amount)} من أرباح العمولة إلى محفظة زين كاش (${res.destinationPhone}).`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر تسجيل السحب.");
@@ -151,8 +155,9 @@ export function OwnerZainCashTreasury() {
               <Wallet className="size-4" />
               محفظة زين كاش للمالك (الخزينة الموحدة)
             </p>
-            <p className="mt-3 text-xs text-white/75">الرصيد المتاح للسحب من زين كاش</p>
+            <p className="mt-3 text-xs text-white/75">أرباح العمولة (متاحة للسحب)</p>
             <p className="mt-1 text-3xl font-bold tracking-tight">{iqd(data.summary.availableToWithdraw)}</p>
+            <p className="mt-2 text-xs leading-5 text-white/80">المحفظة تجمع شحنات المستخدمين والعمولات، لكن السحب مسموح من أرباح العمولة فقط. أرصدة المستخدمين تبقى محجوزة لهم.</p>
             <p className="mt-1 text-xs text-white/80">
               رقم محفظة زين كاش:{" "}
               <span dir="ltr" className="font-bold text-[#ffe14a]">{data.zainCashNumber}</span>
@@ -199,16 +204,40 @@ export function OwnerZainCashTreasury() {
         </div>
       </div>
 
+      {(data.summary.overdrawn ?? 0) > 0 && (
+        <p role="alert" className="rounded-2xl bg-[#9f1d1d] px-4 py-3 text-sm font-bold text-white">
+          تنبيه: المسحوب سابقاً أكبر من أرباح العمولة بمقدار {iqd(data.summary.overdrawn)}، وهذا المبلغ من أرصدة المستخدمين.
+        </p>
+      )}
+
+      <div className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
+        <p className="text-sm font-bold">أرصدة المستخدمين (للاطلاع فقط، غير قابلة للسحب)</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-sand/10 p-3">
+            <p className="text-[11px] text-stone">رصيد الكباتن</p>
+            <p className="mt-1 text-sm font-bold">{iqd(data.balances.captainWalletsTotal)}</p>
+          </div>
+          <div className="rounded-2xl bg-sand/10 p-3">
+            <p className="text-[11px] text-stone">رصيد الزبائن</p>
+            <p className="mt-1 text-sm font-bold">{iqd(data.balances.customerWalletsTotal)}</p>
+          </div>
+          <div className="rounded-2xl bg-sand/10 p-3">
+            <p className="text-[11px] text-stone">المجموع</p>
+            <p className="mt-1 text-sm font-bold">{iqd(data.balances.captainWalletsTotal + data.balances.customerWalletsTotal)}</p>
+          </div>
+        </div>
+      </div>
+
       {notice && <p role="status" className="rounded-2xl bg-[#146c36] px-4 py-3 text-sm font-bold text-white">{notice}</p>}
       {error && <p role="alert" className="rounded-2xl bg-[#9f1d1d] px-4 py-3 text-sm font-bold text-white">{error}</p>}
 
       <form onSubmit={handleWithdraw} className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
         <div className="flex items-center gap-2">
           <ArrowDownToLine className="size-5 text-[#146c36]" />
-          <h3 className="text-sm font-bold">سحب المال إلى محفظة زين كاش</h3>
+          <h3 className="text-sm font-bold">سحب أرباح العمولة إلى زين كاش</h3>
         </div>
         <p className="mt-1 text-xs leading-5 text-stone">
-          جميع شحنات الكباتن والزبائن واستقطاعات العمولات تتجمع هنا في محفظة زين كاش للمالك لتتمكن من سحبها وتوثيق كل عملية سحب.
+          السحب من أرباح العمولة فقط. أرصدة الكباتن والزبائن تبقى لهم ولا تدخل في هذا المبلغ.
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <label className="text-xs font-bold">
@@ -246,7 +275,7 @@ export function OwnerZainCashTreasury() {
             <input
               value={withdrawNote}
               onChange={(e) => setWithdrawNote(e.target.value.slice(0, 140))}
-              placeholder="سحب أرباح ورصيد زين كاش"
+              placeholder="سحب أرباح العمولة"
               className="mt-1 h-11 w-full rounded-xl bg-white px-3 text-sm ring-1 ring-line"
             />
           </label>
@@ -341,7 +370,9 @@ export function OwnerZainCashTreasury() {
                 <li key={row.id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${meta.tone}`}>{meta.label}</span>
+                    <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${meta.tone}`}>
+                      {row.source === "WITHDRAWAL" && row.note.startsWith("سحب أرباح العمولة") ? "سحب من أرباح العمولة إلى زين كاش" : meta.label}
+                    </span>
                       <span dir="ltr" className="font-bold">{row.phone}</span>
                     </div>
                     {row.note ? <p className="mt-1 truncate text-stone">{row.note}</p> : null}

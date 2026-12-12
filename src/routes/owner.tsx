@@ -683,7 +683,7 @@ function OwnerPage() {
                 <p className="text-xs text-stone">الدفع مفتوح</p>
               </div>
             </div>
-            <p className="mt-3 text-xs leading-5 text-stone">محافظ الكباتن ومحافظ الزبائن واستقطاعات العمولات (١٠٪) تتحول جميعها إلى محفظة زين كاش للمالك أعلاه لتتمكن من سحبها مستقبلاً.</p>
+            <p className="mt-3 text-xs leading-5 text-stone">المحفظة تجمع الشحنات والعمولات، والسحب مسموح من أرباح العمولة فقط. أرصدة المستخدمين تبقى محجوزة لهم.</p>
             <ZaincashVerify />
             <div className="mt-3 grid grid-cols-2 gap-2">
               <select value={cardValue} onChange={(e) => setCardValue(Number(e.target.value))} className="h-11 rounded-xl bg-white px-2 text-sm font-bold text-ink ring-1 ring-line">
