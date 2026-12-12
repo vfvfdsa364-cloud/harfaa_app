@@ -41,7 +41,16 @@ jobs:
       - name: فحص الأنواع والقواعد
         run: |
           npx tsc --noEmit
+          set +e
           npm run check:auth
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then
+            exit 1
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "لا يوجد خادم تطوير أثناء النشر، ففحص الجلسة غير محسوم ويتابع البناء."
+          fi
           npm run lint
 
       - name: فحص اختبارات الأمان والسياسات

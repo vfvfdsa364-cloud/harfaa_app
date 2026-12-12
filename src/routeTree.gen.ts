@@ -21,6 +21,10 @@ import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SubRouteImport } from './routes/sub'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as WalletRouteImport } from './routes/wallet'
+import { Route as ApiOwnerVerificationFileRouteImport } from './routes/api.owner.verification-file'
+import { Route as ApiVerificationUploadRouteImport } from './routes/api.verification-upload'
 import { Route as CIdRouteImport } from './routes/c.$id'
 import { Route as CaptainIndexRouteImport } from './routes/captain.index'
 import { Route as CaptainEarnRouteImport } from './routes/captain.earn'
@@ -92,6 +96,26 @@ const SubRoute = SubRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiVerificationUploadRoute = ApiVerificationUploadRouteImport.update({
+  id: '/api/verification-upload',
+  path: '/api/verification-upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOwnerVerificationFileRoute = ApiOwnerVerificationFileRouteImport.update({
+  id: '/api/owner/verification-file',
+  path: '/api/owner/verification-file',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CIdRoute = CIdRouteImport.update({
@@ -168,6 +192,10 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/sub': typeof SubRoute
   '/terms': typeof TermsRoute
+  '/profile': typeof ProfileRoute
+  '/wallet': typeof WalletRoute
+  '/api/verification-upload': typeof ApiVerificationUploadRoute
+  '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -193,6 +221,10 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/sub': typeof SubRoute
   '/terms': typeof TermsRoute
+  '/profile': typeof ProfileRoute
+  '/wallet': typeof WalletRoute
+  '/api/verification-upload': typeof ApiVerificationUploadRoute
+  '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -220,6 +252,10 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/sub': typeof SubRoute
   '/terms': typeof TermsRoute
+  '/profile': typeof ProfileRoute
+  '/wallet': typeof WalletRoute
+  '/api/verification-upload': typeof ApiVerificationUploadRoute
+  '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -248,6 +284,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sub'
     | '/terms'
+    | '/profile'
+    | '/wallet'
+    | '/api/verification-upload'
+    | '/api/owner/verification-file'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -273,6 +313,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sub'
     | '/terms'
+    | '/profile'
+    | '/wallet'
+    | '/api/verification-upload'
+    | '/api/owner/verification-file'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -299,6 +343,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sub'
     | '/terms'
+    | '/profile'
+    | '/wallet'
+    | '/api/verification-upload'
+    | '/api/owner/verification-file'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -326,6 +374,10 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SubRoute: typeof SubRoute
   TermsRoute: typeof TermsRoute
+  ProfileRoute: typeof ProfileRoute
+  WalletRoute: typeof WalletRoute
+  ApiVerificationUploadRoute: typeof ApiVerificationUploadRoute
+  ApiOwnerVerificationFileRoute: typeof ApiOwnerVerificationFileRoute
   CIdRoute: typeof CIdRoute
   MIdRoute: typeof MIdRoute
   ReceiptIdRoute: typeof ReceiptIdRoute
@@ -420,6 +472,34 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/verification-upload': {
+      id: '/api/verification-upload'
+      path: '/api/verification-upload'
+      fullPath: '/api/verification-upload'
+      preLoaderRoute: typeof ApiVerificationUploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/owner/verification-file': {
+      id: '/api/owner/verification-file'
+      path: '/api/owner/verification-file'
+      fullPath: '/api/owner/verification-file'
+      preLoaderRoute: typeof ApiOwnerVerificationFileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/c/$id': {
@@ -539,6 +619,10 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SubRoute: SubRoute,
   TermsRoute: TermsRoute,
+  ProfileRoute: ProfileRoute,
+  WalletRoute: WalletRoute,
+  ApiVerificationUploadRoute: ApiVerificationUploadRoute,
+  ApiOwnerVerificationFileRoute: ApiOwnerVerificationFileRoute,
   CIdRoute: CIdRoute,
   MIdRoute: MIdRoute,
   ReceiptIdRoute: ReceiptIdRoute,
