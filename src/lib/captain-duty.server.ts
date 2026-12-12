@@ -90,6 +90,10 @@ export function forbid(message: string): never {
 }
 
 export async function assertCaptainApproved(sql: Sql, phone: string) {
+  const { readAppPowerState } = await import("@/lib/app-power.server");
+  const power = await readAppPowerState(sql);
+  if (!power.open) forbid("التطبيق مغلق حالياً بأمر إدارة حرفة.");
+  if (power.safeMode) forbid("التطبيق في الوضع الآمن المؤقت لحماية الحسابات حتى مراجعة المالك.");
   const state = await accountState(sql, phone);
   if (state === "APPROVED") return;
   if (state === "SUSPENDED") forbid("الحساب موقوف. لا يمكن تشغيل الرادار أو استلام الطلبات.");

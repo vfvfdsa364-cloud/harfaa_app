@@ -507,3 +507,77 @@ test("Foreign resident verification enforces encryption, magic-byte image inspec
   assert.doesNotMatch(ownerUi, /window\.confirm|window\.alert|window\.prompt|window\.open/);
 });
 
+test("Tiered Harfaa Shield enforces Argon2id secrets, RFC 6238 2FA, AES-256-GCM backups, 24h Safe Mode, 10-min shutdown grace, and Watchdog gating", async () => {
+  const {
+    computeTotpToken,
+    decryptShieldPayload,
+    encryptShieldPayload,
+    generateTotpSecret,
+    hashSecretArgon2,
+    verifySecretHash,
+    verifyTotpCode,
+  } = await import("./shield-crypto.server");
+
+  // 1. Argon2id hash & verify without storing plaintext
+  const secret = "Harfaa-Tiered-Test-Secret-2026!";
+  const argonHash = await hashSecretArgon2(secret);
+  assert.match(argonHash, /^argon2id\$v=19\$m=8192,t=3,p=1\$/);
+  assert.equal(argonHash.includes(secret), false);
+  assert.equal(await verifySecretHash(secret, argonHash), true);
+  assert.equal(await verifySecretHash("wrong-secret-value", argonHash), false);
+  await assert.rejects(() => hashSecretArgon2("123"), /6/);
+
+  // 2. AES-256-GCM backup snapshot encryption & tamper detection
+  const sampleManifest = JSON.stringify({ ok: true, count: 42 });
+  const enc = encryptShieldPayload(sampleManifest, "backup-test-key-harfaa-2026");
+  assert.match(enc, /^enc\$aes256gcm\$v1\$/);
+  assert.equal(enc.includes("42"), false);
+  assert.equal(decryptShieldPayload(enc, "backup-test-key-harfaa-2026"), sampleManifest);
+  assert.throws(() => decryptShieldPayload(`${enc}x`, "backup-test-key-harfaa-2026"));
+
+  // 3. RFC 6238 TOTP 2FA verification
+  const totpSecret = generateTotpSecret();
+  assert.match(totpSecret, /^[A-Z2-7]{32}$/);
+  const nowMs = Date.UTC(2026, 11, 12, 10, 0, 0);
+  const code = computeTotpToken(totpSecret, nowMs);
+  assert.match(code, /^\d{6}$/);
+  assert.equal(verifyTotpCode(totpSecret, code, nowMs), true);
+  assert.equal(verifyTotpCode(totpSecret, "000000", nowMs) && code !== "000000", false);
+
+  // 4. Schema, engine, routes, scripts & runbook checks
+  const tieredMig = readFileSync(new URL("../../migrations/0045_harfaa_shield_tiered.sql", import.meta.url), "utf8");
+  assert.match(tieredMig, /create table if not exists shield_runtime_state/i);
+  assert.match(tieredMig, /create table if not exists shield_secrets/i);
+  assert.match(tieredMig, /create table if not exists shield_lifecycle_probes/i);
+  assert.doesNotMatch(tieredMig, /\bdrop\s+table\b|\btruncate\b/i);
+
+  const tieredSrv = readFileSync(new URL("./shield-tiered.server.ts", import.meta.url), "utf8");
+  assert.match(tieredSrv, /TEN_MINUTES_MS = 10 \* 60 \* 1000/);
+  assert.match(tieredSrv, /TWENTY_FOUR_HOURS_MS = 24 \* 60 \* 60 \* 1000/);
+  assert.match(tieredSrv, /safe_mode_enabled = true/);
+  assert.match(tieredSrv, /createEncryptedSnapshot\(sql,\s*"pre-permanent-shutdown"\)/);
+  assert.match(tieredSrv, /resolveTrustedCanonicalUrl\(\)/);
+
+  const watchdogRoute = readFileSync(new URL("../routes/api.shield.watchdog.ts", import.meta.url), "utf8");
+  assert.match(watchdogRoute, /SHIELD_WATCHDOG_SECRET/);
+  assert.match(watchdogRoute, /requireOwner\("shield"\)/);
+  assert.match(watchdogRoute, /consumePersistentRate/);
+
+  const fortressUi = readFileSync(new URL("../components/owner-security-fortress.tsx", import.meta.url), "utf8");
+  assert.match(fortressUi, /١٤\. الرموز والتحكم الخاص/);
+  assert.match(fortressUi, /الوضع الآمن مفعّل تلقائياً/);
+  assert.match(fortressUi, /إطفاء نهائي \(مهلة ١٠ دقائق\)/);
+  assert.doesNotMatch(fortressUi, /window\.confirm|window\.alert|window\.prompt|window\.open/);
+
+  for (const scriptFile of [
+    "../../scripts/shield-backup.mjs",
+    "../../scripts/shield-restore.mjs",
+    "../../scripts/shield-watchdog.mjs",
+    "../../docs/HARFAA_SHIELD_RUNBOOK.md",
+  ]) {
+    const content = readFileSync(new URL(scriptFile, import.meta.url), "utf8");
+    assert.equal(content.length > 100, true);
+  }
+});
+
+

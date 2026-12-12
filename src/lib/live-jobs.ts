@@ -311,6 +311,13 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const prev = prevRows[0]?.payload ? (JSON.parse(prevRows[0].payload) as LiveJob) : null;
     const acceptedCaptain = String((prevRows[0] as { accepted_captain?: string } | undefined)?.accepted_captain ?? "").replace(/\s/g, "");
     if (!prev && data.touch !== "captain") {
+      if (actor.role !== "owner") {
+        const { readAppPowerState } = await import("@/lib/app-power.server");
+        const power = await readAppPowerState(sql);
+        if (power.safeMode) {
+          throw new Error("التطبيق في الوضع الآمن مؤقتاً لحماية البيانات. لوحة المالك متاحة للمراجعة.");
+        }
+      }
       const { accountHold } = await import("@/lib/access.server");
       if (actor.role !== "owner" && await accountHold(sql, actor.phone, "customer")) throw new Error("حسابك قيد المراجعة");
     }
