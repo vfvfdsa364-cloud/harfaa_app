@@ -321,6 +321,7 @@ function CaptainProfileView({
         <div className="mt-3 grid grid-cols-2 gap-2">
           <InfoTile label="الاسم الصريح" value={fullName || captain.name} />
           <InfoTile label="رقم الهاتف" value={captain.phone} dir="ltr" />
+          <InfoTile label="رمز الكابتن" value={record?.publicCode || "—"} dir="ltr" />
           <InfoTile label="الحرفة" value={trade?.name ?? "غير محددة"} />
           <InfoTile label="المحافظة" value={city?.name ?? "غير محددة"} />
           <InfoTile label="العنوان التفصيلي" value={address || captain.area || "—"} />
@@ -351,6 +352,12 @@ function CaptainProfileView({
             </button>
           )}
         </div>
+        {record?.fileState === "soon" && (
+          <p className="mt-2 text-xs font-bold text-[#5c4100]">ملف الهوية ينتهي خلال أسبوعين. أكّد بياناتك لتجديده.</p>
+        )}
+        {record?.fileState === "expired" && (
+          <p className="mt-2 text-xs font-bold text-[#9f1d1d]">ملف الهوية منتهٍ. لا تصلك طلبات جديدة حتى التجديد، والطلبات الجارية تكمل.</p>
+        )}
       </section>
 
       <section className="rounded-[1.5rem] bg-paper p-4 text-ink shadow-sm ring-1 ring-line">
@@ -407,11 +414,14 @@ function CaptainProfileView({
               onChange={(e) => setNationalId(normalizeDigits(e.target.value).slice(0, 12))}
               inputMode="numeric"
               dir="ltr"
+              readOnly={Boolean(record?.hasForm && normalizeDigits(nationalId).length === 12)}
               placeholder="199512345678"
-              className="h-11 rounded-xl bg-sand/50 px-3 text-sm font-bold tracking-widest outline-none ring-1 ring-line focus:ring-[#146c36]"
+              className="h-11 rounded-xl bg-sand/50 px-3 text-sm font-bold tracking-widest outline-none ring-1 ring-line focus:ring-[#146c36] read-only:opacity-80"
             />
             <span className="text-[11px] font-normal text-stone">
-              محفوظ بسرية تامة — لا يظهر للزبائن نهائياً.
+              {record?.hasForm && normalizeDigits(nationalId).length === 12
+                ? "الرقم والرمز ثابتان. التعديل من المالك مع سبب مسجّل."
+                : "محفوظ بسرية تامة — لا يظهر للزبائن نهائياً."}
             </span>
           </label>
 

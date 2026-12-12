@@ -4,10 +4,12 @@ import { consumeRate, type RateBucket } from "@/lib/security";
 import {
   cleanFullName,
   evaluateCaptainIdentityForm,
+  maskNationalId,
   normalizeDigits,
   type CaptainIdentityStatus,
 } from "@/lib/captain-identity";
 import type { Sql } from "@/lib/db";
+import { fileState, nationalFingerprint, type FileState } from "@/lib/identity-dossier";
 
 const schemaReady = new WeakMap<object, Promise<void>>();
 const supportRate = new Map<string, RateBucket>();
@@ -30,6 +32,9 @@ export type CaptainIdentityRecord = {
   submittedAt: number;
   reviewedAt: number;
   hasForm: boolean;
+  publicCode?: string;
+  fileState?: FileState;
+  expiresAt?: number;
 };
 
 export type SupportMessageItem = {
@@ -235,6 +240,27 @@ export async function readCaptainIdentityProfileServer(input: {
   `;
 
   const row = forms[0];
+  const { bindNationalId, ensurePersonCode, maybeRenewalNotice } = await import("@/lib/identity-dossier.server");
+  const publicCode = await ensurePersonCode(sql, actor.phone, "captain");
+  const link = await sql<{ national_id: string; expires_at: number }>`
+    select national_id, expires_at from identity_links where phone = ${actor.phone} limit 1
+  `.catch(() => [] as { national_id: string; expires_at: number }[]);
+  const linkedId = String(link[0]?.national_id ?? "").replace(/\D/g, "");
+  if (row && /^\d{12}$/.test(row.national_id) && !/^\d{12}$/.test(linkedId)) {
+    const verified = row.status === "APPROVED" || row.status === "AUTO_APPROVED";
+    await bindNationalId(sql, actor.phone, row.national_id, verified ? Number(row.reviewed_at) || Number(row.submitted_at) || Date.now() : 0);
+  }
+  await maybeRenewalNotice(sql, actor.phone);
+  const fresh = await sql<{ national_id: string; expires_at: number }>`
+    select national_id, expires_at from identity_links where phone = ${actor.phone} limit 1
+  `.catch(() => link);
+  const ownId = String(fresh[0]?.national_id ?? "").replace(/\D/g, "");
+  const expiresAt = Number(fresh[0]?.expires_at) || 0;
+  const identity = {
+    publicCode,
+    fileState: fileState(expiresAt),
+    expiresAt,
+  };
   if (row) {
     const status = (
       row.status === "AUTO_APPROVED" ||
@@ -247,7 +273,7 @@ export async function readCaptainIdentityProfileServer(input: {
     return {
       phone: row.phone,
       fullName: row.full_name || "",
-      nationalId: row.national_id || "",
+      nationalId: /^\d{12}$/.test(ownId) ? ownId : row.national_id || "",
       tradeId: row.trade_id || "",
       cityId: row.city_id || "",
       address: row.address || "",
@@ -261,6 +287,7 @@ export async function readCaptainIdentityProfileServer(input: {
       submittedAt: Number(row.submitted_at || 0),
       reviewedAt: Number(row.reviewed_at || 0),
       hasForm: true,
+      ...identity,
     };
   }
 
@@ -296,6 +323,7 @@ export async function readCaptainIdentityProfileServer(input: {
     submittedAt: 0,
     reviewedAt: 0,
     hasForm: false,
+    ...identity,
   };
 }
 
@@ -333,19 +361,39 @@ export async function submitCaptainIdentityProfileServer(input: {
   const bio = cleanText(input.bio, 260);
   const photo = cleanPhoto(input.photo);
 
+  const { bindNationalId, ensurePersonCode, maybeRenewalNotice } = await import("@/lib/identity-dossier.server");
+  const publicCode = await ensurePersonCode(sql, actor.phone, "captain");
+  const linked = await sql<{ national_id: string }>`
+    select national_id from identity_links where phone = ${actor.phone} limit 1
+  `.catch(() => [] as { national_id: string }[]);
+  const savedForm = await sql<{ national_id: string }>`
+    select national_id from captain_identity_forms where phone = ${actor.phone} limit 1
+  `.catch(() => [] as { national_id: string }[]);
+  const locked = [linked[0]?.national_id, savedForm[0]?.national_id]
+    .map((value) => String(value ?? "").replace(/\D/g, ""))
+    .find((value) => /^\d{12}$/.test(value)) ?? "";
+  if (locked && cleanId && cleanId !== locked) {
+    throw new Error("الرقم الوطني والرمز لا يُعدَّلان إلا من المالك مع سبب مسجّل.");
+  }
+  const idForForm = locked || cleanId;
+
   let duplicateNationalId = false;
-  if (cleanId.length === 12) {
+  if (idForForm.length === 12) {
     const dup = await sql<{ phone: string }>`
       select phone from captain_identity_forms
-      where national_id = ${cleanId} and phone <> ${actor.phone}
+      where national_id = ${idForForm} and phone <> ${actor.phone}
       limit 1
     `;
-    duplicateNationalId = Boolean(dup[0]);
+    const sha = nationalFingerprint(idForForm);
+    const other = await sql<{ phone: string }>`
+      select phone from identity_links where national_sha = ${sha} and phone <> ${actor.phone} limit 1
+    `.catch(() => [] as { phone: string }[]);
+    duplicateNationalId = Boolean(dup[0] || other[0]);
   }
 
   const evalResult = evaluateCaptainIdentityForm({
     fullName: cleanName,
-    nationalId: cleanId,
+    nationalId: idForForm,
     tradeId,
     cityId,
     address,
@@ -355,6 +403,7 @@ export async function submitCaptainIdentityProfileServer(input: {
 
   const issuesJson = JSON.stringify(evalResult.issues);
   const reviewedAt = evalResult.status === "AUTO_APPROVED" ? now : 0;
+  const storedId = locked || evalResult.cleanNationalId;
 
   await sql`
     insert into captain_identity_forms (
@@ -362,13 +411,16 @@ export async function submitCaptainIdentityProfileServer(input: {
       status, issues, owner_note, submitted_at, reviewed_at
     )
     values (
-      ${actor.phone}, ${evalResult.cleanFullName}, ${evalResult.cleanNationalId}, ${tradeId}, ${cityId},
+      ${actor.phone}, ${evalResult.cleanFullName}, ${storedId}, ${tradeId}, ${cityId},
       ${address}, ${ageNum}, ${yearsNum}, ${bio}, ${photo},
       ${evalResult.status}, ${issuesJson}, ${""}, ${now}, ${reviewedAt}
     )
     on conflict (phone) do update set
       full_name = excluded.full_name,
-      national_id = excluded.national_id,
+      national_id = case
+        when captain_identity_forms.national_id ~ '^[0-9]{12}$' then captain_identity_forms.national_id
+        else excluded.national_id
+      end,
       trade_id = excluded.trade_id,
       city_id = excluded.city_id,
       address = excluded.address,
@@ -382,6 +434,15 @@ export async function submitCaptainIdentityProfileServer(input: {
       submitted_at = excluded.submitted_at,
       reviewed_at = excluded.reviewed_at
   `;
+
+  if (/^\d{12}$/.test(storedId)) {
+    const verifiedAt = evalResult.status === "AUTO_APPROVED" || locked ? now : 0;
+    const bound = await bindNationalId(sql, actor.phone, storedId, verifiedAt);
+    if (!bound.ok && "mismatch" in bound && bound.mismatch) {
+      throw new Error("البصمة لا تطابق الرقم الوطني. أُبلغ المالك ولم يُحفظ التعديل.");
+    }
+  }
+  await maybeRenewalNotice(sql, actor.phone);
 
   if (evalResult.status === "AUTO_APPROVED") {
     await applyVerifiedCaptainProfile(
@@ -424,7 +485,7 @@ export async function submitCaptainIdentityProfileServer(input: {
     record: {
       phone: actor.phone,
       fullName: evalResult.cleanFullName,
-      nationalId: evalResult.cleanNationalId,
+      nationalId: storedId,
       tradeId,
       cityId,
       address,
@@ -438,6 +499,9 @@ export async function submitCaptainIdentityProfileServer(input: {
       submittedAt: now,
       reviewedAt,
       hasForm: true,
+      publicCode,
+      fileState: fileState(evalResult.status === "AUTO_APPROVED" ? now + 183 * 24 * 60 * 60 * 1000 : 0),
+      expiresAt: evalResult.status === "AUTO_APPROVED" ? now + 183 * 24 * 60 * 60 * 1000 : 0,
     } satisfies CaptainIdentityRecord,
   };
 }
@@ -478,10 +542,19 @@ export async function listOwnerCaptainIdentityFormsServer(): Promise<CaptainIden
     limit 200
   `;
 
+  const { ensurePersonCode } = await import("@/lib/identity-dossier.server");
+  const codes = await sql<{ phone: string; public_code: string }>`
+    select phone, public_code from identity_links where role = 'captain'
+  `.catch(() => [] as { phone: string; public_code: string }[]);
+  const codeOf = new Map(codes.map((row) => [row.phone, row.public_code]));
+  for (const row of rows) {
+    if (!codeOf.get(row.phone)) codeOf.set(row.phone, await ensurePersonCode(sql, row.phone, "captain"));
+  }
+
   return rows.map((row) => ({
     phone: row.phone,
     fullName: row.full_name || "",
-    nationalId: row.national_id || "",
+    nationalId: /^\d{12}$/.test(row.national_id) ? maskNationalId(row.national_id) : "",
     tradeId: row.trade_id || "",
     cityId: row.city_id || "",
     address: row.address || "",
@@ -502,6 +575,7 @@ export async function listOwnerCaptainIdentityFormsServer(): Promise<CaptainIden
     submittedAt: Number(row.submitted_at || 0),
     reviewedAt: Number(row.reviewed_at || 0),
     hasForm: true,
+    publicCode: codeOf.get(row.phone) || "",
   }));
 }
 
@@ -528,8 +602,9 @@ export async function decideOwnerCaptainIdentityFormServer(input: {
     address: string;
     age: number | null;
     photo: string;
+    national_id: string;
   }>`
-    select phone, full_name, trade_id, city_id, address, age, photo
+    select phone, full_name, trade_id, city_id, address, age, photo, national_id
     from captain_identity_forms
     where phone = ${phone}
     limit 1
@@ -559,6 +634,11 @@ export async function decideOwnerCaptainIdentityFormServer(input: {
       },
       now,
     );
+    const clean = String(row.national_id || "").replace(/\D/g, "");
+    if (/^\d{12}$/.test(clean)) {
+      const { bindNationalId } = await import("@/lib/identity-dossier.server");
+      await bindNationalId(sql, phone, clean, now);
+    }
   }
 
   const noticeBody =
@@ -616,18 +696,23 @@ export async function listMySupportMessagesServer(input: {
     limit 60
   `;
 
-  return rows
-    .reverse()
-    .map((row) => ({
+  const { redactStoredNationalIds } = await import("@/lib/identity-dossier.server");
+  const items = [];
+  for (const row of rows.reverse()) {
+    items.push({
       id: row.id,
       phone: row.phone,
-      role: row.role === "captain" ? "captain" : "customer",
+      role: row.role === "captain" ? "captain" as const : "customer" as const,
       senderName: row.sender_name || "",
-      direction: row.direction === "team" ? "team" : "user",
-      body: row.body,
+      direction: row.direction === "team" ? "team" as const : "user" as const,
+      body: actor.role === "customer"
+        ? (await redactStoredNationalIds(sql, row.body)).replace(/\d{12}/g, "************")
+        : await redactStoredNationalIds(sql, row.body),
       readByOwner: Boolean(row.read_by_owner),
       createdAt: Number(row.created_at || 0),
-    }));
+    });
+  }
+  return items;
 }
 
 export async function sendMySupportMessageServer(input: {
@@ -667,7 +752,7 @@ export async function sendMySupportMessageServer(input: {
       import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) =>
         alertPhones([ADMIN_PHONE], {
           title: role === "captain" ? "رسالة جديدة من كابتن" : "رسالة جديدة من زبون",
-          body: `${senderName || actor.phone}: ${body.slice(0, 110)}`,
+          body: `${senderName || actor.phone}: ${body.replace(/\d{12}/g, "************").slice(0, 110)}`,
           url: "/owner",
         }),
       ),
@@ -707,6 +792,7 @@ export async function listOwnerSupportInboxServer(): Promise<SupportThread[]> {
     limit 300
   `;
 
+  const { redactStoredNationalIds } = await import("@/lib/identity-dossier.server");
   const grouped = new Map<string, SupportThread>();
   for (const row of rows) {
     const item: SupportMessageItem = {
@@ -715,7 +801,7 @@ export async function listOwnerSupportInboxServer(): Promise<SupportThread[]> {
       role: row.role === "captain" ? "captain" : "customer",
       senderName: row.sender_name || "",
       direction: row.direction === "team" ? "team" : "user",
-      body: row.body,
+      body: await redactStoredNationalIds(sql, row.body),
       readByOwner: Boolean(row.read_by_owner),
       createdAt: Number(row.created_at || 0),
     };

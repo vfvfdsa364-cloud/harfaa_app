@@ -26,6 +26,7 @@ import { ProfileFile } from "@/components/profile-file";
 import { UserProfilePanel } from "@/components/user-profile-panel";
 import { enableCaptainPush, enableLivePush } from "@/lib/wake-push";
 import { cn } from "@/lib/cn";
+import { readMyIdentity, renewMyFile } from "@/lib/identity-desk";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -69,6 +70,8 @@ function SettingsPage() {
   const [shareNote, setShareNote] = useState("");
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [captainForm, setCaptainForm] = useState(false);
+  const [publicCode, setPublicCode] = useState("");
+  const [fileState, setFileState] = useState("");
   const t = useT();
   const captainMode = role === "captain";
   const langs: { id: Lang; label: string }[] = [
@@ -79,6 +82,26 @@ function SettingsPage() {
   useEffect(() => {
     if (window.location.hash === "#captain") setCaptainForm(true);
   }, []);
+  useEffect(() => {
+    const accountPhone = ((captainMode ? captain?.phone : phone) || phone).replace(/\s/g, "");
+    if (!isIraqiPhone(accountPhone)) return;
+    let stop = false;
+    void (async () => {
+      try {
+        const key = captainMode ? await captainDeviceKey(accountPhone).catch(() => deviceKey("captain")) : await deviceKey("customer");
+        const data = await readMyIdentity({ data: { phone: accountPhone, deviceKey: key, role: captainMode ? "captain" : "customer" } });
+        if (!stop) {
+          setPublicCode(data.publicCode);
+          setFileState(data.fileState);
+        }
+      } catch {
+        /* الرمز يظهر بعد اكتمال الجلسة */
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [captainMode, captain?.phone, phone]);
 
   const look = (
     <Group title="المظهر" open={false}>
@@ -408,6 +431,22 @@ function SettingsPage() {
             </p>
             <h1 className="truncate text-2xl font-bold">{captainMode ? t("edition.captain") : t("edition.customer")}</h1>
             <p className="truncate text-sm text-white/80">{captainMode && captain?.phone ? `${captain.name} · ${captain.phone}` : registered ? `${name} · ${phone}` : "سجّل رقمك حتى يكتمل الحساب"}</p>
+            {publicCode ? <p dir="ltr" className="truncate text-xs text-white/70">{publicCode}</p> : null}
+            {!captainMode && (fileState === "soon" || fileState === "expired") && (
+              <button
+                type="button"
+                className="mt-1 text-xs font-bold text-white underline"
+                onClick={() => {
+                  const accountPhone = phone.replace(/\s/g, "");
+                  void renewMyFile({ data: { phone: accountPhone, deviceKey: deviceKey("customer"), role: "customer" } }).then((data) => {
+                    setPublicCode(data.publicCode);
+                    setFileState(data.fileState);
+                  }).catch(() => undefined);
+                }}
+              >
+                {fileState === "expired" ? "ملف الزبون منتهٍ. أكّد التجديد" : "الملف ينتهي قريباً. أكّد التجديد"}
+              </button>
+            )}
           </div>
         </div>
         <div className="mt-3">

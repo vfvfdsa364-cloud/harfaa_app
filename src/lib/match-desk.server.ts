@@ -158,12 +158,16 @@ function firstName(name: string) {
 async function readJob(sql: Sql, id: string) {
   const rows = await sql<{ payload: string }>`select payload from live_jobs where id = ${id} limit 1`;
   if (!rows[0]) throw new Error("الطلب غير موجود.");
-  const job = JSON.parse(rows[0].payload) as LiveJob;
+  const job = JSON.parse(rows[0].payload) as LiveJob & Record<string, unknown>;
+  delete job.nationalId;
+  delete job.national_id;
   return { ...job, quote: job.quote == null ? null : asDinar(job.quote) };
 }
 
 async function writeJob(sql: Sql, job: LiveJob) {
-  const next = { ...job, updatedAt: Date.now() };
+  const next = { ...job, updatedAt: Date.now() } as LiveJob & Record<string, unknown>;
+  delete next.nationalId;
+  delete next.national_id;
   await sql`
     update live_jobs set
       status = ${next.status},
@@ -246,6 +250,8 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   `;
   const blocks = await sql<{ captain_id: string; blocked_until: number | null }>`select captain_id, blocked_until from captain_rejections`.catch(() => []);
   const blockedUntil = new Map(blocks.map((row) => [row.captain_id, Number(row.blocked_until ?? 0)]));
+  const { expiredCaptainPhones } = await import("@/lib/identity-dossier.server");
+  const expiredFiles = await expiredCaptainPhones(sql, now).catch(() => new Set<string>());
   const ready: Array<Settings & { km: number; rating: number; pending: number; rank: number }> = [];
   const dropped: Array<{ captainId: string; reason: string }> = [];
   for (const row of rows) {
@@ -260,6 +266,10 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     if (!/^07\d{9}$/.test(String(row.captain_id).replace(/\s/g, ""))) continue;
     if ((blockedUntil.get(row.captain_id) ?? 0) > now) {
       dropped.push({ captainId: row.captain_id, reason: "موقوف عن الاستلام" });
+      continue;
+    }
+    if (expiredFiles.has(String(row.captain_id).replace(/\s/g, ""))) {
+      dropped.push({ captainId: row.captain_id, reason: "ملف الهوية منتهٍ" });
       continue;
     }
     let craft = row.craft_id || row.settings_craft;

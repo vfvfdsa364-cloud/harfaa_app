@@ -24,6 +24,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as ApiOwnerVerificationFileRouteImport } from './routes/api.owner.verification-file'
+import { Route as ApiShieldWatchdogRouteImport } from './routes/api.shield.watchdog'
 import { Route as ApiVerificationUploadRouteImport } from './routes/api.verification-upload'
 import { Route as CIdRouteImport } from './routes/c.$id'
 import { Route as CaptainIndexRouteImport } from './routes/captain.index'
@@ -118,6 +119,11 @@ const ApiOwnerVerificationFileRoute = ApiOwnerVerificationFileRouteImport.update
   path: '/api/owner/verification-file',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiShieldWatchdogRoute = ApiShieldWatchdogRouteImport.update({
+  id: '/api/shield/watchdog',
+  path: '/api/shield/watchdog',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CIdRoute = CIdRouteImport.update({
   id: '/c/$id',
   path: '/c/$id',
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/wallet': typeof WalletRoute
   '/api/verification-upload': typeof ApiVerificationUploadRoute
   '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
+  '/api/shield/watchdog': typeof ApiShieldWatchdogRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByTo {
   '/wallet': typeof WalletRoute
   '/api/verification-upload': typeof ApiVerificationUploadRoute
   '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
+  '/api/shield/watchdog': typeof ApiShieldWatchdogRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -256,6 +264,7 @@ export interface FileRoutesById {
   '/wallet': typeof WalletRoute
   '/api/verification-upload': typeof ApiVerificationUploadRoute
   '/api/owner/verification-file': typeof ApiOwnerVerificationFileRoute
+  '/api/shield/watchdog': typeof ApiShieldWatchdogRoute
   '/c/$id': typeof CIdRoute
   '/captain/earn': typeof CaptainEarnRoute
   '/captain/jobs': typeof CaptainJobsRoute
@@ -288,6 +297,7 @@ export interface FileRouteTypes {
     | '/wallet'
     | '/api/verification-upload'
     | '/api/owner/verification-file'
+    | '/api/shield/watchdog'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -317,6 +327,7 @@ export interface FileRouteTypes {
     | '/wallet'
     | '/api/verification-upload'
     | '/api/owner/verification-file'
+    | '/api/shield/watchdog'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -347,6 +358,7 @@ export interface FileRouteTypes {
     | '/wallet'
     | '/api/verification-upload'
     | '/api/owner/verification-file'
+    | '/api/shield/watchdog'
     | '/c/$id'
     | '/captain/earn'
     | '/captain/jobs'
@@ -378,6 +390,7 @@ export interface RootRouteChildren {
   WalletRoute: typeof WalletRoute
   ApiVerificationUploadRoute: typeof ApiVerificationUploadRoute
   ApiOwnerVerificationFileRoute: typeof ApiOwnerVerificationFileRoute
+  ApiShieldWatchdogRoute: typeof ApiShieldWatchdogRoute
   CIdRoute: typeof CIdRoute
   MIdRoute: typeof MIdRoute
   ReceiptIdRoute: typeof ReceiptIdRoute
@@ -502,6 +515,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOwnerVerificationFileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/shield/watchdog': {
+      id: '/api/shield/watchdog'
+      path: '/api/shield/watchdog'
+      fullPath: '/api/shield/watchdog'
+      preLoaderRoute: typeof ApiShieldWatchdogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$id': {
       id: '/c/$id'
       path: '/c/$id'
@@ -623,6 +643,7 @@ const rootRouteChildren: RootRouteChildren = {
   WalletRoute: WalletRoute,
   ApiVerificationUploadRoute: ApiVerificationUploadRoute,
   ApiOwnerVerificationFileRoute: ApiOwnerVerificationFileRoute,
+  ApiShieldWatchdogRoute: ApiShieldWatchdogRoute,
   CIdRoute: CIdRoute,
   MIdRoute: MIdRoute,
   ReceiptIdRoute: ReceiptIdRoute,

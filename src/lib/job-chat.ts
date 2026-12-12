@@ -61,7 +61,7 @@ async function ownJob(jobId: string, deviceKey: string, sender?: "customer" | "c
   if (!customer && !captain && actor.role !== "owner") throw new Error("لا تملك هذا الطلب");
   if (sender === "captain" && !captain && actor.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
   if (sender === "customer" && !customer && actor.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
-  return sql;
+  return { sql, makerId: String(job.makerId ?? "").replace(/\s/g, ""), customerView: customer && actor.role !== "owner" && actor.role !== "captain" };
 }
 
 export const listJobMessages = createServerFn({ method: "POST" })
@@ -72,7 +72,8 @@ export const listJobMessages = createServerFn({ method: "POST" })
     return { jobId, deviceKey: deviceOf(input) };
   })
   .handler(async ({ data }) => {
-    const sql = await ownJob(data.jobId, data.deviceKey);
+    const { sql, customerView } = await ownJob(data.jobId, data.deviceKey);
+    const { redactStoredNationalIds } = await import("@/lib/identity-dossier.server");
     const rows = await sql<{
       id: string;
       job_id: string;
@@ -88,15 +89,20 @@ export const listJobMessages = createServerFn({ method: "POST" })
       order by created_at asc
       limit 80
     `;
-    return rows.map((row) => ({
-      id: row.id,
-      jobId: row.job_id,
-      sender: row.sender,
-      kind: row.kind,
-      body: row.body,
-      durationMs: Number(row.duration_ms) || 0,
-      createdAt: Number(row.created_at) || 0,
-    }));
+    const items = [];
+    for (const row of rows) {
+      const body = customerView ? row.body.replace(/\d{12}/g, "************") : await redactStoredNationalIds(sql, row.body);
+      items.push({
+        id: row.id,
+        jobId: row.job_id,
+        sender: row.sender,
+        kind: row.kind,
+        body,
+        durationMs: Number(row.duration_ms) || 0,
+        createdAt: Number(row.created_at) || 0,
+      });
+    }
+    return items;
   });
 
 export const pushJobMessage = createServerFn({ method: "POST" })
@@ -106,7 +112,7 @@ export const pushJobMessage = createServerFn({ method: "POST" })
     return { ...row, deviceKey: deviceOf(input) };
   })
   .handler(async ({ data }) => {
-    const sql = await ownJob(data.jobId, data.deviceKey, data.sender);
+    const { sql } = await ownJob(data.jobId, data.deviceKey, data.sender);
     await sql`
       insert into job_messages (id, job_id, sender, kind, body, duration_ms, created_at)
       values (${data.id}, ${data.jobId}, ${data.sender}, ${data.kind}, ${data.body}, ${data.durationMs}, ${data.createdAt})
@@ -118,11 +124,17 @@ export const pushJobMessage = createServerFn({ method: "POST" })
       if (!raw) return { ok: true as const };
       const job = JSON.parse(raw) as { phone?: string; ownerPhone?: string; makerId?: string };
       const phones = data.sender === "captain" ? [job.phone ?? "", job.ownerPhone ?? ""] : [job.makerId ?? ""];
+      const { redactStoredNationalIds } = await import("@/lib/identity-dossier.server");
+      const alertBody = data.kind !== "text"
+        ? "رسالة صوتية"
+        : data.sender === "captain"
+          ? data.body.replace(/\d{12}/g, "************").slice(0, 80)
+          : (await redactStoredNationalIds(sql, data.body)).slice(0, 80);
       void import("@/lib/push-dispatch.server")
         .then(({ alertPhones }) =>
           alertPhones(phones, {
             title: data.sender === "captain" ? "رسالة من الكابتن" : "رسالة من الزبون",
-            body: data.kind === "text" ? data.body.slice(0, 80) : "رسالة صوتية",
+            body: alertBody,
             url: data.sender === "captain" ? "/chats" : "/captain/jobs",
           }),
         )

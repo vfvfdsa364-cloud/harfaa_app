@@ -264,6 +264,9 @@ function involved(prev: LiveJob, next: LiveJob) {
 function visibleJob(job: LiveJob, actorPhone: string, captain: boolean): LiveJob {
   const rest = { ...job };
   delete rest.deviceKey;
+  delete (rest as LiveJob & { nationalId?: string }).nationalId;
+  delete (rest as LiveJob & { national_id?: string }).national_id;
+  if (!captain && rest.note) rest.note = rest.note.replace(/\d{12}/g, "************");
   const closed = job.status === "done" || job.status === "cancelled";
   if (closed) {
     return { ...rest, phone: "", ownerPhone: "", customerName: "", area: "", note: "", lat: null, lng: null, deviceLat: null, deviceLng: null };
@@ -356,6 +359,20 @@ export const pushLiveJob = createServerFn({ method: "POST" })
         stage: row.stage,
         status: row.status,
       }, prev?.stage ?? "", prev?.status ?? "", verifiedCaptain);
+      let orderCode = "";
+      try {
+        const { assignOrderCode } = await import("@/lib/identity-dossier.server");
+        const customerPhone = String(row.ownerPhone || row.phone || "").replace(/\s/g, "");
+        const captainPhone = String(row.makerId ?? "").replace(/\s/g, "");
+        orderCode = await assignOrderCode(tx, row.id, customerPhone, captainPhone, row.tradeId);
+      } catch {
+        orderCode = "";
+      }
+      const payload = { ...row } as LiveJob & Record<string, unknown>;
+      delete payload.nationalId;
+      delete payload.national_id;
+      delete payload.deviceKey;
+      if (orderCode) payload.orderCode = orderCode;
       await tx`
         insert into live_jobs (id, trade_id, city_id, phone, owner_phone, status, stage, quote, fail_reason, rating, payload, updated_at)
         values (
@@ -369,7 +386,7 @@ export const pushLiveJob = createServerFn({ method: "POST" })
           ${row.quote},
           ${row.failReason},
           ${row.rating},
-          ${JSON.stringify(row)},
+          ${JSON.stringify(payload)},
           ${row.updatedAt}
         )
         on conflict (id) do update set
@@ -467,7 +484,9 @@ export const pulseLive = createServerFn({ method: "POST" })
     const prevRows = await sql<{ payload: string }>`select payload from live_jobs where id = ${data.id} limit 1`;
     const raw = prevRows[0]?.payload;
     if (!raw) return { ok: false as const };
-    const prev = JSON.parse(raw) as LiveJob;
+    const prev = JSON.parse(raw) as LiveJob & Record<string, unknown>;
+    delete prev.nationalId;
+    delete prev.national_id;
     if (data.touch === "captain") {
       if (actor.role !== "captain" && actor.role !== "owner") throw new Error("هذه العملية للكابتن فقط.");
       const prevMaker = String(prev.makerId ?? "").replace(/\s/g, "");
@@ -583,7 +602,10 @@ export const pullLiveJobs = createServerFn({ method: "POST" })
     const rows = pullQuery ? await sql.query<{ payload: string }>(pullQuery.text, pullQuery.params) : [];
     const jobs = [];
     for (const row of rows) {
-      const job = withoutOldTrip(JSON.parse(row.payload) as LiveJob);
+      const parsed = JSON.parse(row.payload) as LiveJob & Record<string, unknown>;
+      delete parsed.nationalId;
+      delete parsed.national_id;
+      const job = withoutOldTrip(parsed);
       const phone = job.phone.replace(/\s/g, "");
       const owner = (job.ownerPhone ?? "").replace(/\s/g, "");
       if ((phone && banned.has(phone)) || (owner && banned.has(owner))) continue;

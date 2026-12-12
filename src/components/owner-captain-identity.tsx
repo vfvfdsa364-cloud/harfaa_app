@@ -7,6 +7,7 @@ import {
   listOwnerCaptainIdentityForms,
   type CaptainIdentityRecord,
 } from "@/lib/profile-support";
+import { revealNationalId } from "@/lib/identity-desk";
 
 type FilterKey = "NEEDS_REVIEW" | "AUTO_APPROVED" | "APPROVED" | "REJECTED" | "ALL";
 
@@ -32,6 +33,7 @@ export function OwnerCaptainIdentityQueue() {
   const [filter, setFilter] = useState<FilterKey>("ALL");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState("");
+  const [openId, setOpenId] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -191,9 +193,28 @@ export function OwnerCaptainIdentityQueue() {
                   <p className="rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-line/60">
                     <span className="text-stone">الرقم الوطني: </span>
                     <span dir="ltr" className="font-bold tracking-wider">
-                      {row.nationalId || "مفقود"}
+                      {openId[row.phone] || row.nationalId || "غير مسجّل"}
                     </span>
+                    {row.nationalId && !openId[row.phone] && (
+                      <button
+                        type="button"
+                        className="ms-1 font-bold text-ink underline"
+                        onClick={() => {
+                          void revealNationalId({ data: { phone: row.phone } })
+                            .then((data) => setOpenId((prev) => ({ ...prev, [row.phone]: data.nationalId })))
+                            .catch((reason) => setStatusMsg(reason instanceof Error ? reason.message : "تعذر عرض الرقم."));
+                        }}
+                      >
+                        عرض
+                      </button>
+                    )}
                   </p>
+                  {row.publicCode && (
+                    <p className="rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-line/60">
+                      <span className="text-stone">الرمز: </span>
+                      <span dir="ltr" className="font-bold">{row.publicCode}</span>
+                    </p>
+                  )}
                   <p className="rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-line/60">
                     <span className="text-stone">الحرفة: </span>
                     <span className="font-bold">{row.tradeId ? tradeName(row.tradeId) : "—"}</span>

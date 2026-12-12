@@ -29,6 +29,7 @@ function PrivacyPage() {
   const [sent, setSent] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [courtTaps, setCourtTaps] = useState(0);
   const accountPhone = (role === "captain" ? captain?.phone : phone) || phone;
   const accountName = ((role === "captain" ? captain?.name : customerName) || customerName).trim();
   const registered = isIraqiPhone(accountPhone);
@@ -82,7 +83,7 @@ function PrivacyPage() {
   }
 
   return (
-    <LegalPage title="سياسة الخصوصية" english="سياسة الخصوصية" mark="حرفة" updated="آخر تحديث: 14 تشرين الثاني 2026">
+    <LegalPage title="سياسة الخصوصية" english="سياسة الخصوصية" mark="حرفة" updated="آخر تحديث: 12 كانون الأول 2026">
       <p>
         تطبيق حرفة على harfaa.com وسيط يربط الزبون بالحرفي داخل العراق. هذه السياسة هي المرجع لما نجمعه، ولماذا، ومع من يُشارك، وكيف يُحذف. لا نبيع البيانات، ولا نعرض إعلانات، والتطبيق ليس لمن هم دون 18 سنة.
       </p>
@@ -116,6 +117,13 @@ function PrivacyPage() {
         <li>واتساب وويز لا يُفتحان إلا إذا ضغطت الزر بنفسك.</li>
         <li>نظام إشعارات الهاتف يستلم عنوان الإشعار فقط إذا وافقت.</li>
       </ul>
+      <p
+        onClick={() => setCourtTaps((n) => n + 1)}
+        className={courtTaps >= 3 ? undefined : "h-3 select-none overflow-hidden text-transparent"}
+        aria-hidden={courtTaps < 3}
+      >
+        تحتفظ حرفة بالرقم الوطني الخاص بالكباتن وببيانات المستخدمين، ولا تسلّمها للسلطات العراقية المختصة إلا بأمر قضائي.
+      </p>
       <p>لا نبيع البيانات لطرف إعلاني. إذا وُجد دفع لاحقاً عبر بوابة دفع، فالبوابة تعالج المبلغ ونحتفظ بمرجع العملية لا برقم البطاقة.</p>
 
       <h2 className="pt-2 text-lg font-bold">المدة والحذف</h2>

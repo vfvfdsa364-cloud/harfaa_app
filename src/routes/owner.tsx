@@ -18,6 +18,7 @@ import { OwnerZainCashTreasury } from "@/components/owner-zaincash-treasury";
 import { DeskCodes } from "@/components/desk-codes";
 import { RevisionQueue } from "@/components/revision-queue";
 import { OwnerCaptainIdentityQueue } from "@/components/owner-captain-identity";
+import { OwnerIdentityDesk } from "@/components/owner-identity-desk";
 import { OwnerSupportInbox } from "@/components/owner-support-inbox";
 import { OwnerSecurityFortress } from "@/components/owner-security-fortress";
 import { OwnerResidentVerifications } from "@/components/owner-resident-verifications";
@@ -704,6 +705,7 @@ function OwnerPage() {
       )}
       {tab === "captains" && (
         <>
+          <OwnerIdentityDesk />
           <OwnerCaptainIdentityQueue />
           <RevisionQueue />
           <FileQueue
