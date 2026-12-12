@@ -578,6 +578,10 @@ export const ownerBrief = createServerFn({ method: "POST" })
       select count(*)::int as n from user_verifications
       where nationality_type = 'foreign' and verification_status = 'pending'
     `.catch(() => [{ n: 0 }]);
+    const openDisputeRows = await sql<{ n: number }>`
+      select count(*)::int as n from dispute_cases
+      where status not in ('RESOLVED', 'REJECTED', 'CLOSED')
+    `.catch(() => [{ n: 0 }]);
     const { readAppOpen } = await import("@/lib/app-power.server");
     const appOpen = await readAppOpen();
     return {
@@ -591,6 +595,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
       papers: Number(papers[0]?.n ?? 0),
       messages: Number(messages[0]?.n ?? 0),
       pendingForeignVerifications: Number(pendingForeignRows[0]?.n ?? 0),
+      openDisputes: Number(openDisputeRows[0]?.n ?? 0),
       storage,
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },
@@ -1219,6 +1224,12 @@ export const deleteOwnerNonEssential = createServerFn({ method: "POST" })
     `.catch(() => []);
     if (holds[0]) {
       throw new Error("هذا الطلب مرتبط بمبلغ محجوز في المحفظة ولا يمكن حذفه حالياً.");
+    }
+    const disputed = await sql<{ id: string }>`
+      select id from dispute_cases where order_id = ${data.id} limit 1
+    `.catch(() => []);
+    if (disputed[0]) {
+      throw new Error("هذا الطلب مرتبط بقضية في مركز حماية الحقوق والنزاعات ولا يمكن حذفه.");
     }
     await sql`delete from job_messages where job_id = ${data.id}`.catch(() => undefined);
     await sql`delete from match_offers where order_id = ${data.id}`.catch(() => undefined);

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Server, Shield, ShieldCheck, UserCheck, UserRound, Wrench } from "lucide-react";
+import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Scale, Server, Shield, ShieldCheck, UserCheck, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { approveCaptainFile, banUser, changeOwnerPin, deleteOwnerMail, deleteOwnerNonEssential, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
@@ -21,6 +21,7 @@ import { OwnerCaptainIdentityQueue } from "@/components/owner-captain-identity";
 import { OwnerSupportInbox } from "@/components/owner-support-inbox";
 import { OwnerSecurityFortress } from "@/components/owner-security-fortress";
 import { OwnerResidentVerifications } from "@/components/owner-resident-verifications";
+import { OwnerDisputesGuard } from "@/components/owner-disputes-guard";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
@@ -106,6 +107,7 @@ const NAV = [
   ["captains", "الحرفيون", Wrench],
   ["customers", "الزبائن", UserRound],
   ["residents", "توثيق الأجانب", UserCheck],
+  ["disputes", "النزاعات", Scale],
   ["mail", "الرسائل", Mail],
   ["pay", "الدفع", CreditCard],
   ["bans", "الحظر", Shield],
@@ -524,8 +526,10 @@ function OwnerPage() {
     captains: captains.length,
     customers: customers.length,
     residents: brief?.pendingForeignVerifications ?? 0,
+    disputes: brief?.openDisputes ?? 0,
   };
   const badgeTone = (id) => {
+    if (id === "disputes" && (brief?.openDisputes ?? 0) > 0) return "bg-[#9f1d1d] animate-pulse";
     if (id === "residents" && (brief?.pendingForeignVerifications ?? 0) > 0) return "bg-copper animate-pulse";
     if (id === "captains" && captains.length > 0) return "bg-[#146c36] animate-pulse";
     if (id === "customers" && customers.length > 0) return "bg-[#146c36]";
@@ -750,6 +754,7 @@ function OwnerPage() {
         </div>
       )}
       {tab === "residents" && <OwnerResidentVerifications onChanged={() => void load(true)} />}
+      {tab === "disputes" && <OwnerDisputesGuard />}
       {tab === "pay" && (
         <div className="grid gap-3">
           <OwnerZainCashTreasury />

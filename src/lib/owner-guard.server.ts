@@ -266,7 +266,7 @@ export async function requireOwner(action: string) {
     "vouchers", "receipts", "zaincash", "zaincash-treasury", "customer-receipt", "zaincash-withdraw",
     "memberFile", "sendNotice", "trashMember", "card-orders", "reveal-card", "devices", "desk",
     "power", "password", "lock", "intrusion", "roles", "factory", "mail", "storage_prune",
-    "shield", "shield-approve", "resident-verifications", "resident-file", "ownerDelete",
+    "shield", "shield-approve", "resident-verifications", "resident-file", "ownerDelete", "disputes",
   ]);
   if (!allowed.has(action)) {
     setResponseStatus(403);
@@ -298,7 +298,7 @@ export async function requireOwner(action: string) {
     await sql`update owner_sessions set seen_at = ${now} where token_hash = ${sha256(token)}`.catch(() => undefined);
   }
   audit(`owner_${action}`, true);
-  if (["banUser", "liftBan", "factory", "power", "trial", "roles", "devices", "desk", "password", "lock", "zaincash-withdraw", "shield-approve", "resident-verifications", "ownerDelete"].includes(action)) {
+  if (["banUser", "liftBan", "factory", "power", "trial", "roles", "devices", "desk", "password", "lock", "zaincash-withdraw", "shield-approve", "resident-verifications", "disputes", "ownerDelete"].includes(action)) {
     void import("@/lib/security-rate.server")
       .then((m) => m.appendShieldAuditLog(sql, { actor: OWNER_ID, category: "owner-action", action, ok: true, ipMask: maskIp(clientIp()) }))
       .catch(() => undefined);

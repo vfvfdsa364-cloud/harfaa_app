@@ -17,6 +17,7 @@ import { captainDeviceKey, deviceKey } from "@/lib/device-key";
 import { pushJobMessage } from "@/lib/job-chat";
 import { settlePrice } from "@/lib/match-api";
 import { Dispute } from "@/components/dispute";
+import { DisputeGuardPanel } from "@/components/dispute-guard-panel";
 import { isBookingTrade, shopVisit } from "@/lib/visit";
 import { VisitBill } from "@/components/visit-bill";
 import { familyNote, waHref } from "@/lib/whatsapp";
@@ -93,6 +94,7 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
   const passenger = distanceFareTrade(job.tradeId || captain?.tradeId || "");
   const timed = !passenger && timedBill(trade?.unit ?? "", job.byTime);
   const boarded = passenger && job.status === "accepted" && stage === "work" && Boolean(job.workAt);
+  const orderId = job.requestId ?? (job.id.startsWith("jr") ? job.id.slice(1) : "");
   const sectionClass = embedded
     ? "box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden"
     : "mt-4 box-border grid min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden rounded-3xl bg-paper p-4 ring-1 ring-line";
@@ -397,6 +399,15 @@ export function CaptainActivePanel({ job, embedded = false, onDoneNavigate }: { 
         </div>
       )}
       {job.status === "declined" && <p className="mt-4 rounded-3xl bg-[#9f1d1d] p-4 font-semibold text-white">تم رفض الطلب.</p>}
+      {orderId && job.status !== "new" && job.status !== "declined" && captain?.phone && (
+        <DisputeGuardPanel
+          orderId={orderId}
+          role="captain"
+          phone={captain.phone}
+          quotedAmount={Number(job.earned ?? job.quote ?? 0)}
+          dark={job.status === "done" || job.status === "cancelled"}
+        />
+      )}
     </>
   );
 }

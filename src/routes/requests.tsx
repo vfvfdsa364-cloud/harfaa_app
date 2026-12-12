@@ -5,6 +5,7 @@ import { WorkMeter } from "@/components/work-meter";
 import { LiveTrack } from "@/components/live-track";
 import { RateCaptain } from "@/components/rate-captain";
 import { Dispute } from "@/components/dispute";
+import { DisputeGuardPanel } from "@/components/dispute-guard-panel";
 import { ExitMark } from "@/components/exit-mark";
 import { Shell } from "@/components/shell";
 import { TradeMark } from "@/components/trade-mark";
@@ -73,6 +74,7 @@ function CustomerReward() {
 
 function RequestsPage() {
   const hidden = useApp((s) => s.hidden);
+  const customerPhone = useApp((s) => s.phone);
   const all = useApp((s) => s.requests).filter((req) => !hidden.includes(req.id) && !droppedName(req.customerName));
   const [board, setBoard] = useState<"open" | "done" | "cancelled">("open");
   const [now, setNow] = useState(() => Date.now());
@@ -346,6 +348,14 @@ function RequestsPage() {
                   ) : null}
                   {(req.status === "done" || req.status === "cancelled") && (
                     <Dispute id={req.id} role="customer" status={req.status} by={req.disputeBy} reason={req.disputeReason} state={req.disputeState} />
+                  )}
+                  {(req.makerId || req.makerPhone || req.status === "accepted" || req.status === "arrived" || req.status === "working" || req.status === "done" || req.status === "cancelled") && (
+                    <DisputeGuardPanel
+                      orderId={req.id}
+                      role="customer"
+                      phone={customerPhone}
+                      quotedAmount={Number(req.earned ?? req.quote ?? 0)}
+                    />
                   )}
                   {req.failReason && <p className="mt-1 text-sm text-stone">{req.failReason}</p>}
                   {!refused && req.status !== "done" && (

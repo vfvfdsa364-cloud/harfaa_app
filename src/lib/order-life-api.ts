@@ -105,6 +105,8 @@ export const confirmWork = createServerFn({ method: "POST" })
       const next = customerAnswer({ ...prev, id: data.id }, actor.phone, data.yes, now);
       let row: Row = { ...prev, ...next, id: data.id };
       if (next.status === "done") {
+        const { assertOrderCanCloseServer } = await import("@/lib/harfaa-dispute-guard.server");
+        await assertOrderCanCloseServer(tx, data.id);
         const { TRADES } = await import("@/data/catalog");
         const { billUnit, meterDue } = await import("@/lib/format");
         const { distanceFareTrade } = await import("@/lib/order-status");
