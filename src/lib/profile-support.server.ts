@@ -33,6 +33,7 @@ export type CaptainIdentityRecord = {
   reviewedAt: number;
   hasForm: boolean;
   publicCode?: string;
+  harfaaCode?: string;
   fileState?: FileState;
   expiresAt?: number;
 };

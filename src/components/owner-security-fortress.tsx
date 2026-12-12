@@ -5,15 +5,10 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  Clock,
   Database,
   FileSearch,
   History,
-  KeyRound,
   Lock,
-  PauseCircle,
-  PlayCircle,
-  PowerOff,
   RefreshCw,
   RotateCcw,
   ServerCrash,
@@ -29,18 +24,10 @@ import {
   acknowledgeShieldAlert,
   createShieldBackup,
   decideShieldProposal,
-  initShieldSecret,
   readShieldDashboard,
   rollbackShieldProposal,
-  rotateShieldSecret,
-  runTieredProbeNow,
-  specialPowerCancelShutdown,
-  specialPowerPause,
-  specialPowerScheduleShutdown,
-  specialPowerStart,
   syncShieldOutageReports,
   toggleShieldChainItem,
-  unlockSafeModeWithMaster,
   verifyShieldBackup,
   type ShieldDashboardData,
   type ShieldProposal,
@@ -69,8 +56,7 @@ type ShieldSectionId =
   | "repairs"
   | "approvals"
   | "audit"
-  | "backups"
-  | "controls";
+  | "backups";
 
 const SECTIONS: Array<{
   id: ShieldSectionId;
@@ -90,7 +76,6 @@ const SECTIONS: Array<{
   { id: "approvals", label: "١١. موافقات المالك", icon: ClipboardCheck },
   { id: "audit", label: "١٢. التدقيق الأمني", icon: History },
   { id: "backups", label: "١٣. النسخ والاستعادة", icon: ArchiveRestore },
-  { id: "controls", label: "١٤. الرموز والتحكم الخاص", icon: KeyRound },
 ];
 
 const PIPELINE_STAGES = [
@@ -210,19 +195,6 @@ export function OwnerSecurityFortress() {
   const [rollbackPinId, setRollbackPinId] = useState<string>("");
   const [rollbackPin, setRollbackPin] = useState<string>("");
   const [backupPin, setBackupPin] = useState<string>("");
-  const [masterUnlockCode, setMasterUnlockCode] = useState<string>("");
-  const [specialCodeInput, setSpecialCodeInput] = useState<string>("");
-  const [specialTotpInput, setSpecialTotpInput] = useState<string>("");
-  const [pauseReasonInput, setPauseReasonInput] = useState<string>("");
-  const [rotateKind, setRotateKind] = useState<"master_code" | "special_code">("master_code");
-  const [rotateViaRecovery, setRotateViaRecovery] = useState<boolean>(false);
-  const [rotateCurrentInput, setRotateCurrentInput] = useState<string>("");
-  const [rotateTotpInput, setRotateTotpInput] = useState<string>("");
-  const [rotateNextInput, setRotateNextInput] = useState<string>("");
-  const [initSecretKind, setInitSecretKind] = useState<"master_code" | "special_code" | "recovery_key">("master_code");
-  const [initSecretValue, setInitSecretValue] = useState<string>("");
-  const [newTotpProvision, setNewTotpProvision] = useState<{ secret: string; otpauthUri: string } | null>(null);
-  const [clockNow, setClockNow] = useState<number>(() => Date.now());
   const [queuedOutages, setQueuedOutages] = useState<QueuedOutage[]>(() => readOutageQueue());
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
@@ -284,11 +256,6 @@ export function OwnerSecurityFortress() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [refresh]);
-
-  useEffect(() => {
-    const t = window.setInterval(() => setClockNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
 
   useEffect(() => {
     function handleOnline() {
@@ -429,134 +396,6 @@ export function OwnerSecurityFortress() {
     }
   }
 
-  async function handleRunSyntheticProbes() {
-    setBusyId("synthetic-probes");
-    setError("");
-    setNotice("");
-    try {
-      await runTieredProbeNow();
-      setNotice("تم فحص المسارات الخمسة الاصطناعية وشهادة SSL وتحديث النتائج.");
-      await refresh(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر تشغيل فحص المسارات");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleUnlockSafeMode() {
-    if (!masterUnlockCode.trim()) {
-      setError("أدخل رمز الدرع الرئيسي لفك الوضع الآمن.");
-      return;
-    }
-    setBusyId("unlock-safe-mode");
-    setError("");
-    setNotice("");
-    try {
-      await unlockSafeModeWithMaster({ data: { masterCode: masterUnlockCode } });
-      setMasterUnlockCode("");
-      setNotice("تم فك الوضع الآمن وإقرار التنبيهات المفتوحة بنجاح.");
-      await refresh(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر فك الوضع الآمن");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleInitSecret() {
-    setBusyId("init-secret");
-    setError("");
-    setNotice("");
-    try {
-      await initShieldSecret({ data: { kind: initSecretKind, secret: initSecretValue } });
-      setInitSecretValue("");
-      setNotice(`تم حفظ وتجزئة (${initSecretKind}) بخوارزمية Argon2id دون تخزين النص الأصلي.`);
-      await refresh(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر تهيئة الرمز");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleEnableTotp() {
-    setBusyId("init-totp");
-    setError("");
-    setNotice("");
-    try {
-      const res = (await initShieldSecret({ data: { kind: "totp_secret" } })) as { secret: string; otpauthUri: string };
-      setNewTotpProvision(res);
-      setNotice("تم تفعيل المصادقة الثنائية 2FA بنجاح. احفظ المفتاح في تطبيق المصادقة الآن (لن يظهر مرة أخرى).");
-      await refresh(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر تفعيل المصادقة الثنائية");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleRotateSecret() {
-    setBusyId("rotate-secret");
-    setError("");
-    setNotice("");
-    try {
-      await rotateShieldSecret({
-        data: {
-          kind: rotateKind,
-          currentOrRecoverySecret: rotateCurrentInput,
-          viaRecovery: rotateViaRecovery,
-          totpCode: rotateTotpInput,
-          nextSecret: rotateNextInput,
-        },
-      });
-      setRotateCurrentInput("");
-      setRotateTotpInput("");
-      setRotateNextInput("");
-      setNotice("تم تغيير الرمز الأمني بتجزئة Argon2id وتعطيل الرمز السابق فوراً.");
-      await refresh(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر تدوير الرمز");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleSpecialPower(action: "start" | "pause" | "shutdown" | "cancel") {
-    if (!specialCodeInput.trim()) {
-      setError("أدخل الرمز الخاص أولاً.");
-      return;
-    }
-    setBusyId(`power-${action}`);
-    setError("");
-    setNotice("");
-    try {
-      if (action === "start") {
-        await specialPowerStart({ data: { specialCode: specialCodeInput } });
-        setNotice("تم تشغيل تطبيق حرفة بالكامل وإلغاء أي إيقاف أو وضع آمن.");
-      } else if (action === "pause") {
-        await specialPowerPause({ data: { specialCode: specialCodeInput, reason: pauseReasonInput } });
-        setPauseReasonInput("");
-        setNotice("تم إيقاف استقبال الطلبات مؤقتاً مع حفظ جميع البيانات بالكامل.");
-      } else if (action === "shutdown") {
-        await specialPowerScheduleShutdown({
-          data: { specialCode: specialCodeInput, totpCode: specialTotpInput },
-        });
-        setSpecialTotpInput("");
-        setNotice("بدأت مهلة ١٠ دقائق قبل الإطفاء النهائي. يمكنك الإلغاء في أي لحظة قبل انتهاء العد.");
-      } else {
-        await specialPowerCancelShutdown({ data: { specialCode: specialCodeInput } });
-        setNotice("تم إلغاء الإطفاء النهائي المجدول فوراً.");
-      }
-      setSpecialCodeInput("");
-      await refresh(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "تعذر تنفيذ أمر التشغيل الخاص");
-    } finally {
-      setBusyId("");
-    }
-  }
-
   const unifiedFindings = useMemo(() => {
     if (!data) return [];
     const items: Array<{
@@ -679,78 +518,6 @@ export function OwnerSecurityFortress() {
         </div>
       )}
 
-      {data?.tiered?.runtime.safeModeEnabled && (
-        <div className="grid gap-2 rounded-2xl bg-[#9f1d1d]/10 p-3 text-xs text-[#7f1d1d] ring-1 ring-[#9f1d1d]/35">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-bold">
-              <ShieldAlert className="size-4 shrink-0" />
-              الوضع الآمن مفعّل تلقائياً — العمليات الحساسة مقيدة ولوحة المالك متاحة
-            </span>
-            <span className="text-[11px]">
-              {data.tiered.runtime.safeModeReason || "مرور ٢٤ ساعة دون استجابة لتنبيه حرج"}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={masterUnlockCode}
-              onChange={(e) => setMasterUnlockCode(e.target.value)}
-              type="password"
-              autoComplete="off"
-              placeholder="رمز الدرع الرئيسي لفك الوضع الآمن"
-              className="h-9 min-w-52 flex-1 rounded-xl bg-white px-3 text-xs text-ink ring-1 ring-line"
-            />
-            <button
-              type="button"
-              disabled={busyId === "unlock-safe-mode"}
-              onClick={() => void handleUnlockSafeMode()}
-              className="h-9 rounded-xl bg-[#9f1d1d] px-4 text-xs font-bold text-white disabled:opacity-50"
-            >
-              فك الوضع الآمن وإقرار التنبيهات
-            </button>
-          </div>
-        </div>
-      )}
-
-      {data?.tiered?.runtime.shutdownExecuteAt && !data.tiered.runtime.shutdownExecutedAt && (
-        <div className="grid gap-2 rounded-2xl bg-[#10233d] p-3 text-xs text-white ring-2 ring-[#f0c014]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-bold text-[#f0c014]">
-              <Clock className="size-4 shrink-0" />
-              إطفاء نهائي مجدول — مهلة الإلغاء الإلزامية (١٠ دقائق)
-            </span>
-            <span dir="ltr" className="rounded-lg bg-white/10 px-2.5 py-1 font-mono text-sm font-bold text-[#f0c014]">
-              {(() => {
-                const rem = Math.max(0, Math.floor((data.tiered.runtime.shutdownExecuteAt - clockNow) / 1000));
-                const mm = String(Math.floor(rem / 60)).padStart(2, "0");
-                const ss = String(rem % 60).padStart(2, "0");
-                return `${mm}:${ss}`;
-              })()}
-            </span>
-          </div>
-          <p className="text-[11px] text-white/80">
-            عند انتهاء العد التنازلي سيتم أخذ نسخة احتياطية كاملة مشفّرة تلقائياً ثم إيقاف التطبيق.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={specialCodeInput}
-              onChange={(e) => setSpecialCodeInput(e.target.value)}
-              type="password"
-              autoComplete="off"
-              placeholder="الرمز الخاص لإلغاء الإطفاء"
-              className="h-9 min-w-48 flex-1 rounded-xl bg-white px-3 text-xs text-ink"
-            />
-            <button
-              type="button"
-              disabled={busyId === "power-cancel"}
-              onClick={() => void handleSpecialPower("cancel")}
-              className="h-9 rounded-xl bg-[#f0c014] px-4 text-xs font-bold text-[#10233d] disabled:opacity-50"
-            >
-              إلغاء الإطفاء النهائي الآن
-            </button>
-          </div>
-        </div>
-      )}
-
       {error && (
         <div role="alert" className="rounded-2xl bg-[#9f1d1d]/10 px-3 py-2 text-xs font-bold text-[#9f1d1d] ring-1 ring-[#9f1d1d]/30">
           {error}
@@ -869,52 +636,6 @@ export function OwnerSecurityFortress() {
                     عرض حالة الخدمات وسلسلة المالك
                   </button>
                 </div>
-              </div>
-
-              {/* Tiered Shield: Synthetic 5-Minute Lifecycle Probes & SSL */}
-              <div className="rounded-2xl bg-sand/10 p-3 ring-1 ring-line">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-ink">درع حرفة المتدرج: فحص دورة الحياة (كل ٥ دقائق) و SSL</p>
-                    <p className="mt-0.5 text-[11px] text-stone">
-                      {data.tiered.runtime.sslDetail || "جاري تهيئة فحص النطاق وشهادة SSL"}
-                      {data.tiered.oldestOpenCriticalAgeMs > 0
-                        ? ` · أقدم تنبيه مفتوح منذ ${Math.round(data.tiered.oldestOpenCriticalAgeMs / 3600_000)}/٢٤ ساعة`
-                        : ""}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busyId === "synthetic-probes"}
-                    onClick={() => void handleRunSyntheticProbes()}
-                    className="h-9 rounded-xl bg-[#10233d] px-3 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    اختبار المسارات الخمسة الآن
-                  </button>
-                </div>
-                <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {data.tiered.lifecycleProbes.map((probe) => (
-                    <div key={probe.pathId} className="rounded-xl bg-white/70 px-3 py-2 text-xs ring-1 ring-line">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-ink">{probe.label}</span>
-                        <span
-                          className={cn(
-                            "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
-                            probe.ok ? "bg-[#146c36]/15 text-[#146c36]" : "bg-[#9f1d1d]/15 text-[#9f1d1d]",
-                          )}
-                        >
-                          {probe.ok ? `سليم · ${probe.latencyMs}ms` : "عطل"}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-stone">{probe.detail}</p>
-                    </div>
-                  ))}
-                </div>
-                {data.tiered.autoHealedNow.length > 0 && (
-                  <p className="mt-2 rounded-xl bg-[#146c36]/10 px-3 py-1.5 text-[11px] font-bold text-[#146c36]">
-                    الإصلاح الذاتي الطفيف الآن: {data.tiered.autoHealedNow.join(" · ")}
-                  </p>
-                )}
               </div>
             </div>
           )}
@@ -1486,246 +1207,6 @@ export function OwnerSecurityFortress() {
                   </article>
                 ))
               )}
-            </div>
-          )}
-
-          {/* 14. Tiered Shield Controls, Secrets Rotation, 2FA, Channels & Special Power */}
-          {section === "controls" && (
-            <div className="grid gap-4">
-              {/* Alert Channels & Watchdog Status */}
-              <div className="rounded-2xl bg-sand/10 p-3 ring-1 ring-line">
-                <p className="text-xs font-bold text-ink">قنوات الإنذار الفوري والحارس الخارجي (Watchdog)</p>
-                <div className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
-                  <div className="rounded-xl bg-white/75 p-2.5 ring-1 ring-line">
-                    <p className="font-bold text-ink">إشعارات التطبيق (Push)</p>
-                    <p className="mt-0.5 text-[11px] text-[#146c36]">{data.tiered.channels.push}</p>
-                  </div>
-                  <div className="rounded-xl bg-white/75 p-2.5 ring-1 ring-line">
-                    <p className="font-bold text-ink">تلغرام (Telegram Bot)</p>
-                    <p className="mt-0.5 text-[11px] text-stone">{data.tiered.channels.telegram}</p>
-                  </div>
-                  <div className="rounded-xl bg-white/75 p-2.5 ring-1 ring-line">
-                    <p className="font-bold text-ink">البريد الإلكتروني (Email)</p>
-                    <p className="mt-0.5 text-[11px] text-stone">{data.tiered.channels.email}</p>
-                  </div>
-                </div>
-                <p className="mt-2 text-[11px] text-stone">
-                  نقطة الحارس الخارجي: <span dir="ltr" className="font-mono font-bold text-ink">/api/shield/watchdog</span> ·
-                  آخر نبضة: {formatTime(data.tiered.runtime.lastWatchdogAt)} ·
-                  آخر نسخ مشفّر (كل ٦ ساعات): {formatTime(data.tiered.runtime.lastAutoBackupAt)}
-                </p>
-              </div>
-
-              {/* Special Power Controls (Safaa Exclusive) */}
-              <div className="rounded-2xl bg-[#10233d] p-4 text-white">
-                <p className="text-xs font-bold text-[#f0c014]">صلاحية الرمز الخاص (التشغيل / الإيقاف المؤقت / الإطفاء النهائي)</p>
-                <p className="mt-1 text-[11px] leading-5 text-white/80">
-                  التشغيل والإيقاف المؤقت يحفظان كافة البيانات ويستجيبان فوراً للرمز الخاص. الإطفاء النهائي يتطلب الرمز الخاص + رمز 2FA ويمنح مهلة إلغاء ١٠ دقائق مع نسخة احتياطية مشفّرة كاملة قبل الإغلاق.
-                </p>
-                <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                  <input
-                    value={specialCodeInput}
-                    onChange={(e) => setSpecialCodeInput(e.target.value)}
-                    type="password"
-                    autoComplete="off"
-                    placeholder="الرمز الخاص (SHIELD_SPECIAL_CODE)"
-                    className="h-10 rounded-xl bg-white px-3 text-xs text-ink"
-                  />
-                  <input
-                    value={specialTotpInput}
-                    onChange={(e) => setSpecialTotpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="رمز 2FA (٦ أرقام للإطفاء النهائي)"
-                    className="h-10 rounded-xl bg-white px-3 text-xs text-ink"
-                  />
-                  <input
-                    value={pauseReasonInput}
-                    onChange={(e) => setPauseReasonInput(e.target.value)}
-                    type="text"
-                    placeholder="سبب الإيقاف المؤقت (اختياري)"
-                    className="h-10 rounded-xl bg-white px-3 text-xs text-ink"
-                  />
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busyId === "power-start"}
-                    onClick={() => void handleSpecialPower("start")}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#146c36] px-4 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    <PlayCircle className="size-4" />
-                    تشغيل التطبيق
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === "power-pause"}
-                    onClick={() => void handleSpecialPower("pause")}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#b47b07] px-4 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    <PauseCircle className="size-4" />
-                    إيقاف مؤقت (حفظ البيانات)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === "power-shutdown"}
-                    onClick={() => void handleSpecialPower("shutdown")}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#9f1d1d] px-4 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    <PowerOff className="size-4" />
-                    إطفاء نهائي (مهلة ١٠ دقائق)
-                  </button>
-                </div>
-              </div>
-
-              {/* Secrets Readiness & First-Time Initialization */}
-              <div className="rounded-2xl bg-sand/10 p-3 ring-1 ring-line">
-                <p className="text-xs font-bold text-ink">جاهزية الأسرار المشفّرة (Argon2id + 2FA) والتهيئة الأولى</p>
-                <div className="mt-2 grid gap-2 text-[11px] sm:grid-cols-4">
-                  <div className="rounded-xl bg-white/80 p-2 ring-1 ring-line">
-                    <p className="font-bold text-ink">رمز الدرع الرئيسي</p>
-                    <p className={data.tiered.secrets.masterConfigured ? "text-[#146c36]" : "text-copper"}>
-                      {data.tiered.secrets.masterConfigured ? "مُهيأ ومحمي بـ Argon2id" : "غير مهيأ بعد"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white/80 p-2 ring-1 ring-line">
-                    <p className="font-bold text-ink">الرمز الخاص (صفاء)</p>
-                    <p className={data.tiered.secrets.specialConfigured ? "text-[#146c36]" : "text-copper"}>
-                      {data.tiered.secrets.specialConfigured ? "مُهيأ ومحمي بـ Argon2id" : "غير مهيأ بعد"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white/80 p-2 ring-1 ring-line">
-                    <p className="font-bold text-ink">مفتاح الاسترجاع</p>
-                    <p className={data.tiered.secrets.recoveryConfigured ? "text-[#146c36]" : "text-copper"}>
-                      {data.tiered.secrets.recoveryConfigured ? "مُهيأ" : "غير مهيأ بعد"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-white/80 p-2 ring-1 ring-line">
-                    <p className="font-bold text-ink">المصادقة الثنائية 2FA</p>
-                    <p className={data.tiered.secrets.totpConfigured ? "text-[#146c36]" : "text-copper"}>
-                      {data.tiered.secrets.totpConfigured ? "مفعّلة (TOTP 6 أرقام)" : "غير مفعّلة"}
-                    </p>
-                  </div>
-                </div>
-
-                {(!data.tiered.secrets.masterConfigured ||
-                  !data.tiered.secrets.specialConfigured ||
-                  !data.tiered.secrets.recoveryConfigured) && (
-                  <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
-                    <select
-                      value={initSecretKind}
-                      onChange={(e) => setInitSecretKind(e.target.value as "master_code" | "special_code" | "recovery_key")}
-                      className="h-9 rounded-xl bg-white px-3 text-xs ring-1 ring-line"
-                    >
-                      {!data.tiered.secrets.masterConfigured && <option value="master_code">رمز الدرع الرئيسي</option>}
-                      {!data.tiered.secrets.specialConfigured && <option value="special_code">الرمز الخاص</option>}
-                      {!data.tiered.secrets.recoveryConfigured && <option value="recovery_key">مفتاح الاسترجاع</option>}
-                    </select>
-                    <input
-                      value={initSecretValue}
-                      onChange={(e) => setInitSecretValue(e.target.value)}
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="أدخل الرمز الجديد (٨ أحرف/أرقام فأكثر)"
-                      className="h-9 min-w-52 flex-1 rounded-xl bg-white px-3 text-xs ring-1 ring-line"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyId === "init-secret"}
-                      onClick={() => void handleInitSecret()}
-                      className="h-9 rounded-xl bg-[#10233d] px-4 text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      حفظ وتشفير Argon2id
-                    </button>
-                  </div>
-                )}
-
-                {!data.tiered.secrets.totpConfigured && (
-                  <div className="mt-3 border-t border-line pt-3">
-                    <button
-                      type="button"
-                      disabled={busyId === "init-totp"}
-                      onClick={() => void handleEnableTotp()}
-                      className="h-9 rounded-xl bg-[#146c36] px-4 text-xs font-bold text-white disabled:opacity-50"
-                    >
-                      توليد وتفعيل مفتاح 2FA الآن
-                    </button>
-                  </div>
-                )}
-
-                {newTotpProvision && (
-                  <div className="mt-3 rounded-xl bg-[#10233d] p-3 text-xs text-white">
-                    <p className="font-bold text-[#f0c014]">مفتاح المصادقة الثنائية (يُعرض مرة واحدة فقط — احفظه الآن):</p>
-                    <p dir="ltr" className="mt-1 select-all font-mono text-sm font-bold text-white">
-                      {newTotpProvision.secret}
-                    </p>
-                    <p dir="ltr" className="mt-1 break-all font-mono text-[10px] text-white/75">
-                      {newTotpProvision.otpauthUri}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Rotate / Recover Master or Special Code */}
-              <div className="rounded-2xl bg-sand/10 p-3 ring-1 ring-line">
-                <p className="text-xs font-bold text-ink">تغيير رمز الدرع / الرمز الخاص أو استرجاعه (عبر 2FA)</p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  <select
-                    value={rotateKind}
-                    onChange={(e) => {
-                      const val = e.target.value as "master_code" | "special_code";
-                      setRotateKind(val);
-                      if (val === "special_code") setRotateViaRecovery(false);
-                    }}
-                    className="h-10 rounded-xl bg-white px-3 text-xs ring-1 ring-line"
-                  >
-                    <option value="master_code">تغيير/استرجاع رمز الدرع الرئيسي</option>
-                    <option value="special_code">تغيير الرمز الخاص</option>
-                  </select>
-                  {rotateKind === "master_code" && (
-                    <label className="flex h-10 items-center gap-2 rounded-xl bg-white px-3 text-xs ring-1 ring-line">
-                      <input
-                        type="checkbox"
-                        checked={rotateViaRecovery}
-                        onChange={(e) => setRotateViaRecovery(e.target.checked)}
-                      />
-                      نسيت رمز الدرع الرئيسي (استخدام مفتاح الاسترجاع)
-                    </label>
-                  )}
-                  <input
-                    value={rotateCurrentInput}
-                    onChange={(e) => setRotateCurrentInput(e.target.value)}
-                    type="password"
-                    autoComplete="off"
-                    placeholder={rotateViaRecovery ? "مفتاح الاسترجاع (SHIELD_RECOVERY_KEY)" : "الرمز الحالي"}
-                    className="h-10 rounded-xl bg-white px-3 text-xs ring-1 ring-line"
-                  />
-                  <input
-                    value={rotateTotpInput}
-                    onChange={(e) => setRotateTotpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="رمز 2FA من تطبيق المصادقة (٦ أرقام)"
-                    className="h-10 rounded-xl bg-white px-3 text-xs ring-1 ring-line"
-                  />
-                  <input
-                    value={rotateNextInput}
-                    onChange={(e) => setRotateNextInput(e.target.value)}
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="الرمز الجديد (٨ أحرف/أرقام فأكثر)"
-                    className="h-10 rounded-xl bg-white px-3 text-xs ring-1 ring-line sm:col-span-2"
-                  />
-                  <button
-                    type="button"
-                    disabled={busyId === "rotate-secret"}
-                    onClick={() => void handleRotateSecret()}
-                    className="h-10 rounded-xl bg-[#10233d] px-4 text-xs font-bold text-white disabled:opacity-50 sm:col-span-2"
-                  >
-                    تأكيد التغيير الفوري وحفظ Argon2id
-                  </button>
-                </div>
-              </div>
             </div>
           )}
         </div>

@@ -190,6 +190,12 @@ export function OwnerCaptainIdentityQueue() {
                 </div>
 
                 <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-xs">
+                  <p className="rounded-xl bg-[#10233d]/5 px-2.5 py-1.5 ring-1 ring-[#123a66]/20">
+                    <span className="font-semibold text-[#123a66]">رمز التعريف: </span>
+                    <span dir="ltr" className="font-mono font-extrabold tracking-wider text-[#10233d]">
+                      {row.harfaaCode || "—"}
+                    </span>
+                  </p>
                   <p className="rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-line/60">
                     <span className="text-stone">الرقم الوطني: </span>
                     <span dir="ltr" className="font-bold tracking-wider">

@@ -1,10 +1,8 @@
 import { MessageCircle, RefreshCw, Send } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, when } from "@/components/owner-desk";
-import { LongPressDeleteBar, LongPressHint, useLongPressHold } from "@/components/owner-long-press";
 import { cn } from "@/lib/cn";
 import {
-  deleteOwnerSupportEntry,
   listOwnerSupportInbox,
   replyOwnerSupportThread,
   type SupportThread,
@@ -15,9 +13,7 @@ export function OwnerSupportInbox() {
   const [loading, setLoading] = useState(true);
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [sendingPhone, setSendingPhone] = useState("");
-  const [deletingKey, setDeletingKey] = useState("");
   const [note, setNote] = useState("");
-  const hold = useLongPressHold<string>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,50 +64,6 @@ export function OwnerSupportInbox() {
     }
   }
 
-  async function confirmDeleteThread(phone: string) {
-    const key = `thread:${phone}`;
-    setDeletingKey(key);
-    setNote("");
-    try {
-      await deleteOwnerSupportEntry({ data: { mode: "thread", phone } });
-      setThreads((prev) => prev.filter((item) => item.phone !== phone));
-      hold.disarm();
-      setNote(`تم حذف محادثة ${phone}.`);
-    } catch (reason) {
-      setNote(reason instanceof Error ? reason.message : "تعذر حذف المحادثة.");
-    } finally {
-      setDeletingKey("");
-    }
-  }
-
-  async function confirmDeleteMessage(phone: string, msgId: string) {
-    const key = `msg:${msgId}`;
-    setDeletingKey(key);
-    setNote("");
-    try {
-      await deleteOwnerSupportEntry({ data: { mode: "message", id: msgId } });
-      setThreads((prev) =>
-        prev
-          .map((thread) => {
-            if (thread.phone !== phone) return thread;
-            const remaining = thread.messages.filter((item) => item.id !== msgId);
-            return {
-              ...thread,
-              messages: remaining,
-              unreadCount: remaining.filter((item) => item.direction === "user" && !item.readByOwner).length,
-            };
-          })
-          .filter((thread) => thread.messages.length > 0),
-      );
-      hold.disarm();
-      setNote("تم حذف الرسالة.");
-    } catch (reason) {
-      setNote(reason instanceof Error ? reason.message : "تعذر حذف الرسالة.");
-    } finally {
-      setDeletingKey("");
-    }
-  }
-
   return (
     <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
       <div className="flex items-start justify-between gap-3">
@@ -131,7 +83,6 @@ export function OwnerSupportInbox() {
             <p className="mt-0.5 text-xs leading-5 text-stone">
               الرسائل الواردة من صفحة الملف الشخصي للكباتن والزبائن. ردّك يظهر مباشرة في ملف المستخدم الشخصي مع إشعار.
             </p>
-            <LongPressHint className="mt-1" />
           </div>
         </div>
         <button
@@ -160,16 +111,10 @@ export function OwnerSupportInbox() {
           threads.map((thread) => {
             const busy = sendingPhone === thread.phone;
             const replyText = replies[thread.phone] ?? "";
-            const threadHoldKey = `thread:${thread.phone}`;
-            const threadArmed = hold.armedKey === threadHoldKey;
             return (
               <article
                 key={thread.phone}
-                {...hold.bind(threadHoldKey)}
-                className={cn(
-                  "rounded-2xl p-3.5 ring-1 transition",
-                  threadArmed ? "bg-[#fff4f2] ring-[#9f1d1d]" : "bg-sand/40 ring-line",
-                )}
+                className="rounded-2xl bg-sand/40 p-3.5 ring-1 ring-line transition"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -197,30 +142,17 @@ export function OwnerSupportInbox() {
                   )}
                 </div>
 
-                {threadArmed && (
-                  <LongPressDeleteBar
-                    label={`حذف محادثة ${thread.senderName || thread.phone}`}
-                    busy={deletingKey === threadHoldKey}
-                    onConfirm={() => void confirmDeleteThread(thread.phone)}
-                    onCancel={hold.disarm}
-                  />
-                )}
-
                 <div className="mt-2.5 max-h-56 space-y-2 overflow-y-auto rounded-xl bg-white p-2.5 ring-1 ring-line/60">
                   {thread.messages.map((msg) => {
                     const isTeam = msg.direction === "team";
-                    const msgHoldKey = `msg:${msg.id}`;
-                    const msgArmed = hold.armedKey === msgHoldKey;
                     return (
                       <div
                         key={msg.id}
-                        {...hold.bind(msgHoldKey)}
                         className={cn(
                           "rounded-xl px-3 py-2 text-xs leading-5 transition",
                           isTeam
                             ? "bg-[#146c36] text-white"
                             : "bg-sand/60 text-ink",
-                          msgArmed && "ring-2 ring-[#9f1d1d]",
                         )}
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px] opacity-80">
@@ -230,14 +162,6 @@ export function OwnerSupportInbox() {
                           <span>{when(msg.createdAt)}</span>
                         </div>
                         <p className="mt-0.5 whitespace-pre-wrap break-words">{msg.body}</p>
-                        {msgArmed && (
-                          <LongPressDeleteBar
-                            label="حذف هذه الرسالة"
-                            busy={deletingKey === msgHoldKey}
-                            onConfirm={() => void confirmDeleteMessage(thread.phone, msg.id)}
-                            onCancel={hold.disarm}
-                          />
-                        )}
                       </div>
                     );
                   })}

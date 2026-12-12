@@ -90,15 +90,18 @@ export function forbid(message: string): never {
 }
 
 export async function assertCaptainApproved(sql: Sql, phone: string) {
-  const { readAppPowerState } = await import("@/lib/app-power.server");
-  const power = await readAppPowerState(sql);
-  if (!power.open) forbid("التطبيق مغلق حالياً بأمر إدارة حرفة.");
-  if (power.safeMode) forbid("التطبيق في الوضع الآمن المؤقت لحماية الحسابات حتى مراجعة المالك.");
+  const { readAppOpen } = await import("@/lib/app-power.server");
+  if (!(await readAppOpen())) forbid("التطبيق مغلق حالياً بأمر إدارة حرفة.");
   const state = await accountState(sql, phone);
-  if (state === "APPROVED") return;
   if (state === "SUSPENDED") forbid("الحساب موقوف. لا يمكن تشغيل الرادار أو استلام الطلبات.");
   if (state === "REJECTED") forbid("رُفضت الاستمارة. لا يمكن تشغيل الرادار قبل موافقة فريق حرفة.");
-  forbid("حسابك قيد المراجعة. الرادار يُفتح بعد موافقة فريق حرفة.");
+  if (state !== "APPROVED") forbid("حسابك قيد المراجعة. الرادار يُفتح بعد موافقة فريق حرفة.");
+  const { assertOfficialNationalIdAllowedServer } = await import("@/lib/official-id-guard.server");
+  try {
+    await assertOfficialNationalIdAllowedServer(sql, phone, "captain");
+  } catch (reason) {
+    forbid(reason instanceof Error ? reason.message : "ملفك ناقص: يرجى إكمال رفع الرقم الوطني.");
+  }
 }
 
 export async function markBusy(sql: Sql, phone: string, orderId: string) {

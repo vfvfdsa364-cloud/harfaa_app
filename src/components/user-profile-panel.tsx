@@ -4,9 +4,10 @@ import {
   BadgeCheck,
   Briefcase,
   Camera,
-  CheckCircle2,
+  Check,
   ClipboardList,
   Clock3,
+  Copy,
   Eye,
   EyeOff,
   MapPin,
@@ -18,11 +19,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { HarfaaShieldSealIcon } from "@/components/artisan-icons";
+import { OfficialNationalIdSection } from "@/components/official-id-notice";
 import { SupportChatCard } from "@/components/support-chat-card";
 import { CITIES, TRADES, cityById, tradeById } from "@/data/catalog";
 import { AppMark, squareJpeg } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { captainDeviceKey, deviceKey } from "@/lib/device-key";
+import { readMyHarfaaCode } from "@/lib/harfaa-code";
 import { iqd, yearsLabel } from "@/lib/format";
 import { isIraqiPhone } from "@/lib/phone";
 import {
@@ -145,6 +148,8 @@ function CaptainProfileView({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showId, setShowId] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [harfaaCode, setHarfaaCode] = useState("");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
 
   const [fullName, setFullName] = useState(captain.name || "");
@@ -163,11 +168,18 @@ function CaptainProfileView({
       setLoading(true);
       try {
         const key = await captainDeviceKey(captain.phone).catch(() => deviceKey("captain"));
-        const data = await readCaptainIdentityProfile({
-          data: { phone: captain.phone, deviceKey: key },
-        });
+        const [data, codeRow] = await Promise.all([
+          readCaptainIdentityProfile({
+            data: { phone: captain.phone, deviceKey: key },
+          }),
+          readMyHarfaaCode({
+            data: { phone: captain.phone, role: "captain", deviceKey: key },
+          }).catch(() => null),
+        ]);
         if (stop) return;
         setRecord(data);
+        if (data.harfaaCode) setHarfaaCode(data.harfaaCode);
+        else if (codeRow?.code) setHarfaaCode(codeRow.code);
         if (data.fullName) setFullName(data.fullName);
         if (data.nationalId) setNationalId(data.nationalId);
         if (data.tradeId) setTradeId(data.tradeId);
@@ -178,7 +190,14 @@ function CaptainProfileView({
         if (data.bio) setBio(data.bio);
         if (data.photo) setPhoto(data.photo);
       } catch {
-        /* Fallback to local store data if session not synced yet */
+        const key = await captainDeviceKey(captain.phone).catch(() => deviceKey("captain"));
+        void readMyHarfaaCode({
+          data: { phone: captain.phone, role: "captain", deviceKey: key },
+        })
+          .then((res) => {
+            if (!stop && res.code) setHarfaaCode(res.code);
+          })
+          .catch(() => undefined);
       } finally {
         if (!stop) setLoading(false);
       }
@@ -280,6 +299,12 @@ function CaptainProfileView({
               <p dir="ltr" className="text-xs text-white/75">
                 {captain.phone}
               </p>
+              {harfaaCode && (
+                <p className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#f0c014]/20 px-2 py-0.5 text-[11px] font-bold text-[#f0c014]">
+                  <span>رمز التعريف:</span>
+                  <span dir="ltr" className="font-mono tracking-wider">{harfaaCode}</span>
+                </p>
+              )}
             </div>
           </div>
           <span className={cn("shrink-0 rounded-full px-3 py-1 text-[11px] font-bold", badge.tone)}>
@@ -310,6 +335,13 @@ function CaptainProfileView({
         </div>
       </header>
 
+      <OfficialNationalIdSection
+        phone={captain.phone}
+        role="captain"
+        initialNationalId={nationalId}
+        harfaaCode={harfaaCode}
+      />
+
       <section className="rounded-[1.5rem] bg-paper p-4 text-ink shadow-sm ring-1 ring-line">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base font-bold">معلوماتي الكاملة</h3>
@@ -328,29 +360,56 @@ function CaptainProfileView({
           <InfoTile label="العمر" value={age ? `${age} سنة` : "—"} />
         </div>
 
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-[#123a66]/5 px-3.5 py-2.5 ring-1 ring-[#123a66]/15">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-[#123a66]">
-              الرقم الوطني (سري — يظهر لك ولإدارة حرفة فقط)
-            </p>
-            <p dir="ltr" className="mt-0.5 text-sm font-bold tracking-wider text-ink">
-              {nationalId
-                ? showId
-                  ? normalizeDigits(nationalId)
-                  : maskNationalId(nationalId)
-                : "لم يُدخل بعد"}
-            </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#10233d] px-3.5 py-2.5 text-white">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-[#f0c014]">
+                رمز التعريف الخاص بالكابتن
+              </p>
+              <p dir="ltr" className="mt-0.5 font-mono text-sm font-extrabold tracking-wider">
+                {harfaaCode || "جارٍ التوليد…"}
+              </p>
+            </div>
+            {harfaaCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(harfaaCode);
+                  setCopiedCode(true);
+                  window.setTimeout(() => setCopiedCode(false), 1800);
+                }}
+                className="harfaa-tap inline-flex h-9 items-center gap-1 rounded-xl bg-white/15 px-2.5 text-xs font-bold text-white"
+              >
+                {copiedCode ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                <span>{copiedCode ? "نُسخ" : "نسخ"}</span>
+              </button>
+            )}
           </div>
-          {nationalId && (
-            <button
-              type="button"
-              onClick={() => setShowId((v) => !v)}
-              className="harfaa-tap inline-flex h-9 items-center gap-1 rounded-xl bg-white px-2.5 text-xs font-bold text-[#123a66] ring-1 ring-line"
-            >
-              {showId ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              <span>{showId ? "إخفاء" : "عرض"}</span>
-            </button>
-          )}
+
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#123a66]/5 px-3.5 py-2.5 ring-1 ring-[#123a66]/15">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-[#123a66]">
+                الرقم الوطني (سري — يظهر لك ولإدارة حرفة فقط)
+              </p>
+              <p dir="ltr" className="mt-0.5 text-sm font-bold tracking-wider text-ink">
+                {nationalId
+                  ? showId
+                    ? normalizeDigits(nationalId)
+                    : maskNationalId(nationalId)
+                  : "لم يُدخل بعد"}
+              </p>
+            </div>
+            {nationalId && (
+              <button
+                type="button"
+                onClick={() => setShowId((v) => !v)}
+                className="harfaa-tap inline-flex h-9 items-center gap-1 rounded-xl bg-white px-2.5 text-xs font-bold text-[#123a66] ring-1 ring-line"
+              >
+                {showId ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                <span>{showId ? "إخفاء" : "عرض"}</span>
+              </button>
+            )}
+          </div>
         </div>
         {record?.fileState === "soon" && (
           <p className="mt-2 text-xs font-bold text-[#5c4100]">ملف الهوية ينتهي خلال أسبوعين. أكّد بياناتك لتجديده.</p>
@@ -589,6 +648,26 @@ function CustomerProfileView({
   const [addressInput, setAddressInput] = useState(homeLabel || "");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [customerCode, setCustomerCode] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    if (!registered) {
+      setCustomerCode("");
+      return;
+    }
+    let stop = false;
+    void readMyHarfaaCode({
+      data: { phone, role: "customer", deviceKey: deviceKey("customer") },
+    })
+      .then((res) => {
+        if (!stop && res.code) setCustomerCode(res.code);
+      })
+      .catch(() => undefined);
+    return () => {
+      stop = true;
+    };
+  }, [registered, phone]);
 
   async function saveCustomer() {
     const cleanName = nameInput.trim();
@@ -688,11 +767,6 @@ function CustomerProfileView({
           </Link>
         </div>
 
-        <p className="mt-3 flex items-center gap-1.5 rounded-xl bg-[#146c36]/10 px-3 py-2 text-[11px] font-semibold text-[#146c36]">
-          <CheckCircle2 className="size-4 shrink-0" />
-          استمارة الاسم الصريح والرقم الوطني تخص الكباتن فقط، ولا يُطلب الرقم الوطني من الزبون.
-        </p>
-
         {editing && registered && (
           <div className="harfaa-fade-up mt-3 grid gap-2.5 border-t border-line pt-3">
             <label className="grid gap-1 text-xs font-bold">
@@ -742,6 +816,37 @@ function CustomerProfileView({
             {msg}
           </p>
         )}
+      </section>
+
+      <section className="rounded-[1.5rem] bg-[#10233d] p-4 text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold text-[#f0c014]">رمز التعريف الخاص بالزبون</p>
+            <h3 className="mt-0.5 text-sm font-bold">معرّف حسابك لدى فريق حرفة</h3>
+          </div>
+          {registered && customerCode && (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(customerCode);
+                setCopiedCode(true);
+                window.setTimeout(() => setCopiedCode(false), 1800);
+              }}
+              className="harfaa-tap inline-flex h-9 items-center gap-1 rounded-xl bg-white/15 px-3 text-xs font-bold text-white"
+            >
+              {copiedCode ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              <span>{copiedCode ? "تم النسخ" : "نسخ الرمز"}</span>
+            </button>
+          )}
+        </div>
+        <div className="mt-2.5 rounded-2xl bg-white/10 px-3.5 py-2.5">
+          <p dir="ltr" className="font-mono text-base font-extrabold tracking-widest text-[#f0c014]">
+            {registered ? customerCode || "جارٍ إصدار الرمز…" : "يُصدر تلقائياً فور تسجيل رقم الهاتف"}
+          </p>
+        </div>
+        <p className="mt-2 text-xs leading-5 text-white/80">
+          هذا الرمز خاص بالزبون لتتعرف إدارة حرفة على جمهور التطبيق بسهولة، ولا يُطلب من الزبون رفع رقم وطني أو بطاقة هوية.
+        </p>
       </section>
 
       <SupportChatCard

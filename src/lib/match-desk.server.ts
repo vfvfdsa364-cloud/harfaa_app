@@ -21,6 +21,11 @@ function tell(phone: string, kind: "captain" | "customer", orderId?: string) {
 const hits = new Map<string, RateBucket>();
 const tracedAt = new Map<string, number>();
 
+function maskPhone(phone: string) {
+  const clean = String(phone ?? "").replace(/\s/g, "");
+  return clean.length >= 4 ? `•••${clean.slice(-4)}` : "";
+}
+
 function traceMatch(orderId: string, detail: Record<string, unknown>) {
   const now = Date.now();
   const offered = detail.result === "offered";
@@ -209,7 +214,7 @@ type Clock = { mode: string; expires_at: number | null; accepted_captain: string
 
 async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   if (!job.tradeId) {
-    traceMatch(job.id, { result: "none", customer: job.phone, tradeId: job.tradeId, reason: "لا اختصاص للطلب" });
+    traceMatch(job.id, { result: "none", customer: maskPhone(job.phone), tradeId: job.tradeId, reason: "لا اختصاص للطلب" });
     return [];
   }
   const place = customerPoint(job);
@@ -253,23 +258,23 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   const { expiredCaptainPhones } = await import("@/lib/identity-dossier.server");
   const expiredFiles = await expiredCaptainPhones(sql, now).catch(() => new Set<string>());
   const ready: Array<Settings & { km: number; rating: number; pending: number; rank: number }> = [];
-  const dropped: Array<{ captainId: string; reason: string }> = [];
+  const dropped: Array<{ captainRef: string; reason: string }> = [];
   for (const row of rows) {
     if (skip.has(row.captain_id)) {
-      dropped.push({ captainId: row.captain_id, reason: "رُفض سابقاً" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "رُفض سابقاً" });
       continue;
     }
     if (blocked.has(row.captain_id)) {
-      dropped.push({ captainId: row.captain_id, reason: "محظور" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "محظور" });
       continue;
     }
     if (!/^07\d{9}$/.test(String(row.captain_id).replace(/\s/g, ""))) continue;
     if ((blockedUntil.get(row.captain_id) ?? 0) > now) {
-      dropped.push({ captainId: row.captain_id, reason: "موقوف عن الاستلام" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "موقوف عن الاستلام" });
       continue;
     }
     if (expiredFiles.has(String(row.captain_id).replace(/\s/g, ""))) {
-      dropped.push({ captainId: row.captain_id, reason: "ملف الهوية منتهٍ" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "ملف الهوية منتهٍ" });
       continue;
     }
     let craft = row.craft_id || row.settings_craft;
@@ -278,7 +283,7 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
       if (fromDesk && sameTrade(fromDesk, job.tradeId)) craft = fromDesk;
     }
     if (!sameTrade(craft, job.tradeId)) {
-      dropped.push({ captainId: row.captain_id, reason: "اختصاص مختلف" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "اختصاص مختلف" });
       continue;
     }
     if (!row.craft_id && craft) {
@@ -290,7 +295,7 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
     const km = place && spot ? kmBetween(place, spot) : null;
     const sameCity = Boolean(job.cityId) && row.city_id === job.cityId;
     if (place && spot && !captainReachable(km, sameCity, limit)) {
-      dropped.push({ captainId: row.captain_id, reason: "خارج نطاق الطلب" });
+      dropped.push({ captainRef: maskPhone(row.captain_id), reason: "خارج نطاق الطلب" });
       continue;
     }
     const accuracy = Number(row.last_accuracy);
@@ -306,10 +311,10 @@ async function candidates(sql: Sql, job: LiveJob, skipped: string[]) {
   if (ready.length === 0) {
     traceMatch(job.id, {
       result: "none",
-      customer: job.phone,
+      customer: maskPhone(job.phone),
       tradeId: job.tradeId,
       reason: rows.length === 0 ? "لا كابتن مسجّل بهذا الاختصاص" : "استُبعد غير النشط أو الموقوف",
-      dropped,
+      dropped: dropped.slice(0, 20),
     });
   }
   return ready;
@@ -468,13 +473,9 @@ async function fillWave(sql: Sql, job: LiveJob, skipped: string[], allowDisplace
     made += 1;
     traceMatch(job.id, {
       result: "offered",
-      customer: job.phone,
+      customer: maskPhone(job.phone),
       tradeId: job.tradeId,
-      captainId: row.captain_id,
-      customerLat: customerPoint(job)?.lat ?? null,
-      customerLng: customerPoint(job)?.lng ?? null,
-      captainLat: row.last_lat,
-      captainLng: row.last_lng,
+      captainRef: maskPhone(row.captain_id),
       meters: Math.round(row.km * 1000),
       offerId: id,
     });
@@ -768,6 +769,8 @@ async function runSearch(data: { orderId: string; deviceKey: string; clientKey?:
   await tables(sql);
   const { accountHold } = await import("@/lib/access.server");
   if (who.role !== "owner" && await accountHold(sql, who.phone, "customer")) throw new Error("حسابك قيد المراجعة");
+  const { assertOfficialNationalIdAllowedServer } = await import("@/lib/official-id-guard.server");
+  if (who.role !== "owner") await assertOfficialNationalIdAllowedServer(sql, who.phone, who.role);
   await sweepPath(sql);
   const key = (data.clientKey || data.orderId).slice(0, 80);
   const prior = await sql<{ id: string }>`
@@ -796,6 +799,8 @@ export async function engageOpenOrder(data: { orderId: string; deviceKey: string
   await tables(sql);
   const { accountHold } = await import("@/lib/access.server");
   if (who.role !== "owner" && await accountHold(sql, who.phone, "customer")) throw new Error("حسابك قيد المراجعة");
+  const { assertOfficialNationalIdAllowedServer } = await import("@/lib/official-id-guard.server");
+  if (who.role !== "owner") await assertOfficialNationalIdAllowedServer(sql, who.phone, who.role);
   const job = await readJob(sql, data.orderId);
   if (who.phone !== job.phone.replace(/\s/g, "") && who.role !== "owner") throw new Error("هذه العملية لصاحب الحساب فقط.");
   if (job.status === "cancelled" || job.status === "done" || job.status === "declined") throw new Error("هذا الطلب مغلق.");

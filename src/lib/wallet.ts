@@ -349,6 +349,7 @@ export const settleCash = createServerFn({ method: "POST" })
         }
       }
       if (makerId && makerId !== data.phone) throw new Error("لا تملك هذا الطلب.");
+      if (!makerId) throw new Error("لا تملك هذا الطلب.");
       if (row.status !== "done") throw new Error("الطلب لم يكتمل بعد.");
       const moved = await settleHold(sql, {
         id: data.id,
@@ -506,6 +507,22 @@ export const holdCredit = createServerFn({ method: "POST" })
       return { trial: true, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };
     }
     return withTransaction(async (sql) => {
+      const existing = await sql<{ accepted_captain?: string; payload: string }>`
+        select accepted_captain, payload from live_jobs where id = ${data.id} limit 1
+      `.catch(() => []);
+      if (existing[0]) {
+        let assigned = String(existing[0].accepted_captain ?? "").replace(/\s/g, "");
+        if (!assigned && existing[0].payload) {
+          try {
+            assigned = String((JSON.parse(existing[0].payload) as { makerId?: string }).makerId ?? "").replace(/\s/g, "");
+          } catch {
+            assigned = "";
+          }
+        }
+        if (assigned && assigned !== actor.phone && actor.role !== "owner") {
+          throw new Error("لا تملك هذا الطلب.");
+        }
+      }
       await chargeJob(sql, { ...data, phone: actor.phone, stage: "work", status: "accepted" }, "", "", actor.phone);
       const rows = await sql<{ balance: number; pending: number }>`select balance, pending from captain_wallet where phone = ${actor.phone}`;
       return { trial: false, held: true, balance: Number(rows[0]?.balance ?? 0), pending: Number(rows[0]?.pending ?? 0) };

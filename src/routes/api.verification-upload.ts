@@ -10,7 +10,9 @@ import {
 } from "@/lib/resident-verification.server";
 
 function validSlot(value: unknown): VerificationSlot | null {
-  if (value === "passport" || value === "residency" || value === "selfie") return value;
+  if (value === "passport" || value === "residency" || value === "selfie" || value === "national_id") {
+    return value;
+  }
   return null;
 }
 
@@ -48,6 +50,33 @@ export const Route = createFileRoute("/api/verification-upload")({
           }
 
           const sql = await getSql();
+          const deviceHash = createHash("sha256").update(deviceKey).digest("hex");
+          if (slot === "national_id") {
+            const { readActor, requireActor, deskReady } = await import("@/lib/access.server");
+            const session = await readActor().catch(() => null);
+            if (!session || session.phone !== phone) {
+              const activeDevices = await sql<{ key_hash: string }>`
+                select key_hash from signed_devices
+                where phone = ${phone} and revoked_at is null
+              `.catch(() => []);
+              if (activeDevices.length > 0) {
+                await requireActor(deviceKey, phone);
+              } else {
+                await deskReady(sql).catch(() => undefined);
+                const otherDesk = await sql<{ device_hash: string }>`
+                  select device_hash from desk_codes
+                  where phone = ${phone}
+                    and coalesce(rejected_at, 0) <= 0
+                    and coalesce(device_hash, '') <> ''
+                    and device_hash <> ${deviceHash}
+                  limit 1
+                `.catch(() => []);
+                if (otherDesk[0]) {
+                  throw new Error("هذه العملية لصاحب الحساب فقط.");
+                }
+              }
+            }
+          }
           const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "0";
           const ipHash = createHash("sha256").update(ip).digest("hex").slice(0, 16);
           const rate = await consumePersistentRate(sql, `res-upload:${phone}:${ipHash}`, 20, 10 * 60 * 1000);
@@ -59,7 +88,6 @@ export const Route = createFileRoute("/api/verification-upload")({
           }
 
           const bytes = new Uint8Array(await file.arrayBuffer());
-          const deviceHash = createHash("sha256").update(deviceKey).digest("hex");
           const stored = await storePrivateVerificationFile(sql, {
             phone,
             deviceHash,

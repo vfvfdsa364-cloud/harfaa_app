@@ -108,6 +108,7 @@ const FACTORY_TABLES = [
   "push_keys",
   "user_verifications",
   "private_verification_files",
+  "harfaa_member_codes",
   "desk_codes",
   "owner_trash",
   "sms_codes",
@@ -116,7 +117,7 @@ const FACTORY_TABLES = [
 
 const FACTORY_GROUPS: Record<string, readonly string[]> = {
   الطلبات: ["live_jobs", "match_offers", "match_notices", "match_state", "desk_codes"],
-  "الزبائن والكباتن": ["members", "user_verifications", "private_verification_files", "captain_files", "captain_revisions", "captain_settings", "vehicle_papers", "user_bans", "privacy_requests", "owner_trash"],
+  "الزبائن والكباتن": ["members", "harfaa_member_codes", "user_verifications", "private_verification_files", "captain_files", "captain_revisions", "captain_settings", "vehicle_papers", "user_bans", "privacy_requests", "owner_trash"],
   المحادثات: ["job_messages"],
   "الأرصدة والدفعات": ["captain_wallet", "wallet_holds", "wallet_charges", "wallet_logs", "wallet_receipts", "credit_vouchers", "card_orders", "zaincash_orders", "zaincash_payments", "asiapay_payments", "guest_visits", "guest_visit_jobs"],
   الإشعارات: ["admin_notices", "push_subs", "push_keys"],
@@ -232,6 +233,7 @@ export const factoryWipe = createServerFn({ method: "POST" })
 
 async function wipePhone(sql: Awaited<ReturnType<typeof openOwner>>, phone: string) {
   await sql`delete from desk_codes where phone = ${phone}`.catch(() => undefined);
+  await sql`delete from harfaa_member_codes where phone = ${phone}`.catch(() => undefined);
   await sql`delete from private_verification_files where phone = ${phone}`.catch(() => undefined);
   await sql`delete from user_verifications where phone = ${phone}`.catch(() => undefined);
   await sql`delete from captain_settings where captain_id = ${phone}`.catch(() => undefined);
@@ -578,10 +580,33 @@ export const ownerBrief = createServerFn({ method: "POST" })
       select count(*)::int as n from user_verifications
       where nationality_type = 'foreign' and verification_status = 'pending'
     `.catch(() => [{ n: 0 }]);
-    const openDisputeRows = await sql<{ n: number }>`
-      select count(*)::int as n from dispute_cases
-      where status not in ('RESOLVED', 'REJECTED', 'CLOSED')
-    `.catch(() => [{ n: 0 }]);
+    const { backfillMissingHarfaaCodesServer, ensureMemberHarfaaCodeServer, getHarfaaCodesMapServer } =
+      await import("@/lib/harfaa-code.server");
+    await backfillMissingHarfaaCodesServer(sql, now).catch(() => undefined);
+    for (const p of people) {
+      const rKey = p.role === "captain" ? "captain" : "customer";
+      await ensureMemberHarfaaCodeServer(sql, p.phone, rKey, now).catch(() => undefined);
+    }
+    const harfaaCodesMap = await getHarfaaCodesMapServer(sql).catch(() => new Map<string, string>());
+    const cleanPhoneKey = (raw: string) => raw.replace(/\s/g, "");
+    const memberRows = people.map((row) => {
+      const roleKey = row.role === "captain" ? "captain" : "customer";
+      const codeKey = `${cleanPhoneKey(row.phone)}:${roleKey}`;
+      return {
+        phone: row.phone,
+        harfaaCode: harfaaCodesMap.get(codeKey) || "",
+        name: row.name || "بدون اسم",
+        role: row.role === "captain" ? "كابتن" : "زبون",
+        trade: row.trade_id,
+        city: row.city_id,
+        address: row.address || "",
+        age: row.age == null ? null : Number(row.age),
+        fitness: row.fitness || "",
+        hasPhoto: Boolean(row.has_photo),
+      };
+    });
+    const captainsAudience = memberRows.filter((row) => row.role === "كابتن").length;
+    const customersAudience = memberRows.filter((row) => row.role !== "كابتن").length;
     const { readAppOpen } = await import("@/lib/app-power.server");
     const appOpen = await readAppOpen();
     return {
@@ -595,7 +620,11 @@ export const ownerBrief = createServerFn({ method: "POST" })
       papers: Number(papers[0]?.n ?? 0),
       messages: Number(messages[0]?.n ?? 0),
       pendingForeignVerifications: Number(pendingForeignRows[0]?.n ?? 0),
-      openDisputes: Number(openDisputeRows[0]?.n ?? 0),
+      audience: {
+        total: memberRows.length,
+        captains: captainsAudience,
+        customers: customersAudience,
+      },
       storage,
       account: "",
       books: { inflow, outflow, due, collected, profit, loss, net },
@@ -648,17 +677,7 @@ export const ownerBrief = createServerFn({ method: "POST" })
         reason: banLabel(row.reason),
         at: Number(row.created_at),
       })),
-      members: people.map((row) => ({
-        phone: row.phone,
-        name: row.name || "بدون اسم",
-        role: row.role === "captain" ? "كابتن" : "زبون",
-        trade: row.trade_id,
-        city: row.city_id,
-        address: row.address || "",
-        age: row.age == null ? null : Number(row.age),
-        fitness: row.fitness || "",
-        hasPhoto: Boolean(row.has_photo),
-      })),
+      members: memberRows,
       trash: trash.map((row) => ({
         id: row.id,
         phone: row.phone,
@@ -1167,77 +1186,4 @@ export const setTrial = createServerFn({ method: "POST" })
     return { trialOpen: open };
   });
 
-const SAFE_RECORD_ID_RE = /^[a-z0-9_.:|-]{1,128}$/i;
-
-export const deleteOwnerMail = createServerFn({ method: "POST" })
-  .validator((input: unknown) => {
-    const id = String((input as { id?: string } | null)?.id ?? "").trim();
-    if (!SAFE_RECORD_ID_RE.test(id)) throw new Error("معرّف الرسالة غير صالح");
-    return { id };
-  })
-  .handler(async ({ data }) => {
-    const sql = await openOwner("ownerDelete");
-    const rows = await sql<{ id: string }>`
-      delete from admin_notices where id = ${data.id} returning id
-    `;
-    if (!rows[0]) throw new Error("الرسالة غير موجودة أو حُذفت مسبقاً");
-    return { ok: true as const, id: rows[0].id };
-  });
-
-export const deleteOwnerNonEssential = createServerFn({ method: "POST" })
-  .validator((input: unknown) => {
-    const row = (input ?? {}) as { kind?: string; id?: string };
-    const kind =
-      row.kind === "trash" || row.kind === "intrusion" || row.kind === "job"
-        ? row.kind
-        : null;
-    if (!kind) throw new Error("نوع السجل غير مسموح بالحذف");
-    const id = String(row.id ?? "").trim();
-    if (!SAFE_RECORD_ID_RE.test(id)) throw new Error("معرّف السجل غير صالح");
-    return { kind, id };
-  })
-  .handler(async ({ data }) => {
-    const sql = await openOwner("ownerDelete");
-    if (data.kind === "trash") {
-      const rows = await sql<{ id: string }>`
-        delete from owner_trash where id = ${data.id} returning id
-      `;
-      if (!rows[0]) throw new Error("العنصر غير موجود في السلة أو حُذف مسبقاً");
-      return { ok: true as const, kind: data.kind, id: rows[0].id };
-    }
-    if (data.kind === "intrusion") {
-      const rows = await sql<{ id: string }>`
-        delete from intrusions where id = ${data.id} returning id
-      `;
-      if (!rows[0]) throw new Error("سجل المحاولة غير موجود أو حُذف مسبقاً");
-      return { ok: true as const, kind: data.kind, id: rows[0].id };
-    }
-    const found = await sql<{ id: string; status: string }>`
-      select id, status from live_jobs where id = ${data.id} limit 1
-    `;
-    if (!found[0]) throw new Error("الطلب غير موجود أو حُذف مسبقاً");
-    if (!["cancelled", "declined", "done"].includes(found[0].status)) {
-      throw new Error("لا يمكن حذف طلب نشط أو جارٍ. ألغِ الطلب أولاً قبل حذفه.");
-    }
-    const holds = await sql<{ status: string }>`
-      select status from wallet_holds where job_id = ${data.id} and status = 'HOLD' limit 1
-    `.catch(() => []);
-    if (holds[0]) {
-      throw new Error("هذا الطلب مرتبط بمبلغ محجوز في المحفظة ولا يمكن حذفه حالياً.");
-    }
-    const disputed = await sql<{ id: string }>`
-      select id from dispute_cases where order_id = ${data.id} limit 1
-    `.catch(() => []);
-    if (disputed[0]) {
-      throw new Error("هذا الطلب مرتبط بقضية في مركز حماية الحقوق والنزاعات ولا يمكن حذفه.");
-    }
-    await sql`delete from job_messages where job_id = ${data.id}`.catch(() => undefined);
-    await sql`delete from match_offers where order_id = ${data.id}`.catch(() => undefined);
-    await sql`delete from match_state where order_id = ${data.id}`.catch(() => undefined);
-    const deleted = await sql<{ id: string }>`
-      delete from live_jobs where id = ${data.id} and status in ('cancelled', 'declined', 'done') returning id
-    `;
-    if (!deleted[0]) throw new Error("تعذر حذف الطلب الآن");
-    return { ok: true as const, kind: data.kind, id: deleted[0].id };
-  });
 

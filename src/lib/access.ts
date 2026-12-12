@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { normalizeDigits } from "@/lib/captain-identity";
 import { toIraqiPhone } from "@/lib/phone";
 
 function cleanPhone(value: unknown) {
@@ -25,6 +26,8 @@ export const requestAccessCode = createServerFn({ method: "POST" })
       address?: string;
       revise?: boolean;
       nationalityType?: string;
+      captainNationalId?: string;
+      captainNationalIdImagePath?: string;
       resident?: {
         passportNumber?: string;
         residencyExpiryDate?: string;
@@ -42,6 +45,14 @@ export const requestAccessCode = createServerFn({ method: "POST" })
     const address = String(row.address ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("البريد غير صحيح، أو اتركه فارغاً.");
     const nationalityType = row.nationalityType === "foreign" ? ("foreign" as const) : ("iraqi" as const);
+    const captainNationalId =
+      nationalityType === "iraqi" && purpose === "captain"
+        ? normalizeDigits(String(row.captainNationalId ?? "")).slice(0, 16)
+        : "";
+    const captainNationalIdImagePath =
+      nationalityType === "iraqi" && purpose === "captain"
+        ? String(row.captainNationalIdImagePath ?? "").trim().slice(0, 180)
+        : "";
     const resident =
       nationalityType === "foreign" && row.resident && typeof row.resident === "object"
         ? {
@@ -62,6 +73,8 @@ export const requestAccessCode = createServerFn({ method: "POST" })
       address,
       revise: row.revise === true,
       nationalityType,
+      captainNationalId,
+      captainNationalIdImagePath,
       resident,
     } as const;
   })

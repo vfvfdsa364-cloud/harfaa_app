@@ -530,7 +530,9 @@ export function RequestDialog({ open, onOpenChange, tradeId, makerId = null, mak
               <Field label={t("req.name")} value={name} onChange={setName} placeholder="اسمك" />
               <Field label={t("req.phone")} value={phone} onChange={setPhone} placeholder="07xxxxxxxxx" inputMode="tel" />
               <FormAlert text={error} />
-              <button type="submit" className="h-14 rounded-2xl bg-copper text-base font-bold text-on-copper">أرسل الطلب</button>
+              <button type="submit" className="h-14 rounded-2xl bg-copper text-base font-bold text-on-copper">
+                أرسل الطلب
+              </button>
             </form>
           ) : (
             <form onSubmit={submit} className="grid gap-3">

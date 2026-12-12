@@ -5,9 +5,17 @@ import { allowFreshRetry, freshOpen } from "@/lib/fresh-load";
 const FALLBACK_MESSAGE = "صار خلل مؤقت. أعد تحميل الصفحة.";
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === "string" && error) return error;
-  return FALLBACK_MESSAGE;
+  const raw =
+    error instanceof Error && error.message
+      ? error.message
+      : typeof error === "string" && error
+        ? error
+        : "";
+  if (!raw) return FALLBACK_MESSAGE;
+  if (/postgres(?:ql)?:\/\/|DATABASE_URL|SESSION_SECRET|ECONNREFUSED|ENOTFOUND|syntax error at or near|violates .* constraint|stack|at\s+\//i.test(raw)) {
+    return FALLBACK_MESSAGE;
+  }
+  return raw.slice(0, 180);
 }
 
 export function AppErrorComponent({ error }: ErrorComponentProps) {

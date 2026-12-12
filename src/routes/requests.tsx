@@ -30,6 +30,7 @@ import { isTimedTrade, TimedTradeBadge } from "@/lib/timed-trade";
 import { ReverseCustomerArrivalCard } from "@/components/reverse-arrival-alert";
 import { OrderOnlinePay } from "@/components/order-online-pay";
 import { useHighlightedOrders } from "@/components/order-fx-overlay";
+import { OfficialIdWarningBanner, useOfficialIdStatus } from "@/components/official-id-notice";
 import { loadRatingHighlights } from "@/lib/rating-ux";
 
 export const Route = createFileRoute("/requests")({
@@ -74,7 +75,16 @@ function CustomerReward() {
 
 function RequestsPage() {
   const hidden = useApp((s) => s.hidden);
+  const role = useApp((s) => s.role);
+  const captain = useApp((s) => s.captain);
   const customerPhone = useApp((s) => s.phone);
+  const activeRole = role === "captain" ? "captain" : "customer";
+  const activePhone = activeRole === "captain" && captain?.phone ? captain.phone : customerPhone;
+  const { status: officialIdStatus } = useOfficialIdStatus(
+    activePhone,
+    activeRole,
+    activeRole === "captain",
+  );
   const all = useApp((s) => s.requests).filter((req) => !hidden.includes(req.id) && !droppedName(req.customerName));
   const [board, setBoard] = useState<"open" | "done" | "cancelled">("open");
   const [now, setNow] = useState(() => Date.now());
@@ -117,6 +127,11 @@ function RequestsPage() {
         </Link>
       </div>
       <CustomerReward />
+      {activeRole === "captain" && officialIdStatus?.showWarning && (
+        <div className="mt-3">
+          <OfficialIdWarningBanner status={officialIdStatus} />
+        </div>
+      )}
       <CaptainHold />
       <div className="mt-3 grid grid-cols-3 gap-2">
         <button type="button" onClick={() => setBoard("open")} className={board === "open" ? "harfaa-tap h-12 rounded-2xl bg-[#10233d] text-sm font-bold text-white shadow-xs" : "harfaa-tap h-12 rounded-2xl bg-paper text-sm font-bold text-ink ring-1 ring-line"}>
@@ -349,12 +364,12 @@ function RequestsPage() {
                   {(req.status === "done" || req.status === "cancelled") && (
                     <Dispute id={req.id} role="customer" status={req.status} by={req.disputeBy} reason={req.disputeReason} state={req.disputeState} />
                   )}
-                  {(req.makerId || req.makerPhone || req.status === "accepted" || req.status === "arrived" || req.status === "working" || req.status === "done" || req.status === "cancelled") && (
+                  {req.status !== "sent" && (
                     <DisputeGuardPanel
                       orderId={req.id}
                       role="customer"
                       phone={customerPhone}
-                      quotedAmount={Number(req.earned ?? req.quote ?? 0)}
+                      quotedAmount={Number(req.earned || req.quote || 0)}
                     />
                   )}
                   {req.failReason && <p className="mt-1 text-sm text-stone">{req.failReason}</p>}

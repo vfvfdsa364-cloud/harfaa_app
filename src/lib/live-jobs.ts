@@ -1,8 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { withoutOldTrip } from "@/lib/trip-keep";
 import { cleanBids, type PriceBid } from "@/lib/deal";
-import { asDinar } from "@/lib/format";
+import { asDinar, billUnit, meterDue } from "@/lib/format";
 import { stampLife } from "@/lib/order-life";
+import { canFinishStage } from "@/lib/finish-stage";
+import { distanceFareTrade } from "@/lib/order-status";
+import { TRADES } from "@/data/catalog";
 
 export type LiveJob = {
   id: string;
@@ -192,16 +195,87 @@ async function ready(sql: Awaited<ReturnType<typeof import("@/lib/db").getSql>>)
 
 const STAGE_RANK = ["confirm", "offer", "ask", "fee", "go", "arrived", "pay", "work"];
 
-function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
+function computeAuthoritativeEarned(prev: LiveJob, quote: number | null, now = Date.now()) {
+  if (prev.earned != null && Number.isFinite(Number(prev.earned)) && Number(prev.earned) > 0) {
+    return Number(prev.earned);
+  }
+  const safeQuote = Math.max(0, Math.round(Number(quote ?? prev.quote) || 0));
+  if (distanceFareTrade(prev.tradeId)) return safeQuote;
+  if (!prev.workAt) return safeQuote;
+  const rawUnit = TRADES.find((item) => item.id === prev.tradeId)?.unit ?? "";
+  const unit = billUnit(rawUnit, prev.byTime);
+  const pausedMs = Math.max(0, Math.round(Number(prev.pausedMs) || 0));
+  return meterDue(safeQuote, unit, prev.workAt, prev.finishedAt || now, pausedMs, 0, prev.cityId).money;
+}
+
+export function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
   if (prev.status === "cancelled" || (prev.status === "done" && next.status !== "done")) return prev;
+  const fromCaptain = next.touch === "captain";
+  if (prev.status === "done") {
+    // Completed jobs are immutable except single-write party ratings or opening an unstarted dispute
+    const rating = prev.rating != null ? prev.rating : !fromCaptain ? next.rating ?? prev.rating : prev.rating;
+    const guestRating = prev.guestRating != null ? prev.guestRating : fromCaptain ? next.guestRating ?? prev.guestRating ?? null : prev.guestRating ?? null;
+    let disputeBy = prev.disputeBy;
+    let disputeReason = prev.disputeReason;
+    let disputeState = prev.disputeState;
+    if (!prev.disputeState && next.disputeState === "open" && next.disputeReason) {
+      disputeBy = fromCaptain ? "captain" : "customer";
+      disputeReason = next.disputeReason;
+      disputeState = "open";
+    } else if (prev.disputeState === "open" && next.disputeState === "agreed") {
+      const actorRole = fromCaptain ? "captain" : "customer";
+      if (prev.disputeBy && prev.disputeBy !== actorRole) {
+        disputeState = "agreed";
+      }
+    }
+    return {
+      ...prev,
+      rating,
+      guestRating,
+      disputeBy,
+      disputeReason,
+      disputeState,
+      updatedAt: Date.now(),
+    };
+  }
   const prevRank = STAGE_RANK.indexOf(prev.stage);
   const nextRank = STAGE_RANK.indexOf(next.stage);
   const stage = nextRank >= prevRank ? next.stage : prev.stage;
   const soft = prev.status === "searching" || prev.status === "offered";
-  const status = next.status === "new" && prev.status !== "new" && !soft ? prev.status : next.status;
-  const fromCaptain = next.touch === "captain";
-  const closed = next.status === "done" || next.status === "cancelled";
-  const locked = prevRank >= STAGE_RANK.indexOf("go");
+  let status = next.status === "new" && prev.status !== "new" && !soft ? prev.status : next.status;
+  if (status === "done") {
+    const canEndAsRide = fromCaptain && distanceFareTrade(prev.tradeId) && prev.status === "accepted" && (canFinishStage(prev.stage) || Boolean(prev.workAt));
+    const canEndFromCustomer = !fromCaptain && (prev.status === "accepted" || prev.status === "arrived" || prev.status === "working") && (canFinishStage(prev.stage) || Boolean(prev.workAt) || prev.life === "CAPTAIN_COMPLETED");
+    const alreadyServerConfirmed = Boolean(prev.confirmedBy && prev.confirmedAt);
+    if (!canEndAsRide && !canEndFromCustomer && !alreadyServerConfirmed) {
+      status = prev.status;
+    }
+  }
+  const closed = status === "done" || status === "cancelled";
+  const locked = prevRank >= STAGE_RANK.indexOf("go") || prev.paidOnline === true;
+  const authoritativeQuote = locked ? prev.quote : next.quote ?? prev.quote;
+  const authoritativeEarned =
+    status === "done"
+      ? computeAuthoritativeEarned(prev, authoritativeQuote)
+      : prev.earned ?? null;
+
+  const rating = status === "done" && prev.rating == null && !fromCaptain ? next.rating ?? null : prev.rating ?? null;
+  const guestRating = status === "done" && prev.guestRating == null && fromCaptain ? next.guestRating ?? null : prev.guestRating ?? null;
+
+  let disputeBy = prev.disputeBy;
+  let disputeReason = prev.disputeReason;
+  let disputeState = prev.disputeState;
+  if (prev.disputeState === "admin") {
+    disputeState = "admin";
+  } else if (!prev.disputeState && next.disputeState === "open" && next.disputeReason) {
+    disputeBy = fromCaptain ? "captain" : "customer";
+    disputeReason = next.disputeReason;
+    disputeState = "open";
+  } else if (prev.disputeState === "open" && next.disputeState === "agreed") {
+    const actorRole = fromCaptain ? "captain" : "customer";
+    if (prev.disputeBy && prev.disputeBy !== actorRole) disputeState = "agreed";
+  }
+
   return stampLife(prev, {
     ...prev,
     ...next,
@@ -213,12 +287,12 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     deviceLng: closed ? null : fromCaptain ? prev.deviceLng ?? null : next.deviceLng ?? prev.deviceLng ?? null,
     captainLat: fromCaptain ? next.captainLat ?? prev.captainLat : prev.captainLat ?? next.captainLat,
     captainLng: fromCaptain ? next.captainLng ?? prev.captainLng : prev.captainLng ?? next.captainLng,
-    quote: next.quote ?? prev.quote,
+    quote: authoritativeQuote,
     hardship: locked ? Boolean(prev.hardship) : next.touch === "captain" ? Boolean(next.hardship) : Boolean(prev.hardship || next.hardship),
     offer: next.touch === "captain" ? Math.min(50, Math.max(0, Math.round(Number(next.offer) || 0))) : prev.offer ?? 0,
-    rating: prev.rating != null ? prev.rating : next.rating ?? prev.rating,
-    guestRating: prev.guestRating != null ? prev.guestRating : next.guestRating ?? prev.guestRating ?? null,
-    prize: next.prize ?? prev.prize ?? null,
+    rating,
+    guestRating,
+    prize: prev.prize ?? null,
     feeRef: prev.paidOnline ? prev.feeRef || "" : next.feeRef || prev.feeRef || "",
     paidOnline: prev.paidOnline === true ? true : undefined,
     paidOnlineAmount: prev.paidOnlineAmount,
@@ -226,18 +300,18 @@ function mergeLive(prev: LiveJob, next: LiveJob): LiveJob {
     paidOnlineFee: prev.paidOnlineFee,
     paidOnlineAt: prev.paidOnlineAt,
     entry: Boolean(next.entry || prev.entry),
-    workAt: next.workAt ?? prev.workAt ?? null,
+    workAt: prev.workAt ?? next.workAt ?? null,
     pausedAt: next.pausedAt ?? prev.pausedAt ?? null,
-    pausedMs: next.pausedMs ?? prev.pausedMs ?? 0,
-    earned: next.earned ?? prev.earned ?? null,
-    byTime: next.byTime ?? prev.byTime,
-    closing: next.closing ?? prev.closing,
-    customerEnd: next.customerEnd ?? prev.customerEnd,
-    disputeBy: next.disputeBy ?? prev.disputeBy,
-    disputeReason: next.disputeReason || prev.disputeReason,
-    disputeState: next.disputeState || prev.disputeState,
+    pausedMs: Math.max(prev.pausedMs ?? 0, next.pausedMs ?? 0),
+    earned: authoritativeEarned,
+    byTime: prev.workAt ? prev.byTime : next.byTime ?? prev.byTime,
+    closing: fromCaptain && !distanceFareTrade(prev.tradeId) ? prev.closing : next.closing ?? prev.closing,
+    customerEnd: fromCaptain ? prev.customerEnd : next.customerEnd ?? prev.customerEnd,
+    disputeBy,
+    disputeReason,
+    disputeState,
     cue: next.cue || prev.cue,
-    bids: next.bids && next.bids.length > 0 ? next.bids : prev.bids,
+    bids: locked ? prev.bids : next.bids && next.bids.length > 0 ? next.bids : prev.bids,
     rig: next.rig || prev.rig || "",
     meet: next.meet === "captain" || next.meet === "shop" ? next.meet : prev.meet,
     phone: closed ? "" : prev.phone || next.phone,
@@ -314,15 +388,10 @@ export const pushLiveJob = createServerFn({ method: "POST" })
     const prev = prevRows[0]?.payload ? (JSON.parse(prevRows[0].payload) as LiveJob) : null;
     const acceptedCaptain = String((prevRows[0] as { accepted_captain?: string } | undefined)?.accepted_captain ?? "").replace(/\s/g, "");
     if (!prev && data.touch !== "captain") {
-      if (actor.role !== "owner") {
-        const { readAppPowerState } = await import("@/lib/app-power.server");
-        const power = await readAppPowerState(sql);
-        if (power.safeMode) {
-          throw new Error("التطبيق في الوضع الآمن مؤقتاً لحماية البيانات. لوحة المالك متاحة للمراجعة.");
-        }
-      }
       const { accountHold } = await import("@/lib/access.server");
       if (actor.role !== "owner" && await accountHold(sql, actor.phone, "customer")) throw new Error("حسابك قيد المراجعة");
+      const { assertOfficialNationalIdAllowedServer } = await import("@/lib/official-id-guard.server");
+      if (actor.role !== "owner") await assertOfficialNationalIdAllowedServer(sql, actor.phone, actor.role);
     }
     if (prev && !involved(prev, data)) throw new Error("لا تملك هذا الطلب");
     if (actor.role === "captain" && data.status === "accepted" && prev?.status !== "accepted") {
@@ -331,7 +400,19 @@ export const pushLiveJob = createServerFn({ method: "POST" })
       const wallet = await sql<{ balance: number }>`select balance from captain_wallet where phone = ${actor.phone}`;
       if (Number(wallet[0]?.balance ?? 0) <= 0) throw new Error("الحساب مقفل حتى تشحن الرصيد.");
     }
-    const row = withoutOldTrip(prev ? mergeLive(prev, data) : { ...data, updatedAt: Date.now() });
+    const row = withoutOldTrip(
+      prev
+        ? mergeLive(prev, data)
+        : {
+            ...data,
+            status: data.status === "done" ? "new" : data.status,
+            earned: null,
+            rating: null,
+            guestRating: null,
+            prize: null,
+            updatedAt: Date.now(),
+          },
+    );
     row.updatedAt = Date.now();
     const { assertCanUse } = await import("@/lib/bans.server");
     await assertCanUse(sql, row.phone, row.ownerPhone ?? "");
@@ -351,6 +432,10 @@ export const pushLiveJob = createServerFn({ method: "POST" })
               ? prevMaker
               : "";
     await withTransaction(async (tx) => {
+      if (row.status === "done" && prev?.status !== "done") {
+        const { assertOrderCanCloseServer } = await import("@/lib/harfaa-dispute-guard.server");
+        await assertOrderCanCloseServer(tx, row.id);
+      }
       await chargeJob(tx, {
         id: row.id,
         phone: String(row.makerId ?? ""),

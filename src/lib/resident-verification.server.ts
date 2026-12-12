@@ -5,12 +5,12 @@ export const MAX_VERIFICATION_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 export const SIGNED_URL_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const FOREIGN_IMAGE_PRUNE_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
-export type VerificationSlot = "passport" | "residency" | "selfie";
+export type VerificationSlot = "passport" | "residency" | "selfie" | "national_id";
 export type NationalityType = "iraqi" | "foreign";
 export type VerificationStatus = "pending" | "approved" | "rejected";
 export type AllowedImageMime = "image/jpeg" | "image/png" | "image/webp";
 
-const VAULT_PATH_RE = /^vault:\/\/resident\/[a-f0-9]{16,32}\/(passport|residency|selfie)\.(jpg|png|webp)$/;
+const VAULT_PATH_RE = /^vault:\/\/resident\/[a-f0-9]{16,32}\/(passport|residency|selfie|national_id)\.(jpg|png|webp)$/;
 
 let cachedDbSecret = "";
 
@@ -335,6 +335,7 @@ export async function storePrivateVerificationFile(
   await sql`
     delete from private_verification_files f
     where f.created_at < ${now - 24 * 60 * 60 * 1000}
+      and f.slot <> 'national_id'
       and not exists (
         select 1 from user_verifications u
         where u.passport_image_path = f.storage_path

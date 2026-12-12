@@ -1,3 +1,5 @@
+import { sealLocalEnvelope, unsealLocalEnvelope } from "@/lib/local-vault";
+
 export function toIraqiPhone(value: unknown) {
   let digits = String(value ?? "").replace(/\D/g, "");
   if (digits.startsWith("00964")) digits = digits.slice(5);
@@ -12,7 +14,9 @@ export function isIraqiPhone(phone: string) {
 
 export function rememberedCaptainPhone() {
   try {
-    return (localStorage.getItem("harfaa-captain-number") || "").replace(/\s/g, "");
+    const raw = localStorage.getItem("harfaa-captain-number");
+    const plain = raw ? unsealLocalEnvelope(raw) : "";
+    return (plain || "").replace(/\s/g, "");
   } catch {
     return "";
   }
@@ -21,7 +25,7 @@ export function rememberedCaptainPhone() {
 export function rememberCaptainPhone(phone: string) {
   const clean = phone.replace(/\s/g, "");
   try {
-    if (isIraqiPhone(clean)) localStorage.setItem("harfaa-captain-number", clean);
+    if (isIraqiPhone(clean)) localStorage.setItem("harfaa-captain-number", sealLocalEnvelope(clean));
     else localStorage.removeItem("harfaa-captain-number");
   } catch {
     /* النسخة المنفصلة تبقى اختيارية */

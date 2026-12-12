@@ -1,3 +1,5 @@
+import { unsealLocalEnvelope } from "@/lib/local-vault";
+
 const BOUND_CAPTAIN = "harfaa-bound-captain";
 const CUSTOMER_SLOT = "harfaa-device-key";
 const CAPTAIN_SLOT = "harfaa-device-key-captain";
@@ -12,13 +14,21 @@ function makeKey() {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function storedCustomerPhone() {
+function storedCustomerState(): { phone?: string; role?: string } | null {
   try {
-    const phone = String(JSON.parse(localStorage.getItem("harfaa-customer-v1") || "{}")?.state?.phone ?? "").replace(/\s/g, "");
-    return /^07\d{9}$/.test(phone);
+    const raw = localStorage.getItem("harfaa-customer-v1");
+    if (!raw) return null;
+    const plain = unsealLocalEnvelope(raw);
+    if (!plain) return null;
+    return (JSON.parse(plain) as { state?: { phone?: string; role?: string } })?.state ?? null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function storedCustomerPhone() {
+  const phone = String(storedCustomerState()?.phone ?? "").replace(/\s/g, "");
+  return /^07\d{9}$/.test(phone);
 }
 
 function edition(kind?: "customer" | "captain") {
@@ -29,11 +39,7 @@ function edition(kind?: "customer" | "captain") {
   const path = location.pathname;
   if (path.startsWith("/captain")) return "captain" as const;
   if (path === "/" || path.startsWith("/c/") || path.startsWith("/requests") || path.startsWith("/saved") || path.startsWith("/m/") || path.startsWith("/sub") || path.startsWith("/chats")) return "customer" as const;
-  try {
-    return JSON.parse(localStorage.getItem("harfaa-customer-v1") || "{}")?.state?.role === "captain" ? "captain" as const : "customer" as const;
-  } catch {
-    return "customer" as const;
-  }
+  return storedCustomerState()?.role === "captain" ? "captain" as const : "customer" as const;
 }
 
 export function deviceKey(kind?: "customer" | "captain") {

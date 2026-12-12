@@ -1,5 +1,7 @@
 /** مسودة الاستمارة وملف المستخدم. لا يمس الطلبات ولا مسارها. */
 
+import { sealLocalEnvelope, unsealLocalEnvelope } from "@/lib/local-vault";
+
 const CAPTAIN_DRAFT = "harfaa-draft-captain";
 const CUSTOMER_DRAFT = "harfaa-draft-customer";
 const PAPERS_DRAFT = "harfaa-draft-papers";
@@ -100,7 +102,9 @@ function read<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    return JSON.parse(raw) as T;
+    const plain = unsealLocalEnvelope(raw);
+    if (!plain) return null;
+    return JSON.parse(plain) as T;
   } catch {
     return null;
   }
@@ -109,7 +113,7 @@ function read<T>(key: string): T | null {
 function write(key: string, value: unknown) {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, sealLocalEnvelope(JSON.stringify(value)));
   } catch {
     /* الذاكرة ممتلئة لا تمسح الملف المحفوظ */
   }

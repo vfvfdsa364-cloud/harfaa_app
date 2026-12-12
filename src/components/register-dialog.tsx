@@ -45,6 +45,7 @@ export function RegisterDialog() {
   const [sending, setSending] = useState(false);
   const [againAt, setAgainAt] = useState(0);
   const [, setClock] = useState(0);
+  const [customerHarfaaCode, setCustomerHarfaaCode] = useState("");
   const [residentState, setResidentState] = useState<ResidentFormState>(createInitialResidentState);
   const draftArmed = useRef(false);
   const customerFields = useRef({ name, phone, email, accepted });
@@ -67,6 +68,7 @@ export function RegisterDialog() {
     setError("");
     setWaiting(false);
     setAgainAt(0);
+    setCustomerHarfaaCode("");
   }, [open, savedName]);
 
   useEffect(() => {
@@ -110,7 +112,10 @@ export function RegisterDialog() {
       return;
     }
     try {
-      await confirmAccess({ data: { phone: clean, code: token, deviceKey: deviceKey("customer"), purpose: "customer" } });
+      const confirmed = await confirmAccess({ data: { phone: clean, code: token, deviceKey: deviceKey("customer"), purpose: "customer" } });
+      if ("harfaaCode" in confirmed && typeof confirmed.harfaaCode === "string" && confirmed.harfaaCode) {
+        setCustomerHarfaaCode(confirmed.harfaaCode);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر إتمام التحقق.");
       return;
@@ -187,6 +192,9 @@ export function RegisterDialog() {
           resident: residentPayload,
         },
       });
+      if ("harfaaCode" in row && typeof row.harfaaCode === "string" && row.harfaaCode) {
+        setCustomerHarfaaCode(row.harfaaCode);
+      }
       if (row.state === "active") {
         setWaiting(false);
         register(name.trim(), clean, place);
@@ -217,6 +225,9 @@ export function RegisterDialog() {
       void deskStatus({ data: { phone: clean, purpose: "customer", deviceKey: deviceKey("customer") } })
         .then((row) => {
           if (stop || done) return;
+          if ("harfaaCode" in row && typeof row.harfaaCode === "string" && row.harfaaCode) {
+            setCustomerHarfaaCode(row.harfaaCode);
+          }
           if (row.state === "rejected") {
             done = true;
             setWaiting(false);
@@ -326,6 +337,14 @@ export function RegisterDialog() {
             >
               {sending ? "جارٍ حفظ الطلب والوثائق…" : waiting && !canResend ? (isForeign ? "قيد المراجعة" : "بانتظار الموافقة") : canResend ? "أعد الإرسال" : "سجّل كزبون"}
             </button>
+            {customerHarfaaCode && (
+              <div className="rounded-xl bg-[#10233d] px-3 py-2 text-white">
+                <p className="text-[11px] font-bold text-[#f0c014]">رمز التعريف الخاص بك في حرفة</p>
+                <p dir="ltr" className="mt-0.5 font-mono text-sm font-extrabold tracking-wider">
+                  {customerHarfaaCode}
+                </p>
+              </div>
+            )}
             {waiting && (
               <p className="text-sm leading-6 text-[#123a66]">
                 {isForeign

@@ -21,6 +21,15 @@ import { reportFault } from "@/lib/faults";
 import { type PriceBid } from "@/lib/deal";
 import { canFinishStage, distanceFareTrade, normalizeLiveStatus } from "@/lib/order-status";
 import type { MatchOfferCard } from "@/lib/match-types";
+import {
+  enqueueOfflineLive,
+  isSealedEnvelope,
+  readOfflineLiveQueue,
+  removeOfflineLive,
+  sealLocalEnvelope,
+  unsealLocalEnvelope,
+  wipeClientSensitiveState,
+} from "@/lib/local-vault";
 
 export const WHEN_OPTIONS = [
   { id: "today", label: "اليوم" },
@@ -549,11 +558,51 @@ function faultText(reason: unknown) {
   return "";
 }
 
-async function sendLive(row: LiveJob) {
+function isTransientNetworkError(message: string) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  return !message || /network|fetch|failed|offline|timeout|aborted|load|اتصال|إنترنت|شبكة|تعذر/i.test(message);
+}
+
+let flushingOffline = false;
+
+export async function flushOfflineLiveQueue() {
+  if (typeof window === "undefined" || flushingOffline) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  const queued = readOfflineLiveQueue<LiveJob>();
+  if (!queued.length) return;
+  flushingOffline = true;
+  try {
+    for (const item of [...queued].reverse()) {
+      const kind = item.row.touch === "captain" ? "captain" : "customer";
+      const key = deviceKey(kind);
+      try {
+        await pushLiveJob({ data: { ...item.row, deviceKey: key } });
+        if (item.startSearchAfterSync) {
+          const cleanPhone = String(item.row.phone || item.row.ownerPhone || "").replace(/\s/g, "");
+          await startSearch({
+            data: { orderId: item.row.id, deviceKey: key, clientKey: item.row.id, phone: cleanPhone },
+          }).catch(() => undefined);
+        }
+        removeOfflineLive(item.id);
+        useApp.setState({ liveError: "" });
+      } catch (reason) {
+        const msg = faultText(reason);
+        if (!isTransientNetworkError(msg)) {
+          removeOfflineLive(item.id);
+        }
+      }
+    }
+  } finally {
+    flushingOffline = false;
+  }
+}
+
+async function sendLive(row: LiveJob, options?: { startSearchAfterSync?: boolean }) {
   const kind = row.touch === "captain" ? "captain" : "customer";
   const push = (key = deviceKey(kind)) => pushLiveJob({ data: { ...row, deviceKey: key } });
   try {
     await push();
+    removeOfflineLive(row.id);
     useApp.setState({ liveError: "" });
   } catch (reason) {
     const message = faultText(reason);
@@ -568,12 +617,18 @@ async function sendLive(row: LiveJob) {
             : deviceKey(kind);
           await resumeAccess({ data: { phone: clean, deviceKey: nextKey } });
           await push(nextKey);
+          removeOfflineLive(row.id);
           useApp.setState({ liveError: "" });
           return;
         } catch {
           /* الجلسة ما رجعت */
         }
       }
+    }
+    if (isTransientNetworkError(message)) {
+      enqueueOfflineLive(row, { startSearchAfterSync: options?.startSearchAfterSync });
+      useApp.setState({ liveError: "انقطع الإنترنت مؤقتاً — حُفظ طلبك وسيُرسل تلقائياً عند عودة الشبكة." });
+      return;
     }
     const customer = kind !== "captain";
     const shown = !message || message.length >= 160 ? "" : customer && /غير معروف/.test(message) ? "" : message;
@@ -730,10 +785,63 @@ export const useApp = create<Store>()(
           liveError: "",
         });
         holdSearch(id);
-        void Promise.resolve(shareLive(job))
-          .then(() => startSearch({ data: { orderId: id, deviceKey: deviceKey(), clientKey: id, phone: draft.phone.replace(/\s/g, "") } }))
+        void Promise.resolve(sendLive({
+          id,
+          tradeId: job.tradeId,
+          cityId: job.cityId,
+          phone: job.phone,
+          ownerPhone: job.phone,
+          customerName: job.customerName,
+          area: job.area,
+          when: job.when,
+          note: job.note,
+          makerId: null,
+          makerName: makerName,
+          urgent: Boolean(job.urgent),
+          pinned: Boolean(job.pinned),
+          receiverName: job.receiverName || "",
+          receiverPhone: job.receiverPhone || "",
+          lat: job.lat,
+          lng: job.lng,
+          deviceLat: get().here?.lat ?? job.lat ?? null,
+          deviceLng: get().here?.lng ?? job.lng ?? null,
+          captainLat: job.captainLat ?? null,
+          captainLng: job.captainLng ?? null,
+          status: job.status,
+          stage: job.stage,
+          quote: job.quote,
+          bids: job.bids ?? [],
+          hardship: Boolean(job.hardship),
+          offer: 0,
+          failReason: job.failReason,
+          rating: job.rating,
+          guestRating: null,
+          prize: null,
+          feeRef: "",
+          entry: false,
+          workAt: null,
+          pausedAt: null,
+          pausedMs: 0,
+          earned: null,
+          byTime: job.byTime,
+          closing: false,
+          customerEnd: false,
+          cue: "",
+          meet: job.meet,
+          touch: "customer",
+          createdAt: job.createdAt,
+          updatedAt: job.createdAt,
+        }, { startSearchAfterSync: true }))
+          .then(() => {
+            if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+            return startSearch({ data: { orderId: id, deviceKey: deviceKey(), clientKey: id, phone: draft.phone.replace(/\s/g, "") } });
+          })
           .catch((reason) => {
             const message = faultText(reason) || "تعذر بدء البحث.";
+            if (isTransientNetworkError(message)) {
+              set({ liveError: "حُفظ طلبك محلياً وسيستكمل البحث تلقائياً فور عودة الإنترنت." });
+              return;
+            }
             set({ liveError: message });
             void reportFault({ data: { message, path: "/requests" } });
           })
@@ -1922,11 +2030,9 @@ export const useApp = create<Store>()(
       },
       clearDevice: () => {
         forgetKept("all");
-        void import("@/lib/device-key").then(({ forgetEdition }) => {
-          forgetEdition("customer");
-          forgetEdition("captain");
-        });
-        try { sessionStorage.removeItem("harfaa-edition"); } catch { /* ignore */ }
+        forgetEdition("customer");
+        forgetEdition("captain");
+        wipeClientSensitiveState();
         set({
           saved: [],
           requests: [],
@@ -1945,10 +2051,15 @@ export const useApp = create<Store>()(
           openOffers: [],
           role: "customer",
           gateOpen: false,
+          qiCard: "",
+          liveError: "",
         });
       },
       eraseLocal: () => {
         forgetKept("all");
+        forgetEdition("customer");
+        forgetEdition("captain");
+        wipeClientSensitiveState();
         set({
           customerName: "",
           phone: "",
@@ -1958,9 +2069,12 @@ export const useApp = create<Store>()(
           captainJobs: [],
           openOffers: [],
           payments: [],
+          topUps: [],
           saved: [],
           role: "customer",
           gateOpen: false,
+          qiCard: "",
+          liveError: "",
         });
       },
       locate: async (force) => {
@@ -1987,21 +2101,23 @@ export const useApp = create<Store>()(
       storage: createJSONStorage(() => ({
         getItem: (name) => {
           try {
-            const raw = localStorage.getItem(name) ?? (name === "harfaa-customer-v1" ? localStorage.getItem("fursa-customer-v1") : null);
+            const storedRaw = localStorage.getItem(name) ?? (name === "harfaa-customer-v1" ? localStorage.getItem("fursa-customer-v1") : null);
             if (name === "harfaa-customer-v1") {
               try {
-                const old = localStorage.getItem("fursa-customer-v1");
+                const old = unsealLocalEnvelope(localStorage.getItem("fursa-customer-v1"));
                 if (old?.includes("qiCard")) {
                   const parsed = JSON.parse(old) as { state?: { qiCard?: string } };
                   if (parsed.state && "qiCard" in parsed.state) {
                     delete parsed.state.qiCard;
-                    localStorage.setItem("fursa-customer-v1", JSON.stringify(parsed));
+                    localStorage.setItem("fursa-customer-v1", sealLocalEnvelope(JSON.stringify(parsed)));
                   }
                 }
               } catch {
                 /* المفتاح القديم يُترك إذا تعذر قراءته */
               }
             }
+            if (!storedRaw) return null;
+            const raw = unsealLocalEnvelope(storedRaw);
             if (!raw) return null;
             const data = JSON.parse(raw) as {
               state?: {
@@ -2011,7 +2127,7 @@ export const useApp = create<Store>()(
                 payments?: { feeAccount?: string; reference?: string; method?: string }[];
               };
             };
-            let dirty = false;
+            let dirty = !isSealedEnvelope(storedRaw);
             if (data.state && "qiCard" in data.state) {
               delete data.state.qiCard;
               dirty = true;
@@ -2054,9 +2170,10 @@ export const useApp = create<Store>()(
                 }
               }
             }
-            if (!dirty) return raw;
             const slim = JSON.stringify(data);
-            localStorage.setItem(name, slim);
+            if (dirty) {
+              localStorage.setItem(name, sealLocalEnvelope(slim));
+            }
             return slim;
           } catch {
             try {
@@ -2069,8 +2186,8 @@ export const useApp = create<Store>()(
         },
         setItem: (name, value) => {
           try {
-            localStorage.setItem(name, value);
             rememberPersist(value);
+            localStorage.setItem(name, sealLocalEnvelope(value));
           } catch {
             /* الذاكرة ممتلئة لا توقف التطبيق */
           }
@@ -2183,4 +2300,10 @@ if (typeof window !== "undefined") {
       }).catch(() => undefined);
     }
   });
+  window.addEventListener("online", () => {
+    void flushOfflineLiveQueue();
+  });
+  setTimeout(() => {
+    void flushOfflineLiveQueue();
+  }, 1500);
 }

@@ -67,7 +67,7 @@ export function isAttackUrl(pathname: string, search = "") {
   } catch {
     /* أبقِ النص كما وصل */
   }
-  return /(<\s*script|union\s+select|\/etc\/passwd|\/etc\/shadow|php:\/\/|information_schema|\b(?:sleep|benchmark)\s*\(|\.\.\/|%2e%2e)/i.test(raw);
+  return /(<\s*script|union\s+select|\/etc\/passwd|\/etc\/shadow|php:\/\/|information_schema|\b(?:sleep|benchmark)\s*\(|\.\.\/|%2e%2e|(?:'|%27)\s*(?:or|and)\s+['"\w\d]+\s*=\s*['"\w\d]+|;\s*(?:drop|truncate|delete|alter)\s+table\b)/i.test(raw);
 }
 
 export function isScanner(userAgent: string) {
@@ -80,7 +80,7 @@ export function requestBudget(pathname: string) {
   if (path === "/api/verification-upload") return { limit: 18, windowMs: 60_000 };
   if (path === "/api/owner/verification-file") return { limit: 60, windowMs: 60_000 };
   if (path === "/owner" || path.startsWith("/owner/") || path === "/owner-action" || path === "/review" || path.startsWith("/review/")) return { limit: 12, windowMs: 60_000 };
-  if (/ownerLogin|unlockReview|requestAccessCode|confirmAccess|eraseAccount|requestDeleteCode|mintVoucher|startZaincash|startWalletTopup|startAsiaTopup|confirmAsiaTopup|redeemVoucher|revealCard|startSearch|heartbeat|submitCaptainIdentityProfile|sendMySupportMessage|decideOwnerCaptainIdentityForm|replyOwnerSupportThread|submitResidentVerification|decideResidentVerification/i.test(path)) {
+  if (/ownerLogin|unlockReview|requestAccessCode|confirmAccess|eraseAccount|requestDeleteCode|mintVoucher|startZaincash|startWalletTopup|startAsiaTopup|confirmAsiaTopup|redeemVoucher|revealCard|startSearch|heartbeat|submitCaptainIdentityProfile|sendMySupportMessage|decideOwnerCaptainIdentityForm|replyOwnerSupportThread|submitResidentVerification|decideResidentVerification|submitMyOfficialNationalId|decideOwnerOfficialId/i.test(path)) {
     return { limit: 8, windowMs: 60_000 };
   }
   if (path.startsWith("/_serverFn/")) return { limit: 6000, windowMs: 60_000 };

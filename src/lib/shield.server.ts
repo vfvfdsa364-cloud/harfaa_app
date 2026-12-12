@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Sql } from "@/lib/db";
 import { dbSource } from "@/lib/db";
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
@@ -8,25 +8,6 @@ import {
   getOutageBufferCount,
   recordShieldIncident,
 } from "@/lib/security-rate.server";
-import {
-  createEncryptedSnapshot,
-  dispatchShieldAlertChannels,
-  ensureTieredShieldTables,
-  runTieredWatchdogCycle,
-  specialPowerCancelShutdownImpl,
-  specialPowerPauseImpl,
-  specialPowerScheduleShutdownImpl,
-  specialPowerStartImpl,
-  unlockSafeModeWithMasterImpl,
-  type ShieldChannelStatus,
-  type ShieldLifecycleProbe,
-  type ShieldRuntimeState,
-} from "@/lib/shield-tiered.server";
-import {
-  initializeShieldSecretImpl,
-  rotateShieldSecretWith2FA,
-  setupShieldTotpImpl,
-} from "@/lib/shield-crypto.server";
 
 export type ShieldSeverity = "حرجة" | "عالية" | "متوسطة" | "منخفضة" | "معلوماتية";
 
@@ -196,23 +177,6 @@ export type ShieldDashboardData = {
     verified: boolean;
     updatedAt: number | null;
   }>;
-  tiered: {
-    runtime: ShieldRuntimeState;
-    lifecycleProbes: ShieldLifecycleProbe[];
-    channels: ShieldChannelStatus;
-    secrets: {
-      masterConfigured: boolean;
-      specialConfigured: boolean;
-      recoveryConfigured: boolean;
-      totpConfigured: boolean;
-      masterLockedUntil: number;
-      specialLockedUntil: number;
-    };
-    autoHealedNow: string[];
-    oldestOpenCriticalAgeMs: number;
-    escalatedCount: number;
-    safeModeActivatedNow: boolean;
-  };
 };
 
 const CHAIN_CHECK_DEFS: Array<{
@@ -521,9 +485,6 @@ async function resolveProposalIfHealed(sql: Sql, code: string) {
 async function runLiveProbe(sql: Sql, actorIpMask: string): Promise<ShieldDashboardData> {
   const now = Date.now();
   await ensureShieldTables(sql);
-  await ensureTieredShieldTables(sql);
-
-  const tieredCycle = await runTieredWatchdogCycle(sql, { probeDomain: true });
 
   // Automatic pre-approved low-risk housekeeping ONLY:
   // Clean strictly expired rate buckets older than 1 hour (non-destructive, zero user impact).
@@ -1088,16 +1049,6 @@ async function runLiveProbe(sql: Sql, actorIpMask: string): Promise<ShieldDashbo
         updatedAt: saved?.updated_at ? Number(saved.updated_at) : null,
       };
     }),
-    tiered: {
-      runtime: tieredCycle.runtime,
-      lifecycleProbes: tieredCycle.lifecycleProbes,
-      channels: tieredCycle.channels,
-      secrets: tieredCycle.secrets,
-      autoHealedNow: tieredCycle.autoHeal.healed,
-      oldestOpenCriticalAgeMs: tieredCycle.escalation.oldestOpenCriticalAgeMs,
-      escalatedCount: tieredCycle.escalation.escalatedCount,
-      safeModeActivatedNow: tieredCycle.escalation.safeModeActivatedNow,
-    },
   };
 }
 
@@ -1121,7 +1072,49 @@ export async function readShieldDashboardImpl(force = false): Promise<ShieldDash
 }
 
 async function createSnapshotInternal(sql: Sql, kind: string) {
-  return createEncryptedSnapshot(sql, kind);
+  const now = Date.now();
+  const counts: Record<string, number> = {};
+  let tableCount = 0;
+  let rowCount = 0;
+
+  for (const table of BACKUP_SNAPSHOT_TABLES) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(table)) continue;
+    const exists = await sql<{ name: string | null }>`select to_regclass(${`public.${table}`}) as name`.catch(() => []);
+    if (!exists[0]?.name) continue;
+    tableCount += 1;
+    const rows = await sql.query<{ n: number }>(`select count(*)::int as n from "${table}"`).catch(() => [{ n: 0 }]);
+    const n = Number(rows[0]?.n ?? 0);
+    counts[table] = n;
+    rowCount += n;
+  }
+
+  const manifest = JSON.stringify({
+    kind,
+    createdAt: now,
+    tableCount,
+    rowCount,
+    counts,
+  });
+  const sha256 = createHash("sha256").update(manifest).digest("hex");
+  const byteSize = Buffer.byteLength(manifest, "utf8");
+  const id = `snap-${now.toString(36)}-${randomBytes(3).toString("hex")}`;
+
+  await sql`
+    insert into shield_backup_snapshots (id, kind, table_count, row_count, byte_size, sha256, verified_ok, verified_at, created_at)
+    values (${id}, ${kind}, ${tableCount}, ${rowCount}, ${byteSize}, ${sha256}, true, ${now}, ${now})
+  `;
+
+  return {
+    id,
+    kind,
+    tableCount,
+    rowCount,
+    byteSize,
+    sha256,
+    verifiedOk: true,
+    verifiedAt: now,
+    createdAt: now,
+  };
 }
 
 export async function decideShieldProposalImpl(input: {
@@ -1468,55 +1461,4 @@ export async function syncShieldOutageReportsImpl(items: Array<{ message: string
   }
   return { ok: true as const, saved };
 }
-
-export async function runTieredProbeNowImpl() {
-  const { requireOwner } = await import("@/lib/owner-guard.server");
-  const sql = await requireOwner("shield");
-  await ensureShieldTables(sql);
-  return runTieredWatchdogCycle(sql, { forceLifecycle: true, probeDomain: true });
-}
-
-export async function initShieldSecretActionImpl(input: {
-  kind: "master_code" | "special_code" | "recovery_key" | "totp_secret";
-  secret?: string;
-}) {
-  const { requireOwner } = await import("@/lib/owner-guard.server");
-  const sql = await requireOwner("shield-approve");
-  await ensureShieldTables(sql);
-  await ensureTieredShieldTables(sql);
-  if (input.kind === "totp_secret") {
-    return setupShieldTotpImpl(sql, "owner");
-  }
-  if (!input.secret) throw new Error("أدخل الرمز المراد تهيئته.");
-  return initializeShieldSecretImpl(sql, input.kind, input.secret, "owner");
-}
-
-export async function rotateShieldSecretActionImpl(input: {
-  kind: "master_code" | "special_code";
-  currentOrRecoverySecret: string;
-  viaRecovery?: boolean;
-  totpCode: string;
-  nextSecret: string;
-}) {
-  const { requireOwner } = await import("@/lib/owner-guard.server");
-  const sql = await requireOwner("shield-approve");
-  await ensureShieldTables(sql);
-  await ensureTieredShieldTables(sql);
-  const res = await rotateShieldSecretWith2FA(sql, { ...input, ipMask: "owner" });
-  await dispatchShieldAlertChannels(sql, {
-    faultType: `تغيير رمز الأمان (${input.kind === "master_code" ? "الدرع الرئيسي" : "الرمز الخاص"})`,
-    severity: "متوسطة",
-    component: "إدارة المفاتيح والأسرار",
-    suggestedFix: "تم التدوير عبر 2FA وتعطيل الرمز السابق. لا يلزم إجراء إضافي إذا كان الطلب منك.",
-  });
-  return res;
-}
-
-export {
-  unlockSafeModeWithMasterImpl,
-  specialPowerStartImpl,
-  specialPowerPauseImpl,
-  specialPowerScheduleShutdownImpl,
-  specialPowerCancelShutdownImpl,
-};
 

@@ -19,6 +19,9 @@ import { enableCaptainPush } from "@/lib/wake-push";
 import { useBoardCopy } from "@/lib/board-copy";
 import { wazeNav } from "@/lib/geo";
 import { captainFormWarn } from "@/lib/form-warn";
+import { OfficialIdWarningBanner, useOfficialIdStatus } from "@/components/official-id-notice";
+import { captainDeviceKey, deviceKey } from "@/lib/device-key";
+import { readMyHarfaaCode } from "@/lib/harfaa-code";
 
 export function CaptainHome() {
   const captain = useApp((s) => s.captain);
@@ -155,6 +158,23 @@ function Board({ captain }: { captain: CaptainProfile }) {
   const jobs = useApp((s) => s.captainJobs).filter((job) => job.status !== "new" && sameTrade(job.tradeId, captain.tradeId));
   const hidden = useApp((s) => s.hidden);
   const setAvailable = useApp((s) => s.setAvailable);
+  const { status: officialIdStatus } = useOfficialIdStatus(captain.phone, "captain");
+  const [harfaaCode, setHarfaaCode] = useState("");
+  useEffect(() => {
+    let stop = false;
+    void captainDeviceKey(captain.phone)
+      .catch(() => deviceKey("captain"))
+      .then((key) =>
+        readMyHarfaaCode({ data: { phone: captain.phone, role: "captain", deviceKey: key } }),
+      )
+      .then((res) => {
+        if (!stop && res.code) setHarfaaCode(res.code);
+      })
+      .catch(() => undefined);
+    return () => {
+      stop = true;
+    };
+  }, [captain.phone]);
   const trade = tradeById(captain.tradeId);
   const copy = useBoardCopy();
   const visible = jobs.filter((job) => job.status !== "done" && !hidden.includes(job.id) && !droppedName(job.customerName));
@@ -167,6 +187,11 @@ function Board({ captain }: { captain: CaptainProfile }) {
     <Shell>
       <DayNote role="captain" />
       <FormAlert text={captainFormWarn(captain)} />
+      {officialIdStatus?.showWarning && (
+        <div className="mb-3">
+          <OfficialIdWarningBanner status={officialIdStatus} compact />
+        </div>
+      )}
       <CaptainReadiness />
       <section className="overflow-hidden rounded-2xl bg-[#1c1712] text-[#fff8f4] shadow-sm">
         <div className="flex items-center justify-between gap-3 p-3">
@@ -178,7 +203,14 @@ function Board({ captain }: { captain: CaptainProfile }) {
             )}
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold leading-tight">{captain.name}</h1>
-              <p className="truncate text-xs text-white/70">{trade?.name ?? copy.trade}</p>
+              <p className="truncate text-xs text-white/70">
+                {trade?.name ?? copy.trade}
+                {harfaaCode ? (
+                  <span dir="ltr" className="ms-1.5 font-mono font-bold text-[#f0c014]">
+                    · {harfaaCode}
+                  </span>
+                ) : null}
+              </p>
             </div>
           </div>
           <button
@@ -227,6 +259,26 @@ export function CaptainDesk() {
   const setOffer = useApp((s) => s.setOffer);
   const jobRows = useApp((s) => s.captainJobs);
   const [offerOpen, setOfferOpen] = useState(false);
+  const [harfaaCode, setHarfaaCode] = useState("");
+  const [maskedNid, setMaskedNid] = useState("");
+  useEffect(() => {
+    if (!captain?.phone) return;
+    let stop = false;
+    void captainDeviceKey(captain.phone)
+      .catch(() => deviceKey("captain"))
+      .then((key) =>
+        readMyHarfaaCode({ data: { phone: captain.phone, role: "captain", deviceKey: key } }),
+      )
+      .then((res) => {
+        if (stop) return;
+        if (res.code) setHarfaaCode(res.code);
+        if (res.maskedNationalId) setMaskedNid(res.maskedNationalId);
+      })
+      .catch(() => undefined);
+    return () => {
+      stop = true;
+    };
+  }, [captain?.phone]);
   if (!captain) return null;
   const jobs = jobRows.filter((job) => job.status !== "new" && sameTrade(job.tradeId, captain.tradeId));
   const visible = jobs.filter((job) => job.status !== "done" && !hidden.includes(job.id) && !droppedName(job.customerName));
@@ -243,6 +295,20 @@ export function CaptainDesk() {
         <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">بياناتي</summary>
         <div className="border-t border-white/10 px-4 py-3 text-sm">
           <p className="text-white/70">{yearsLabel(captain.years)} · من {iqd(captain.price)} · مستوى {arNum(captain.level ?? 1)}</p>
+          {(harfaaCode || maskedNid) && (
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              {harfaaCode && (
+                <span className="rounded-lg bg-white/10 px-2 py-1 font-bold text-[#f0c014]">
+                  رمز التعريف: <span dir="ltr" className="font-mono">{harfaaCode}</span>
+                </span>
+              )}
+              {maskedNid && (
+                <span className="rounded-lg bg-white/10 px-2 py-1 text-white/85">
+                  الرقم الوطني: <span dir="ltr" className="font-mono">{maskedNid}</span>
+                </span>
+              )}
+            </div>
+          )}
           <p className="mt-1 text-xs text-white/60">رقمك مخفي بعد التسجيل. الاتصال من داخل الطلب فقط.</p>
           <div className="mt-3 grid grid-cols-3 border-t border-white/10">
             <HeroStat label="جديدة" value={String(fresh.length)} />

@@ -11,6 +11,7 @@ const CODE_MS = 60 * 60 * 1000;
 const APPROVAL_MS = 60 * 60 * 1000;
 const RESEND_MS = 15 * 60 * 1000;
 const SESSION_MS = 12 * 60 * 60 * 1000;
+const ACCOUNT_IDLE_MS = 4 * 60 * 60 * 1000;
 const MAX_TRIES = 5;
 const LATER = "محاولات كثيرة. حاول لاحقاً.";
 const accessSendHits = new Map<string, RateBucket>();
@@ -111,6 +112,14 @@ function clientIp() {
   }
 }
 
+function clientUa() {
+  try {
+    return getRequest()?.headers.get("user-agent") ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function cookieOptions(maxAge: number) {
   let secure = process.env.NODE_ENV === "production";
   let host = "";
@@ -182,6 +191,8 @@ async function db() {
     await sql`alter table account_sessions add column if not exists role text`;
     await sql`alter table account_sessions add column if not exists user_id text`;
     await sql`alter table account_sessions add column if not exists revoked_at bigint`;
+    await sql`alter table account_sessions add column if not exists ua_hash text not null default ''`;
+    await sql`alter table account_sessions add column if not exists seen_at bigint not null default 0`;
     await sql`
       create table if not exists signed_devices (
         phone text not null,
@@ -244,12 +255,32 @@ export async function readActor() {
   }
   if (!token) return null;
   const sql = await db();
-  const rows = await sql<{ phone: string; expires_at: number; device_hash: string | null; role: string | null; user_id: string | null; revoked_at: number | null }>`
-    select phone, expires_at, device_hash, role, user_id, revoked_at
-    from account_sessions where token_hash = ${hashValue(token)} limit 1
+  const tokenHash = hashValue(token);
+  const rows = await sql<{
+    phone: string;
+    expires_at: number;
+    device_hash: string | null;
+    role: string | null;
+    user_id: string | null;
+    revoked_at: number | null;
+    ua_hash?: string | null;
+    seen_at?: number | null;
+  }>`
+    select phone, expires_at, device_hash, role, user_id, revoked_at, ua_hash, seen_at
+    from account_sessions where token_hash = ${tokenHash} limit 1
   `;
   const row = rows[0];
-  if (!row || row.revoked_at || !row.device_hash || Number(row.expires_at) < Date.now()) return null;
+  const now = Date.now();
+  if (!row || row.revoked_at || !row.device_hash || Number(row.expires_at) < now) return null;
+  const currentUa = clientUa();
+  const uaMismatch = Boolean(row.ua_hash && currentUa && !sameHash(row.ua_hash, hashValue(currentUa)));
+  const lastSeen = Number(row.seen_at ?? 0);
+  const idleExpired = lastSeen > 0 && now - lastSeen > ACCOUNT_IDLE_MS;
+  if (uaMismatch || idleExpired) {
+    await sql`update account_sessions set revoked_at = ${now} where token_hash = ${tokenHash} and revoked_at is null`.catch(() => undefined);
+    clearSessionCookie();
+    return null;
+  }
   const bound = await sql<{ key_hash: string }>`
     select key_hash from signed_devices
     where phone = ${row.phone} and key_hash = ${row.device_hash} and revoked_at is null
@@ -264,6 +295,9 @@ export async function readActor() {
   if (role !== "owner") {
     const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
     if (await getForeignVerificationBlock(sql, row.phone)) return null;
+  }
+  if (now - lastSeen > 60_000) {
+    await sql`update account_sessions set seen_at = ${now} where token_hash = ${tokenHash}`.catch(() => undefined);
   }
   return { phone: row.phone, role, userId: row.user_id || row.phone, deviceHash: row.device_hash };
 }
@@ -465,9 +499,11 @@ async function issueSession(sql: Awaited<ReturnType<typeof db>>, phone: string, 
     where phone = ${phone} and device_hash = ${keyHash} and revoked_at is null
   `.catch(() => undefined);
   const token = randomBytes(32).toString("base64url");
+  const ua = clientUa();
+  const uaHash = ua ? hashValue(ua) : "";
   await sql`
-    insert into account_sessions (token_hash, phone, expires_at, device_hash, role, user_id, revoked_at)
-    values (${hashValue(token)}, ${phone}, ${now + SESSION_MS}, ${keyHash}, ${role}, ${phone}, null)
+    insert into account_sessions (token_hash, phone, expires_at, device_hash, role, user_id, revoked_at, ua_hash, seen_at)
+    values (${hashValue(token)}, ${phone}, ${now + SESSION_MS}, ${keyHash}, ${role}, ${phone}, null, ${uaHash}, ${now})
   `;
   setCookie(SESSION_COOKIE, signToken(token), cookieOptions(SESSION_MS / 1000));
 }
@@ -586,6 +622,8 @@ async function openIfComplete(
     if (!isRealPersonName(name)) return false;
     const facts = await captainFacts(String(form?.address ?? ""));
     if (facts.gaps.length) return false;
+    const { hasCaptainOfficialIdOrTeamBypassServer } = await import("@/lib/official-id-guard.server");
+    if (!(await hasCaptainOfficialIdOrTeamBypassServer(sql, phone))) return false;
   }
   await sealRegistration(sql, { phone, purpose }, deviceKey);
   await sql`update desk_codes set reviewed_at = null where phone = ${phone} and purpose = ${purpose} and coalesce(reviewed_at, 0) <= 0`;
@@ -618,6 +656,8 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
   if (row.device_hash && row.device_hash !== deviceHash) {
     return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
   }
+  const { ensureMemberHarfaaCodeServer } = await import("@/lib/harfaa-code.server");
+  const harfaaCode = await ensureMemberHarfaaCodeServer(sql, data.phone, data.purpose, started || Date.now()).catch(() => "");
   const { getResidentVerificationStatusByDevice } = await import("@/lib/resident-verification.server");
   const foreign = await getResidentVerificationStatusByDevice(sql, data.phone, deviceHash);
   if (foreign) {
@@ -626,6 +666,7 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
         state: "rejected" as const,
         retryAt: Date.now(),
         expiresAt: 0,
+        harfaaCode,
         nationalityType: "foreign" as const,
         rejectionReason: foreign.rejectionReason,
       };
@@ -635,22 +676,23 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
         state: "pending" as const,
         retryAt,
         expiresAt,
+        harfaaCode,
         nationalityType: "foreign" as const,
       };
     }
   }
-  if (Number(row.rejected_at) > 0) return { state: "rejected" as const, retryAt: Date.now(), expiresAt: 0 };
+  if (Number(row.rejected_at) > 0) return { state: "rejected" as const, retryAt: Date.now(), expiresAt: 0, harfaaCode };
   if (!(Number(row.approved_at) > 0)) {
     const opened = await openIfComplete(sql, data.phone, data.purpose, data.deviceKey).catch(() => false);
-    if (!opened) return { state: "pending" as const, retryAt, expiresAt };
+    if (!opened) return { state: "pending" as const, retryAt, expiresAt, harfaaCode };
     const again = await sql<{ code: string; approved_at: number | null; device_hash: string }>`
       select code, approved_at, device_hash from desk_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
     `;
-    if (!(Number(again[0]?.approved_at) > 0)) return { state: "pending" as const, retryAt, expiresAt };
+    if (!(Number(again[0]?.approved_at) > 0)) return { state: "pending" as const, retryAt, expiresAt, harfaaCode };
     if (again[0]?.device_hash && again[0].device_hash !== deviceHash) {
       return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
     }
-    return { state: "approved" as const, code: again[0]?.code || "000000", retryAt, expiresAt };
+    return { state: "approved" as const, code: again[0]?.code || "000000", retryAt, expiresAt, harfaaCode };
   }
   if (!row.device_hash) {
     const activeOther = await sql<{ key_hash: string }>`
@@ -659,7 +701,7 @@ export async function readDeskStatus(data: { phone: string; purpose: "customer" 
     if (activeOther[0]) return { state: "wait" as const, retryAt: Date.now(), expiresAt: 0 };
     await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
   }
-  return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt };
+  return { state: "approved" as const, code: row.code || "000000", retryAt, expiresAt, harfaaCode };
 }
 
 export async function readDeskByDevice(data: { deviceKey: string; purpose: "customer" | "captain" }) {
@@ -678,6 +720,8 @@ export async function readDeskByDevice(data: { deviceKey: string; purpose: "cust
   const phone = row.phone;
   const name = row.name || "";
   const address = row.address || "";
+  const { ensureMemberHarfaaCodeServer } = await import("@/lib/harfaa-code.server");
+  const harfaaCode = await ensureMemberHarfaaCodeServer(sql, phone, data.purpose).catch(() => "");
   const { getResidentVerificationStatusByDevice } = await import("@/lib/resident-verification.server");
   const foreign = await getResidentVerificationStatusByDevice(sql, phone, deviceHash);
   if (foreign) {
@@ -687,6 +731,7 @@ export async function readDeskByDevice(data: { deviceKey: string; purpose: "cust
         phone,
         name,
         address,
+        harfaaCode,
         nationalityType: "foreign" as const,
         rejectionReason: foreign.rejectionReason,
       };
@@ -697,13 +742,14 @@ export async function readDeskByDevice(data: { deviceKey: string; purpose: "cust
         phone,
         name,
         address,
+        harfaaCode,
         nationalityType: "foreign" as const,
       };
     }
   }
-  if (Number(row.rejected_at) > 0) return { state: "rejected" as const, phone, name, address };
-  if (!(Number(row.approved_at) > 0)) return { state: "pending" as const, phone, name, address };
-  return { state: "approved" as const, phone, name, address, code: row.code || "000000" };
+  if (Number(row.rejected_at) > 0) return { state: "rejected" as const, phone, name, address, harfaaCode };
+  if (!(Number(row.approved_at) > 0)) return { state: "pending" as const, phone, name, address, harfaaCode };
+  return { state: "approved" as const, phone, name, address, code: row.code || "000000", harfaaCode };
 }
 
 async function captainFacts(address: string, stored?: { tradeId?: string; cityId?: string; age?: number | null }) {
@@ -828,6 +874,9 @@ export async function listDeskCodes() {
   const { requireOwner } = await import("@/lib/owner-guard.server");
   const sql = await requireOwner("desk");
   await deskReady(sql);
+  const { backfillMissingHarfaaCodesServer, getHarfaaCodesMapServer } = await import("@/lib/harfaa-code.server");
+  await backfillMissingHarfaaCodesServer(sql).catch(() => undefined);
+  const codesMap = await getHarfaaCodesMapServer(sql).catch(() => new Map<string, string>());
   const pending = await openDeskRows(sql);
   const autos = await sql<{
     phone: string;
@@ -847,18 +896,27 @@ export async function listDeskCodes() {
     order by created_at desc
     limit 80
   `;
-  const opened = autos.map((row) => ({
-    phone: row.phone,
-    purpose: row.purpose === "captain" ? "captain" as const : "customer" as const,
-    name: row.name || "",
-    code: row.code || "",
-    email: row.email || "",
-    address: row.address || "",
-    createdAt: Number(row.created_at) || Date.now(),
-    review: "auto" as const,
-    fixAsked: Number(row.fix_at) > 0,
+  const opened = autos.map((row) => {
+    const purpose = row.purpose === "captain" ? ("captain" as const) : ("customer" as const);
+    return {
+      phone: row.phone,
+      purpose,
+      name: row.name || "",
+      code: row.code || "",
+      harfaaCode: codesMap.get(`${row.phone}:${purpose}`) || "",
+      email: row.email || "",
+      address: row.address || "",
+      createdAt: Number(row.created_at) || Date.now(),
+      review: "auto" as const,
+      fixAsked: Number(row.fix_at) > 0,
+    };
+  });
+  const waiting = pending.map((row) => ({
+    ...row,
+    harfaaCode: codesMap.get(`${row.phone}:${row.purpose}`) || "",
+    review: "pending" as const,
+    fixAsked: false,
   }));
-  const waiting = pending.map((row) => ({ ...row, review: "pending" as const, fixAsked: false }));
   return [...opened, ...waiting];
 }
 
@@ -926,7 +984,9 @@ export async function sealRegistration(
     await sql`update signed_devices set revoked_at = ${now} where phone = ${data.phone} and key_hash <> ${keyHash} and revoked_at is null`;
   }
   await sql`update desk_codes set approved_at = ${now}, rejected_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
-  return { now, role: stored, name, keyHash };
+  const { ensureMemberHarfaaCodeServer } = await import("@/lib/harfaa-code.server");
+  const harfaaCode = await ensureMemberHarfaaCodeServer(sql, data.phone, data.purpose, now).catch(() => "");
+  return { now, role: stored, name, keyHash, harfaaCode };
 }
 
 export async function approveDeskCode(data: { phone: string; purpose: "customer" | "captain" }) {
@@ -935,6 +995,40 @@ export async function approveDeskCode(data: { phone: string; purpose: "customer"
   const { getForeignVerificationBlock } = await import("@/lib/resident-verification.server");
   if (await getForeignVerificationBlock(sql, data.phone)) {
     throw new Error("هذا الحساب لمقيم أو أجنبي — راجعه ووافق عليه من تبويب «توثيق الأجانب» بعد فحص الوثائق.");
+  }
+  if (data.purpose === "captain") {
+    const { ensureOfficialNationalIdSchema } = await import("@/lib/official-id-guard.server");
+    const { OFFICIAL_ID_GRACE_MS } = await import("@/lib/official-id-guard");
+    await ensureOfficialNationalIdSchema(sql);
+    const now = Date.now();
+    await sql`
+      insert into user_national_id_records (
+        phone, role, registered_at, deadline_at, team_allowed, team_allowed_at, team_allowed_note, updated_at
+      ) values (
+        ${data.phone}, 'captain', ${now}, ${now + OFFICIAL_ID_GRACE_MS}, true, ${now}, ${"تجاهل الموافقة / سماح فريق حرفة"}, ${now}
+      )
+      on conflict (phone) do update set
+        role = 'captain',
+        team_allowed = case
+          when user_national_id_records.status in ('submitted', 'approved')
+           and coalesce(user_national_id_records.national_id_encrypted, '') <> ''
+          then user_national_id_records.team_allowed
+          else true
+        end,
+        team_allowed_at = case
+          when user_national_id_records.status in ('submitted', 'approved')
+           and coalesce(user_national_id_records.national_id_encrypted, '') <> ''
+          then user_national_id_records.team_allowed_at
+          else ${now}
+        end,
+        team_allowed_note = case
+          when user_national_id_records.status in ('submitted', 'approved')
+           and coalesce(user_national_id_records.national_id_encrypted, '') <> ''
+          then user_national_id_records.team_allowed_note
+          else ${"تجاهل الموافقة / سماح فريق حرفة"}
+        end,
+        updated_at = ${now}
+    `;
   }
   const saved = await sealRegistration(sql, data);
   await sql`update desk_codes set reviewed_at = ${saved.now} where phone = ${data.phone} and purpose = ${data.purpose}`;
@@ -1041,6 +1135,8 @@ export async function sendAccessCode(data: {
   address?: string;
   revise?: boolean;
   nationalityType?: "iraqi" | "foreign";
+  captainNationalId?: string;
+  captainNationalIdImagePath?: string;
   resident?: {
     passportNumber?: string;
     residencyExpiryDate?: string;
@@ -1097,11 +1193,13 @@ export async function sendAccessCode(data: {
     const prior = String(desk?.name || (memberLive ? member?.name : "") || "");
     const clash = accountNameClash({ given, prior, live: live || (memberLive && !desk), revise: Boolean(data.revise) });
     if (clash === "clash") throw new Error("هذا الرقم مربوط باسم واحد. لا يُفتح حساب ثانٍ. عدّل الملف من الإعدادات.");
+    const { ensureMemberHarfaaCodeServer } = await import("@/lib/harfaa-code.server");
+    const harfaaCode = await ensureMemberHarfaaCodeServer(sql, data.phone, data.purpose, now).catch(() => "");
     if (nationalityType === "iraqi" && clash === "same" && memberLive) {
       if (boundToOtherDevice || deskForeign) {
         throw new Error("هذا الحساب مؤمَّن على جهاز آخر. أعد التسجيل وانتظر موافقة فريق حرفة.");
       }
-      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
+      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now, harfaaCode };
     }
     const codeRow = await sql<{ expires_at: number; used_at: number | null }>`
       select expires_at, used_at from sms_codes where phone = ${data.phone} and purpose = ${data.purpose} limit 1
@@ -1136,12 +1234,28 @@ export async function sendAccessCode(data: {
     } else if (nationalityType === "iraqi") {
       const { clearForeignVerificationIfIraqi } = await import("@/lib/resident-verification.server");
       await clearForeignVerificationIfIraqi(sql, data.phone);
+      if (data.purpose === "captain" && !data.revise && (data.captainNationalId || data.captainNationalIdImagePath)) {
+        const { attachCaptainNationalIdDuringRegistrationServer } = await import("@/lib/official-id-guard.server");
+        await attachCaptainNationalIdDuringRegistrationServer(sql, {
+          phone: data.phone,
+          deviceHash,
+          nationalId: String(data.captainNationalId ?? ""),
+          nationalIdImagePath: String(data.captainNationalIdImagePath ?? ""),
+          nowMs: now,
+        });
+      }
     }
     if (nationalityType === "iraqi" && !data.revise && desk?.approved_at && !desk.rejected_at && sms && !sms.used_at && Number(sms.expires_at) > now) {
-      if (deviceHash && !desk.device_hash) {
-        await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
+      const captainCanOpen =
+        data.purpose !== "captain"
+          ? true
+          : await (await import("@/lib/official-id-guard.server")).hasCaptainOfficialIdOrTeamBypassServer(sql, data.phone, now);
+      if (captainCanOpen) {
+        if (deviceHash && !desk.device_hash) {
+          await sql`update desk_codes set device_hash = ${deviceHash} where phone = ${data.phone} and purpose = ${data.purpose} and device_hash = ''`;
+        }
+        return { ok: true as const, state: "approved" as const, code: desk.code || "000000", retryAt: now, expiresAt: Number(sms.expires_at), harfaaCode };
       }
-      return { ok: true as const, state: "approved" as const, code: desk.code || "000000", retryAt: now, expiresAt: Number(sms.expires_at) };
     }
     const code = /^\d{6}$/.test(String(desk?.code ?? "")) && sms && !sms.used_at ? String(desk?.code) : /^\d{6}$/.test(data.code ?? "") ? String(data.code) : randomInt(0, 1_000_000).toString().padStart(6, "0");
     const remind = !data.revise && Boolean(desk && deskOpen(desk.approved_at, desk.rejected_at));
@@ -1169,7 +1283,7 @@ export async function sendAccessCode(data: {
           url: "/owner",
         })))
         .catch(() => undefined);
-      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now };
+      return { ok: true as const, state: "active" as const, retryAt: now, expiresAt: now, harfaaCode };
     }
     if (nationalityType === "foreign") {
       // Strictly keep foreign resident account in pending review (no sealRegistration, approved_at remains null)
@@ -1179,7 +1293,30 @@ export async function sendAccessCode(data: {
         state: "pending" as const,
         retryAt: now,
         expiresAt: now + CODE_MS,
+        harfaaCode,
       };
+    }
+    if (captain) {
+      const { hasCaptainOfficialIdOrTeamBypassServer } = await import("@/lib/official-id-guard.server");
+      const captainAllowedNow = await hasCaptainOfficialIdOrTeamBypassServer(sql, data.phone, now);
+      if (!captainAllowedNow) {
+        // Captain without National ID stays closed/pending until they attach National ID or Harfaa team allows/ignores approval
+        await sql`update desk_codes set approved_at = null, rejected_at = null, reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = 'captain'`;
+        void import("@/lib/push-dispatch.server")
+          .then(({ alertPhones }) => import("@/lib/admin-phone.server").then(({ ADMIN_PHONE }) => alertPhones([ADMIN_PHONE], {
+            title: "كابتن بانتظار الرقم الوطني أو السماح",
+            body: `${who} سجّل ككابتن بدون إرفاق الرقم الوطني. يبقى حسابه مغلقاً حتى يرفع الرقم الوطني أو يسمح فريق حرفة له.`,
+            url: "/owner",
+          })))
+          .catch(() => undefined);
+        return {
+          ok: true as const,
+          state: "pending" as const,
+          retryAt: now,
+          expiresAt: now + CODE_MS,
+          harfaaCode,
+        };
+      }
     }
     const saved = await sealRegistration(sql, data, data.deviceKey || undefined);
     await sql`update desk_codes set reviewed_at = null, fix_at = null where phone = ${data.phone} and purpose = ${data.purpose}`;
@@ -1199,6 +1336,7 @@ export async function sendAccessCode(data: {
       code: issued[0]?.code || code,
       retryAt: saved.now,
       expiresAt: saved.now + CODE_MS,
+      harfaaCode: saved.harfaaCode || harfaaCode,
     };
 }
 
@@ -1232,7 +1370,7 @@ export async function confirmAccessCode(data: { phone: string; code: string; dev
     await sql`update sms_codes set used_at = ${saved.now} where phone = ${data.phone} and purpose = ${data.purpose}`.catch(() => undefined);
     await clearFails(sql, data.phone);
     await issueSession(sql, data.phone, saved.role === "owner" ? "captain" : saved.role, saved.keyHash || keyHash);
-    return { ok: true as const, role: saved.role === "owner" ? "captain" as const : saved.role };
+    return { ok: true as const, role: saved.role === "owner" ? "captain" as const : saved.role, harfaaCode: saved.harfaaCode };
 }
 
 export async function resumeDeviceSession(data: { phone: string; deviceKey: string }) {

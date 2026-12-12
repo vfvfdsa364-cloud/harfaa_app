@@ -392,6 +392,9 @@ export async function payCaptainFromCustomerWalletServer(input: {
     if (job.status === "cancelled" || job.status === "declined") {
       throw new Error("لا يمكن الدفع لطلب ملغى أو مرفوض.");
     }
+    if (!["go", "arrived", "pay", "work"].includes(job.stage) && job.status !== "done") {
+      throw new Error("لا يمكن الدفع أونلاين قبل تثبيت الاتفاق على الطلب.");
+    }
 
     const captainPhone = String(payloadObj.makerId || payloadObj.makerPhone || "").replace(/\s/g, "");
     if (!/^07\d{9}$/.test(captainPhone)) {
@@ -399,6 +402,12 @@ export async function payCaptainFromCustomerWalletServer(input: {
     }
     if (captainPhone === actor.phone) {
       throw new Error("لا يمكن الدفع لنفس رقم الحساب.");
+    }
+
+    const agreedAmount = Math.round(Number(payloadObj.earned ?? payloadObj.quote ?? job.quote ?? 0) || 0);
+    const requestedAmount = Math.round(Number(input.amount) || 0);
+    if (agreedAmount >= 1000 && requestedAmount !== agreedAmount) {
+      throw new Error("المبلغ المدفوع لا يطابق السعر المتفق عليه للطلب.");
     }
 
     const alreadyPaid = await sql<{ job_id: string }>`
@@ -419,7 +428,7 @@ export async function payCaptainFromCustomerWalletServer(input: {
     const trialFree = await isTrialFree(sql);
 
     const split = computeOnlinePaymentSplit({
-      amount: input.amount,
+      amount: agreedAmount >= 1000 ? agreedAmount : requestedAmount,
       feeRate,
       existingHeldFee,
       trialFree,

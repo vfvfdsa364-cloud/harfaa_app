@@ -2,7 +2,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChartColumn, Cloud, CreditCard, Database, Globe, Lock, Mail, MapPin, Scale, Server, Shield, ShieldCheck, UserCheck, UserRound, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { approveCaptainFile, banUser, changeOwnerPin, deleteOwnerMail, deleteOwnerNonEssential, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
+import { approveCaptainFile, banUser, changeOwnerPin, dropCaptainFile, factoryBackup, factoryReset, factoryWipe, liftBan, memberFile, openDossier, openDossiers, ownerBrief, ownerLogin, ownerLogout, ownerMail, postMail, pruneStorageNow, rejectCaptainFile, sendNotice, setAppPower, setBrandMark, trashMember } from "@/lib/control";
 import { listCardOrders, listReceipts, mintVouchers, revealCard } from "@/lib/wallet";
 import { VOUCHER_AMOUNTS } from "@/lib/credit";
 import { BAN_REASONS } from "@/lib/ban-reasons";
@@ -12,7 +12,6 @@ import { loadBrand, markSrc, squareJpeg, useBrand } from "@/lib/brand";
 import { telHref } from "@/lib/phone";
 import { waHref } from "@/lib/whatsapp";
 import { Confirm, Empty, Metric, Skeleton, Table, Toast, cityName, num, tradeName, when } from "@/components/owner-desk";
-import { LongPressDeleteBar, LongPressHint, useLongPressHold } from "@/components/owner-long-press";
 import { AsiaHawalaLine, ZaincashVerify } from "@/components/zaincash-pay";
 import { OwnerZainCashTreasury } from "@/components/owner-zaincash-treasury";
 import { DeskCodes } from "@/components/desk-codes";
@@ -22,13 +21,12 @@ import { OwnerIdentityDesk } from "@/components/owner-identity-desk";
 import { OwnerSupportInbox } from "@/components/owner-support-inbox";
 import { OwnerSecurityFortress } from "@/components/owner-security-fortress";
 import { OwnerResidentVerifications } from "@/components/owner-resident-verifications";
+import { OwnerOfficialIdQueue } from "@/components/owner-official-id-queue";
 import { OwnerDisputesGuard } from "@/components/owner-disputes-guard";
 import { ownerLockAccount } from "@/lib/access";
 import { ownerIntrusions } from "@/lib/intrusion";
 
-function RaidList({ rows, onDelete }) {
-  const hold = useLongPressHold<string>();
-  const [busyId, setBusyId] = useState("");
+function RaidList({ rows }) {
   const label = {
     path: "طلب ملف نظام أو مسار حسّاس",
     attack: "نمط هجوم في الرابط",
@@ -45,31 +43,12 @@ function RaidList({ rows, onDelete }) {
     <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
       <h2 className="text-sm font-bold">محاولات الاختراق</h2>
       <p className="mt-1 text-xs leading-5 text-stone">الدرع يصد المحاولة ويكتبها هنا لسبعة أيام. لا يظهر عنوان الجهاز كاملاً. إذا رأيت «جهاز غير معتمد» اضغط تأمين على ذلك الحساب.</p>
-      <LongPressHint className="mt-1" />
-      {rows.length === 0 ? <Empty>لا محاولات مكتشفة.</Empty> : rows.map((row) => {
-        const armed = hold.armedKey === row.id;
-        return (
-          <div key={row.id} {...hold.bind(row.id)} className={`border-b border-line py-2 text-sm last:border-0 ${armed ? "rounded-2xl bg-[#fff4f2] px-2" : ""}`}>
-            <span className="font-bold">{label[row.kind] || "محاولة مرفوضة"}</span>
-            <span className="mt-0.5 block text-xs text-stone">{when(row.at)} · {row.path} · {row.ip}</span>
-            {armed && (
-              <LongPressDeleteBar
-                label="حذف سجل المحاولة"
-                busy={busyId === row.id}
-                onConfirm={() => {
-                  if (!onDelete) return;
-                  setBusyId(row.id);
-                  void onDelete(row.id).finally(() => {
-                    setBusyId("");
-                    hold.disarm();
-                  });
-                }}
-                onCancel={hold.disarm}
-              />
-            )}
-          </div>
-        );
-      })}
+      {rows.length === 0 ? <Empty>لا محاولات مكتشفة.</Empty> : rows.map((row) => (
+        <div key={row.id} className="border-b border-line py-2 text-sm last:border-0">
+          <span className="font-bold">{label[row.kind] || "محاولة مرفوضة"}</span>
+          <span className="mt-0.5 block text-xs text-stone">{when(row.at)} · {row.path} · {row.ip}</span>
+        </div>
+      ))}
     </section>
   );
 }
@@ -170,8 +149,6 @@ function OwnerPage() {
   const [raids, setRaids] = useState([]);
   const [log, setLog] = useState([]);
   const [trashDays, setTrashDays] = useState(30);
-  const longPress = useLongPressHold<string>();
-  const [holdBusy, setHoldBusy] = useState("");
   const cardSeen = useRef(-1);
   const captainSeen = useRef(-1);
   const customerSeen = useRef(-1);
@@ -243,48 +220,6 @@ function OwnerPage() {
     } catch (reason) {
       flash(reason instanceof Error ? reason.message : "ما رُفع الحظر", true);
     }
-  }
-  async function removeMailItem(id: string) {
-    const key = `mail:${id}`;
-    setHoldBusy(key);
-    try {
-      await deleteOwnerMail({ data: { id } });
-      setMailRows((rows) => rows.filter((row) => row.id !== id));
-      longPress.disarm();
-      act(`حُذفت رسالة (${id})`);
-      flash("تم حذف الرسالة");
-    } catch (reason) {
-      flash(reason instanceof Error ? reason.message : "تعذر حذف الرسالة", true);
-    } finally {
-      setHoldBusy("");
-    }
-  }
-  async function removeNonEssential(kind: "trash" | "intrusion" | "job", id: string, successText: string) {
-    const key = `${kind}:${id}`;
-    setHoldBusy(key);
-    try {
-      await deleteOwnerNonEssential({ data: { kind, id } });
-      if (kind === "job") {
-        setGone((ids) => (ids.includes(id) ? ids : [...ids, id]));
-        setBrief((current) => (current ? { ...current, jobs: (current.jobs ?? []).filter((job) => job.id !== id) } : current));
-      } else if (kind === "trash") {
-        setBrief((current) => (current ? { ...current, trash: (current.trash ?? []).filter((item) => item.id !== id) } : current));
-      } else if (kind === "intrusion") {
-        setRaids((rows) => rows.filter((row) => row.id !== id));
-      }
-      longPress.disarm();
-      act(successText);
-      flash(successText);
-    } catch (reason) {
-      flash(reason instanceof Error ? reason.message : "تعذر الحذف", true);
-    } finally {
-      setHoldBusy("");
-    }
-  }
-  function removeActivityItem(rowKey: string, at: number, what: string) {
-    setLog((rows) => rows.filter((item) => !(item.at === at && item.what === what && `l-${item.at}-${item.what}` === rowKey)));
-    longPress.disarm();
-    flash("تم حذف السطر من سجل الجلسة");
   }
   async function revealOne(phone: string) {
     setOpening(phone);
@@ -527,10 +462,8 @@ function OwnerPage() {
     captains: captains.length,
     customers: customers.length,
     residents: brief?.pendingForeignVerifications ?? 0,
-    disputes: brief?.openDisputes ?? 0,
   };
   const badgeTone = (id) => {
-    if (id === "disputes" && (brief?.openDisputes ?? 0) > 0) return "bg-[#9f1d1d] animate-pulse";
     if (id === "residents" && (brief?.pendingForeignVerifications ?? 0) > 0) return "bg-copper animate-pulse";
     if (id === "captains" && captains.length > 0) return "bg-[#146c36] animate-pulse";
     if (id === "customers" && customers.length > 0) return "bg-[#146c36]";
@@ -649,10 +582,40 @@ function OwnerPage() {
             <Metric label="وصولات معلّقة" value={num(pendingPay)} before={beforeOf("pending").value} caption={caption} />
             <Metric label="مجموع العمولات" value={iqd(brief.books.collected)} before={beforeOf("commission").value} caption={caption} />
           </div>
+          <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold text-[#123a66]">جمهور التطبيق ورموز التعريف</p>
+                <h2 className="text-sm font-bold">إجمالي المسجلين برموز التعريف الفريدة</h2>
+              </div>
+              <span className="rounded-full bg-[#10233d] px-3 py-1 text-xs font-bold text-[#f0c014]">
+                {num(brief.audience?.total ?? (captains.length + customers.length))} عضو
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setTab("captains")}
+                className="rounded-2xl bg-sand/50 px-3 py-2 text-start ring-1 ring-line"
+              >
+                <span className="block text-stone">الكباتن (HRF-K)</span>
+                <span className="mt-0.5 block text-base font-bold text-ink">{num(brief.audience?.captains ?? captains.length)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("customers")}
+                className="rounded-2xl bg-sand/50 px-3 py-2 text-start ring-1 ring-line"
+              >
+                <span className="block text-stone">الزبائن (HRF-U)</span>
+                <span className="mt-0.5 block text-base font-bold text-ink">{num(brief.audience?.customers ?? customers.length)}</span>
+              </button>
+            </div>
+          </section>
           <LiveStrip online={online} link={link} ping={ping} now={now} syncedAt={syncedAt} samples={samples} tape={tape} quiet={quiet} onToggle={() => { muted.current = !muted.current; setQuiet(muted.current); if (!muted.current) primeAudio(); }} />
-          <RaidList rows={raids} onDelete={(id) => removeNonEssential("intrusion", id, "تم حذف سجل محاولة الاختراق")} />
+          <RaidList rows={raids} />
           <RevisionQueue />
           <OwnerCaptainIdentityQueue />
+          <OwnerOfficialIdQueue />
           <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
             <h2 className="text-sm font-bold">الرسم البياني للطلبات</h2>
             <DemandChart brief={brief} />
@@ -662,24 +625,12 @@ function OwnerPage() {
       )}
       {tab === "jobs" && (
         <div className="grid gap-3">
-          <LongPressHint className="px-1 text-white/80" />
           <Table
             title="الطلبات"
             rows={jobs}
             dated
             empty="لا توجد طلبات مطابقة."
             facets={[statusFacet, cityFacet, tradeFacet]}
-            rowHoldBind={(row) => longPress.bind(`job:${row.id}`)}
-            rowHoldBar={(row) =>
-              longPress.armedKey === `job:${row.id}` ? (
-                <LongPressDeleteBar
-                  label={`حذف طلب ${row.name || row.id}`}
-                  busy={holdBusy === `job:${row.id}`}
-                  onConfirm={() => void removeNonEssential("job", row.id, "تم حذف الطلب غير الضروري")}
-                  onCancel={longPress.disarm}
-                />
-              ) : null
-            }
             columns={[
               { id: "name", label: "الاسم", value: (row) => row.name, node: (row) => <span className="font-bold">{row.name}</span> },
               { id: "trade", label: "الحرفة", value: (row) => tradeName(row.trade) },
@@ -707,6 +658,7 @@ function OwnerPage() {
         <>
           <OwnerIdentityDesk />
           <OwnerCaptainIdentityQueue />
+          <OwnerOfficialIdQueue roleFilter="captain" />
           <RevisionQueue />
           <FileQueue
             files={files}
@@ -726,6 +678,7 @@ function OwnerPage() {
           empty="لا يوجد حرفي مسجّل. لا تُضاف أسماء وهمية. انتظر الاستمارة ثم وافق عليها."
           facets={[tradeFacet, { id: "city", label: "كل المحافظات", get: (row) => row.city, options: [...new Set(captains.map((row) => row.city))].filter(Boolean).map((id) => ({ id, label: cityName(id) })) }]}
           columns={[
+            { id: "harfaaCode", label: "رمز التعريف", value: (row) => row.harfaaCode || "—", node: (row) => <span dir="ltr" className="font-mono font-bold text-[#10233d]">{row.harfaaCode || "—"}</span> },
             { id: "name", label: "الاسم", value: (row) => row.name, node: (row) => <button type="button" className="font-bold text-sand underline" onClick={() => setPerson(row.phone)}>{row.name}{row.fitness === "بانتظار الموافقة" ? " · بانتظار الموافقة" : row.fitness === "ظاهر للزبائن" ? " · ظاهر" : ""}</button> },
             { id: "phone", label: "الهاتف", value: (row) => row.phone },
             { id: "trade", label: "الحرفة", value: (row) => tradeName(row.trade) },
@@ -745,6 +698,7 @@ function OwnerPage() {
           empty="لا يوجد زبون مسجّل. لا تُضاف أسماء وهمية. انتظر الاستمارة ثم وافق عليها."
           facets={[{ id: "city", label: "كل المحافظات", get: (row) => row.city, options: [...new Set(customers.map((row) => row.city))].filter(Boolean).map((id) => ({ id, label: cityName(id) })) }]}
           columns={[
+            { id: "harfaaCode", label: "رمز التعريف", value: (row) => row.harfaaCode || "—", node: (row) => <span dir="ltr" className="font-mono font-bold text-[#10233d]">{row.harfaaCode || "—"}</span> },
             { id: "name", label: "الاسم", value: (row) => row.name, node: (row) => <button type="button" className="font-bold text-sand underline" onClick={() => setPerson(row.phone)}>{row.name}{row.fitness === "بانتظار الموافقة" ? " · بانتظار الموافقة" : ""}</button> },
             { id: "phone", label: "الهاتف", value: (row) => row.phone, node: (row) => <span dir="ltr" className="font-bold">{row.phone}</span> },
             { id: "address", label: "العنوان", value: (row) => row.address || "—" },
@@ -756,7 +710,6 @@ function OwnerPage() {
         </div>
       )}
       {tab === "residents" && <OwnerResidentVerifications onChanged={() => void load(true)} />}
-      {tab === "disputes" && <OwnerDisputesGuard />}
       {tab === "pay" && (
         <div className="grid gap-3">
           <OwnerZainCashTreasury />
@@ -852,31 +805,17 @@ function OwnerPage() {
           >
             {mailBusy ? "جاري الإرسال…" : "أرسل من حرفة"}
           </button>
-          <LongPressHint className="mt-3" />
           <div className="mt-2 grid gap-2">
-            {mailRows.length === 0 ? <Empty>لا رسائل بعد.</Empty> : mailRows.map((row) => {
-              const mailKey = `mail:${row.id}`;
-              const mailArmed = longPress.armedKey === mailKey;
-              return (
-                <article
-                  key={row.id}
-                  {...longPress.bind(mailKey)}
-                  className={`rounded-2xl px-3 py-2 transition ${mailArmed ? "bg-[#3b1515] text-white ring-2 ring-[#e07a45]" : "bg-[#10233d] text-white"}`}
-                >
-                  <p className="text-sm font-bold">{row.title}</p>
-                  <p className="mt-1 text-xs leading-5">{row.body}</p>
-                  <p className="mt-1 text-[11px] text-white/70" dir="ltr">{row.phone} · {when(row.at)}</p>
-                  {mailArmed && (
-                    <LongPressDeleteBar
-                      label={`حذف رسالة: ${row.title}`}
-                      busy={holdBusy === mailKey}
-                      onConfirm={() => void removeMailItem(row.id)}
-                      onCancel={longPress.disarm}
-                    />
-                  )}
-                </article>
-              );
-            })}
+            {mailRows.length === 0 ? <Empty>لا رسائل بعد.</Empty> : mailRows.map((row) => (
+              <article
+                key={row.id}
+                className="rounded-2xl bg-[#10233d] px-3 py-2 text-white"
+              >
+                <p className="text-sm font-bold">{row.title}</p>
+                <p className="mt-1 text-xs leading-5">{row.body}</p>
+                <p className="mt-1 text-[11px] text-white/70" dir="ltr">{row.phone} · {when(row.at)}</p>
+              </article>
+            ))}
           </div>
         </section>
         </div>
@@ -906,7 +845,6 @@ function OwnerPage() {
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
           <h2 className="text-sm font-bold">سلة المهملات</h2>
           <p className="mt-1 text-xs leading-6 text-stone">ما تنقله يختفي من اللوحة فوراً، ثم يُحذف وحده. سجل الأموال لا يدخل السلة.</p>
-          <LongPressHint className="mt-1" />
           <label className="mt-3 block text-xs font-bold">
             مدة الإفراغ
             <select value={trashDays} onChange={(e) => setTrashDays(Number(e.target.value))} className="ms-2 h-10 rounded-xl bg-white px-2 text-ink ring-1 ring-line">
@@ -915,55 +853,32 @@ function OwnerPage() {
               <option value={60}>شهران</option>
             </select>
           </label>
-          {(brief.trash ?? []).length === 0 ? <Empty>السلة فارغة.</Empty> : (brief.trash ?? []).map((row) => {
-            const trashKey = `trash:${row.id}`;
-            const trashArmed = longPress.armedKey === trashKey;
-            return (
-              <div key={row.id} {...longPress.bind(trashKey)} className={`border-b border-line py-2 text-sm last:border-0 ${trashArmed ? "rounded-2xl bg-[#fff4f2] px-2" : ""}`}>
-                <span className="font-bold">{row.label}</span>
-                <span dir="ltr" className="mx-1 font-bold">{row.phone}</span>
-                <span className="text-stone">تُفرغ {when(row.purgeAt)}</span>
-                {trashArmed && (
-                  <LongPressDeleteBar
-                    label={`حذف ${row.label || row.phone} نهائياً`}
-                    busy={holdBusy === trashKey}
-                    onConfirm={() => void removeNonEssential("trash", row.id, "تم حذف العنصر من السلة")}
-                    onCancel={longPress.disarm}
-                  />
-                )}
-              </div>
-            );
-          })}
+          {(brief.trash ?? []).length === 0 ? <Empty>السلة فارغة.</Empty> : (brief.trash ?? []).map((row) => (
+            <div key={row.id} className="border-b border-line py-2 text-sm last:border-0">
+              <span className="font-bold">{row.label}</span>
+              <span dir="ltr" className="mx-1 font-bold">{row.phone}</span>
+              <span className="text-stone">تُفرغ {when(row.purgeAt)}</span>
+            </div>
+          ))}
         </section>
       )}
       {tab === "activity" && (
         <section className="rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
           <h2 className="text-sm font-bold">سجل النشاط</h2>
-          <p className="mt-1 text-xs text-stone">قراءة فقط لقيود الحظر القادمة من السجل، ويمكن حذف سطور هذه الجلسة بالضغط باستمرار.</p>
-          <LongPressHint className="mt-1" />
-          {[...log.map((row) => ({ ...row, local: true, key: `l-${row.at}-${row.what}` })), ...(brief.bans ?? []).map((row) => ({ at: row.at, what: `حظر سابق ${row.phone} · ${row.reason}`, local: false, key: `b-${row.raw}` }))]
+          <p className="mt-1 text-xs text-stone">قراءة فقط لقيود الحظر القادمة من السجل.</p>
+          {[...log.map((row) => ({ ...row, key: `l-${row.at}-${row.what}` })), ...(brief.bans ?? []).map((row) => ({ at: row.at, what: `حظر سابق ${row.phone} · ${row.reason}`, key: `b-${row.raw}` }))]
             .sort((a, b) => b.at - a.at)
             .slice(0, 40)
-            .map((row) => {
-              const actKey = `act:${row.key}`;
-              const actArmed = row.local && longPress.armedKey === actKey;
-              return (
-                <div key={row.key} {...(row.local ? longPress.bind(actKey) : {})} className={`border-b border-line py-2 text-sm last:border-0 ${actArmed ? "rounded-2xl bg-[#fff4f2] px-2" : ""}`}>
-                  <p><span className="font-bold">{when(row.at)}</span> · {row.what}</p>
-                  {actArmed && (
-                    <LongPressDeleteBar
-                      label="حذف هذا الإشعار من السجل"
-                      onConfirm={() => removeActivityItem(row.key, row.at, row.what)}
-                      onCancel={longPress.disarm}
-                    />
-                  )}
-                </div>
-              );
-            })}
+            .map((row) => (
+              <div key={row.key} className="border-b border-line py-2 text-sm last:border-0">
+                <p><span className="font-bold">{when(row.at)}</span> · {row.what}</p>
+              </div>
+            ))}
           {log.length === 0 && (brief.bans ?? []).length === 0 && <Empty>لا يوجد نشاط بعد.</Empty>}
         </section>
       )}
       {tab === "shield" && <OwnerSecurityFortress />}
+      {tab === "disputes" && <OwnerDisputesGuard />}
       {tab === "settings" && (
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-paper p-4 text-ink ring-1 ring-line">
@@ -1345,6 +1260,10 @@ function CaptainSheet({ person, brief, jobs, receipts, onClose, onBan, onTrash, 
           <button type="button" onClick={onClose} className="size-9 rounded-full bg-sand/10 font-bold" aria-label="إغلاق">×</button>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <p className="col-span-2 rounded-2xl bg-[#10233d] px-3 py-2 text-white">
+            <span className="text-xs font-bold text-[#f0c014]">رمز التعريف الخاص: </span>
+            <span dir="ltr" className="font-mono font-extrabold tracking-wider">{person.harfaaCode || "—"}</span>
+          </p>
           <p className="rounded-2xl bg-sand/5 p-2">العنوان: {file?.address || person.address || "غير مكتوب"}</p>
           <p className="rounded-2xl bg-sand/5 p-2">العمر: {file?.age || person.age || "غير مكتوب"}</p>
           <p className="col-span-2 rounded-2xl bg-sand/5 p-2">الحالة البدنية: {file?.fitness || person.fitness || "لا تنطبق"}</p>
