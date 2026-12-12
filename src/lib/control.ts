@@ -1162,4 +1162,71 @@ export const setTrial = createServerFn({ method: "POST" })
     return { trialOpen: open };
   });
 
+const SAFE_RECORD_ID_RE = /^[a-z0-9_.:|-]{1,128}$/i;
+
+export const deleteOwnerMail = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const id = String((input as { id?: string } | null)?.id ?? "").trim();
+    if (!SAFE_RECORD_ID_RE.test(id)) throw new Error("معرّف الرسالة غير صالح");
+    return { id };
+  })
+  .handler(async ({ data }) => {
+    const sql = await openOwner("ownerDelete");
+    const rows = await sql<{ id: string }>`
+      delete from admin_notices where id = ${data.id} returning id
+    `;
+    if (!rows[0]) throw new Error("الرسالة غير موجودة أو حُذفت مسبقاً");
+    return { ok: true as const, id: rows[0].id };
+  });
+
+export const deleteOwnerNonEssential = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { kind?: string; id?: string };
+    const kind =
+      row.kind === "trash" || row.kind === "intrusion" || row.kind === "job"
+        ? row.kind
+        : null;
+    if (!kind) throw new Error("نوع السجل غير مسموح بالحذف");
+    const id = String(row.id ?? "").trim();
+    if (!SAFE_RECORD_ID_RE.test(id)) throw new Error("معرّف السجل غير صالح");
+    return { kind, id };
+  })
+  .handler(async ({ data }) => {
+    const sql = await openOwner("ownerDelete");
+    if (data.kind === "trash") {
+      const rows = await sql<{ id: string }>`
+        delete from owner_trash where id = ${data.id} returning id
+      `;
+      if (!rows[0]) throw new Error("العنصر غير موجود في السلة أو حُذف مسبقاً");
+      return { ok: true as const, kind: data.kind, id: rows[0].id };
+    }
+    if (data.kind === "intrusion") {
+      const rows = await sql<{ id: string }>`
+        delete from intrusions where id = ${data.id} returning id
+      `;
+      if (!rows[0]) throw new Error("سجل المحاولة غير موجود أو حُذف مسبقاً");
+      return { ok: true as const, kind: data.kind, id: rows[0].id };
+    }
+    const found = await sql<{ id: string; status: string }>`
+      select id, status from live_jobs where id = ${data.id} limit 1
+    `;
+    if (!found[0]) throw new Error("الطلب غير موجود أو حُذف مسبقاً");
+    if (!["cancelled", "declined", "done"].includes(found[0].status)) {
+      throw new Error("لا يمكن حذف طلب نشط أو جارٍ. ألغِ الطلب أولاً قبل حذفه.");
+    }
+    const holds = await sql<{ status: string }>`
+      select status from wallet_holds where job_id = ${data.id} and status = 'HOLD' limit 1
+    `.catch(() => []);
+    if (holds[0]) {
+      throw new Error("هذا الطلب مرتبط بمبلغ محجوز في المحفظة ولا يمكن حذفه حالياً.");
+    }
+    await sql`delete from job_messages where job_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from match_offers where order_id = ${data.id}`.catch(() => undefined);
+    await sql`delete from match_state where order_id = ${data.id}`.catch(() => undefined);
+    const deleted = await sql<{ id: string }>`
+      delete from live_jobs where id = ${data.id} and status in ('cancelled', 'declined', 'done') returning id
+    `;
+    if (!deleted[0]) throw new Error("تعذر حذف الطلب الآن");
+    return { ok: true as const, kind: data.kind, id: deleted[0].id };
+  });
 

@@ -815,3 +815,34 @@ export async function replyOwnerSupportThreadServer(input: {
     createdAt: now,
   };
 }
+
+export async function deleteOwnerSupportEntryServer(input: {
+  mode: "message" | "thread";
+  id?: string;
+  phone?: string;
+}): Promise<{ ok: true; deleted: number }> {
+  const { requireOwner } = await import("@/lib/owner-guard.server");
+  const sql = await requireOwner("ownerDelete");
+  await ensureProfileSupportTables(sql);
+
+  if (input.mode === "thread") {
+    const phone = toIraqiPhone(input.phone);
+    if (!phone) throw new Error("رقم الهاتف غير صالح.");
+    const rows = await sql<{ id: string }>`
+      delete from support_messages where phone = ${phone} returning id
+    `;
+    if (rows.length === 0) throw new Error("المحادثة غير موجودة أو حُذفت مسبقاً.");
+    return { ok: true as const, deleted: rows.length };
+  }
+
+  const id = String(input.id ?? "").trim();
+  if (!id || id.length > 128 || !/^[a-z0-9_.:|-]+$/i.test(id)) {
+    throw new Error("معرّف الرسالة غير صالح.");
+  }
+  const rows = await sql<{ id: string }>`
+    delete from support_messages where id = ${id} returning id
+  `;
+  if (!rows[0]) throw new Error("الرسالة غير موجودة أو حُذفت مسبقاً.");
+  return { ok: true as const, deleted: rows.length };
+}
+

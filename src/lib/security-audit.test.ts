@@ -580,4 +580,39 @@ test("Tiered Harfaa Shield enforces Argon2id secrets, RFC 6238 2FA, AES-256-GCM 
   }
 });
 
+test("Owner panel long-press delete enforces requireOwner('ownerDelete'), allowlists, escrow protection, and موافق/رجوع confirmation", () => {
+  const guardSrc = readFileSync(new URL("./owner-guard.server.ts", import.meta.url), "utf8");
+  assert.match(guardSrc, /"ownerDelete"/);
+  assert.match(guardSrc, /\["banUser",[\s\S]*"ownerDelete"\]\.includes\(action\)/);
+
+  const controlSrc = readFileSync(new URL("./control.ts", import.meta.url), "utf8");
+  assert.match(controlSrc, /export const deleteOwnerMail = createServerFn/);
+  assert.match(controlSrc, /export const deleteOwnerNonEssential = createServerFn/);
+  assert.match(controlSrc, /openOwner\("ownerDelete"\)/);
+  assert.match(controlSrc, /row\.kind === "trash" \|\| row\.kind === "intrusion" \|\| row\.kind === "job"/);
+  assert.match(controlSrc, /wallet_holds where job_id = \$\{data\.id\} and status = 'HOLD'/);
+  assert.match(controlSrc, /status in \('cancelled', 'declined', 'done'\)/);
+
+  const supportSrv = readFileSync(new URL("./profile-support.server.ts", import.meta.url), "utf8");
+  assert.match(supportSrv, /export async function deleteOwnerSupportEntryServer/);
+  assert.match(supportSrv, /requireOwner\("ownerDelete"\)/);
+
+  const supportUi = readFileSync(new URL("../components/owner-support-inbox.tsx", import.meta.url), "utf8");
+  assert.match(supportUi, /useLongPressHold/);
+  assert.match(supportUi, /LongPressDeleteBar/);
+  assert.match(supportUi, /deleteOwnerSupportEntry/);
+  assert.doesNotMatch(supportUi, /window\.confirm|window\.alert|window\.prompt/);
+
+  const longPressUi = readFileSync(new URL("../components/owner-long-press.tsx", import.meta.url), "utf8");
+  assert.match(longPressUi, /onPointerDown/);
+  assert.match(longPressUi, /<span>حذف<\/span>/);
+  assert.match(longPressUi, /<span>\{busy \? "جارٍ الحذف…" : "موافق"\}<\/span>/);
+  assert.match(longPressUi, /<span>رجوع<\/span>/);
+  assert.doesNotMatch(longPressUi, /window\.confirm|window\.alert|window\.prompt/);
+
+  const ownerRoute = readFileSync(new URL("../routes/owner.tsx", import.meta.url), "utf8");
+  assert.match(ownerRoute, /deleteOwnerMail/);
+  assert.match(ownerRoute, /deleteOwnerNonEssential/);
+  assert.match(ownerRoute, /LongPressDeleteBar/);
+});
 

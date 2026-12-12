@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { CITIES, tradeById } from "@/data/catalog";
 
 export function num(n) {
@@ -86,7 +86,7 @@ export function Confirm({ ask, onClose }) {
   );
 }
 
-export function Table({ title, rows, columns, facets = [], dated = false, empty }) {
+export function Table({ title, rows, columns, facets = [], dated = false, empty, rowHoldBind = null, rowHoldBar = null }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState(null);
   const [dir, setDir] = useState("desc");
@@ -163,16 +163,21 @@ export function Table({ title, rows, columns, facets = [], dated = false, empty 
       {slice.length === 0 ? <div className="mt-3"><Empty>{empty}</Empty></div> : (
         <>
           <div className="mt-3 grid gap-2 sm:hidden">
-            {slice.map((row) => (
-              <article key={row.key} className="rounded-2xl bg-sand/5 p-3">
-                {columns.filter((col) => col.label.trim()).map((col) => (
-                  <p key={col.id} className="flex items-start justify-between gap-3 border-b border-line/40 py-1.5 text-sm last:border-0">
-                    <span className="shrink-0 text-xs text-stone">{col.label}</span>
-                    <span className="min-w-0 text-end font-bold">{col.node ? col.node(row) : col.value(row)}</span>
-                  </p>
-                ))}
-              </article>
-            ))}
+            {slice.map((row) => {
+              const bar = rowHoldBar ? rowHoldBar(row) : null;
+              const hold = rowHoldBind ? rowHoldBind(row) : {};
+              return (
+                <article key={row.key} {...hold} className={`rounded-2xl p-3 ${bar ? "bg-[#fff4f2] ring-1 ring-[#9f1d1d]/30" : "bg-sand/5"}`}>
+                  {columns.filter((col) => col.label.trim()).map((col) => (
+                    <p key={col.id} className="flex items-start justify-between gap-3 border-b border-line/40 py-1.5 text-sm last:border-0">
+                      <span className="shrink-0 text-xs text-stone">{col.label}</span>
+                      <span className="min-w-0 text-end font-bold">{col.node ? col.node(row) : col.value(row)}</span>
+                    </p>
+                  ))}
+                  {bar}
+                </article>
+              );
+            })}
           </div>
           <div className="mt-3 hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[32rem] border-separate border-spacing-y-2 text-sm">
@@ -188,13 +193,13 @@ export function Table({ title, rows, columns, facets = [], dated = false, empty 
               </tr>
             </thead>
             <tbody>
-              {slice.map((row) => (
-                <tr key={row.key} className="bg-sand/5">
-                  {columns.map((col) => (
-                    <td key={col.id} className="rounded-xl px-2 py-2 align-top">{col.node ? col.node(row) : col.value(row)}</td>
-                  ))}
-                </tr>
-              ))}
+              {slice.map((row) => {
+                const bar = rowHoldBar ? rowHoldBar(row) : null;
+                const hold = rowHoldBind ? rowHoldBind(row) : {};
+                return (
+                  <FragmentRow key={row.key} hold={hold} row={row} columns={columns} bar={bar} />
+                );
+              })}
             </tbody>
           </table>
           </div>
@@ -211,3 +216,23 @@ export function Table({ title, rows, columns, facets = [], dated = false, empty 
     </section>
   );
 }
+
+function FragmentRow({ hold, row, columns, bar }) {
+  return (
+    <Fragment>
+      <tr {...hold} className={bar ? "bg-[#fff4f2]" : "bg-sand/5"}>
+        {columns.map((col) => (
+          <td key={col.id} className="rounded-xl px-2 py-2 align-top">{col.node ? col.node(row) : col.value(row)}</td>
+        ))}
+      </tr>
+      {bar && (
+        <tr>
+          <td colSpan={columns.length} className="px-1 pt-0 pb-2">
+            {bar}
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+}
+

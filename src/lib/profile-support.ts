@@ -134,3 +134,24 @@ export const replyOwnerSupportThread = createServerFn({ method: "POST" })
     const { replyOwnerSupportThreadServer } = await import("@/lib/profile-support.server");
     return replyOwnerSupportThreadServer(data);
   });
+
+export const deleteOwnerSupportEntry = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const row = (input ?? {}) as { mode?: string; id?: string; phone?: string };
+    const mode = row.mode === "thread" ? ("thread" as const) : ("message" as const);
+    if (mode === "thread") {
+      const phone = toIraqiPhone(row.phone);
+      if (!phone) throw new Error("رقم الهاتف غير صالح.");
+      return { mode, phone };
+    }
+    const id = String(row.id ?? "").trim();
+    if (!id || id.length > 128 || !/^[a-z0-9_.:|-]+$/i.test(id)) {
+      throw new Error("معرّف الرسالة غير صالح.");
+    }
+    return { mode, id };
+  })
+  .handler(async ({ data }) => {
+    const { deleteOwnerSupportEntryServer } = await import("@/lib/profile-support.server");
+    return deleteOwnerSupportEntryServer(data);
+  });
+
