@@ -7,10 +7,11 @@ export const TRIAL_UNTIL_NOTE = "كل مطالبة عن العمل تُوجَّ�
 export const TRIAL_FREE = false;
 declare const __HARFAA_BUILD_ID__: string | undefined;
 
-export const APP_VERSION = "1.4.52";
+export const APP_VERSION = "1.4.53";
 export const APP_BUILD_ID = typeof __HARFAA_BUILD_ID__ === "string" && __HARFAA_BUILD_ID__ ? __HARFAA_BUILD_ID__ : APP_VERSION;
 
 export const APP_RELEASES = [
+  { version: "1.4.53", note: "الحساب المؤمَّن لا يُستعاد من جهاز آخر إلا إذا كانت بصمة الجهاز نفسه هي الموافق عليها." },
   { version: "1.4.52", note: "الزبون والكابتن يشحنان من زين كاش وآسيا حوالة، ويسحبان رصيدهما إلى زين كاش أو آسيا أو سوبر كي." },
   { version: "1.4.51", note: "خروج مباشر من التطبيق دون طبقات متراكمة، وتحديث تلقائي فوري للتطبيق والموقع عند كل دخول." },
   { version: "1.4.50", note: "مسح بيانات الجهاز لا يُظهر التحذير إذا كان الحساب سليماً، وأيقونة الملف صارت داخل الإعدادات." },

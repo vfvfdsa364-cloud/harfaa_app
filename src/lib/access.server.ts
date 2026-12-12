@@ -124,7 +124,7 @@ function cookieOptions(maxAge: number) {
     secure = process.env.NODE_ENV === "production";
   }
   const domain = host === "harfaa.com" || host === "www.harfaa.com" ? ".harfaa.com" : undefined;
-  return { httpOnly: true, secure, sameSite: secure ? ("none" as const) : ("lax" as const), path: "/", maxAge, ...(domain ? { domain } : {}) };
+  return { httpOnly: true, secure, sameSite: "lax" as const, path: "/", maxAge, ...(domain ? { domain } : {}) };
 }
 
 export function clearSessionCookie() {
@@ -427,12 +427,8 @@ async function reclaimVerifiedDevice(sql: Awaited<ReturnType<typeof db>>, phone:
   const desks = await sql<{ approved_at: number | null; rejected_at: number | null; device_hash: string }>`
     select approved_at, rejected_at, coalesce(device_hash, '') as device_hash from desk_codes where phone = ${phone}
   `.catch(() => []);
-  const verified = desks.some(
-    (row) =>
-      Number(row.approved_at) > 0 &&
-      !(Number(row.rejected_at) > Number(row.approved_at)) &&
-      (!row.device_hash || row.device_hash === keyHash),
-  );
+  const { deskAllowsDevice } = await import("@/lib/account-guard");
+  const verified = deskAllowsDevice(desks, keyHash);
   if (!verified) return null;
   const now = Date.now();
   await sql`
